@@ -237,11 +237,6 @@ func (w *Writer) writeLabels(ctx context.Context, p Plan, ex *Existing, r *Repor
 				targets[i] = t
 			}
 		}
-		if targets[i] == uuid.Nil && len(l.PlaneIDs) == 0 && l.Group == "" {
-			// A label without Plane ids has no map row; one this writer created
-			// before is found by name.
-			targets[i] = ex.Labels[strings.ToLower(l.Name)]
-		}
 		if targets[i] != uuid.Nil {
 			ids = append(ids, targets[i])
 		}
@@ -287,7 +282,8 @@ func (w *Writer) writeLabels(ctx context.Context, p Plan, ex *Existing, r *Repor
 		}
 		if len(src) == 0 {
 			// A Plane label kept as an ordinary label next to the Type label
-			// of its issue: it has no Plane id of its own.
+			// of its issue: its only id is its loserID, so the times come
+			// from the Plane labels of that name.
 			src = byKey[l.Key]
 		}
 		at, by := w.now(), ""

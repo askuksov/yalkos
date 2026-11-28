@@ -107,10 +107,14 @@ type issueOutcome struct {
 	unresolved    bool
 	stateFallback bool
 	parentDropped bool
-	renumbered    *Renumbered
-	comments      int
-	deletedCmts   int
-	files         int
+	// labelsOver and exclusiveLabels are set when labels were left out for
+	// the limit or for an exclusive group.
+	labelsOver      bool
+	exclusiveLabels bool
+	renumbered      *Renumbered
+	comments        int
+	deletedCmts     int
+	files           int
 }
 
 func (pw *projectWriter) write(ctx context.Context, pp *ProjectPlan, progress func(string, int, int)) error {
@@ -382,11 +386,13 @@ func (pw *projectWriter) writeIssue(ctx context.Context, is *IssuePlan) error {
 		if err := tx.InsertIssueNumber(ctx, q.InsertIssueNumberParams{ProjectID: pw.target, Number: number, IssueID: row.ID}); err != nil {
 			return fmt.Errorf("issue number: %w", err)
 		}
-		labelIDs, missing, err := insertLabels(ctx, tx, row.ID, labels)
+		put, err := insertLabels(ctx, tx, row.ID, labels)
 		if err != nil {
 			return err
 		}
-		for _, id := range missing {
+		labelIDs := put.kept
+		out.labelsOver, out.exclusiveLabels = put.over, put.exclusive
+		for _, id := range put.missing {
 			if !pw.labelsGone[id] {
 				pw.labelsGone[id] = true
 				out.deleted = append(out.deleted, "label "+pw.labelNames[id])
@@ -541,6 +547,12 @@ func (pw *projectWriter) apply(out *issueOutcome) {
 	}
 	if out.renumbered != nil {
 		r.Renumbered = append(r.Renumbered, *out.renumbered)
+	}
+	if out.labelsOver && !slices.Contains(r.Dropped.LabelsOver20, out.key) {
+		r.Dropped.LabelsOver20 = append(r.Dropped.LabelsOver20, out.key)
+	}
+	if out.exclusiveLabels && !slices.Contains(r.Dropped.ExclusiveLabels, out.key) {
+		r.Dropped.ExclusiveLabels = append(r.Dropped.ExclusiveLabels, out.key)
 	}
 	pw.rep.Created.Comments += out.comments
 	pw.rep.Skipped.Comments += out.deletedCmts

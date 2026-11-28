@@ -164,16 +164,25 @@ func (pw *projectWriter) labelIDs(is *IssuePlan) []uuid.UUID {
 	return ids
 }
 
+// labelsPut is what insertLabels put on an issue.
+type labelsPut struct {
+	kept, missing []uuid.UUID
+	// over is set when labels past the limit were left out, exclusive when a
+	// second label of an exclusive group was.
+	over, exclusive bool
+}
+
 // insertLabels puts the labels that still exist on the issue, at most one
-// per exclusive group, and returns them and the ones deleted meanwhile.
-func insertLabels(ctx context.Context, tx *q.Queries, issueID uuid.UUID, ids []uuid.UUID) (kept, missing []uuid.UUID, err error) {
-	kept = []uuid.UUID{}
+// per exclusive group and at most maxIssueLabels in all (the Type label,
+// first in ids, included), and returns them and the ones deleted meanwhile.
+func insertLabels(ctx context.Context, tx *q.Queries, issueID uuid.UUID, ids []uuid.UUID) (labelsPut, error) {
+	put := labelsPut{kept: []uuid.UUID{}}
 	if len(ids) == 0 {
-		return kept, nil, nil
+		return put, nil
 	}
 	rows, err := tx.LockLabelsForShare(ctx, ids)
 	if err != nil {
-		return nil, nil, fmt.Errorf("lock labels: %w", err)
+		return labelsPut{}, fmt.Errorf("lock labels: %w", err)
 	}
 	byID := make(map[uuid.UUID]q.Label, len(rows))
 	for _, l := range rows {
@@ -183,7 +192,7 @@ func insertLabels(ctx context.Context, tx *q.Queries, issueID uuid.UUID, ids []u
 	for _, id := range ids {
 		l, ok := byID[id]
 		if !ok {
-			missing = append(missing, id)
+			put.missing = append(put.missing, id)
 			continue
 		}
 		if l.IsGroup {
@@ -191,17 +200,22 @@ func insertLabels(ctx context.Context, tx *q.Queries, issueID uuid.UUID, ids []u
 		}
 		if l.ParentID != nil && byID[*l.ParentID].Exclusive {
 			if groups[*l.ParentID] {
+				put.exclusive = true
 				continue
 			}
 			groups[*l.ParentID] = true
 		}
-		kept = append(kept, id)
+		if len(put.kept) == maxIssueLabels {
+			put.over = true
+			continue
+		}
+		put.kept = append(put.kept, id)
 	}
-	if len(kept) == 0 {
-		return kept, missing, nil
+	if len(put.kept) == 0 {
+		return put, nil
 	}
-	if err := tx.InsertIssueLabels(ctx, q.InsertIssueLabelsParams{IssueID: issueID, LabelIds: kept}); err != nil {
-		return nil, nil, fmt.Errorf("issue labels: %w", err)
+	if err := tx.InsertIssueLabels(ctx, q.InsertIssueLabelsParams{IssueID: issueID, LabelIds: put.kept}); err != nil {
+		return labelsPut{}, fmt.Errorf("issue labels: %w", err)
 	}
-	return kept, missing, nil
+	return put, nil
 }

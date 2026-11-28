@@ -133,13 +133,16 @@ type ChangedIssue struct {
 
 // Dropped lists the issues (and modules) that lost data Yalkos has no place for.
 type Dropped struct {
-	StartDates       []string       `json:"startDates"`
-	ExtraAssignees   []string       `json:"extraAssignees"`
-	ExtraModules     []string       `json:"extraModules"`
-	ModuleStartDates []string       `json:"moduleStartDates"`
-	LabelsOver20     []string       `json:"labelsOver20"`
-	UnknownTags      map[string]int `json:"unknownTags"`
-	CutTexts         []string       `json:"cutTexts"`
+	StartDates       []string `json:"startDates"`
+	ExtraAssignees   []string `json:"extraAssignees"`
+	ExtraModules     []string `json:"extraModules"`
+	ModuleStartDates []string `json:"moduleStartDates"`
+	LabelsOver20     []string `json:"labelsOver20"`
+	// ExclusiveLabels are issues that carried more than one label of an
+	// exclusive Yalkos group: the first by Plane order is kept.
+	ExclusiveLabels []string       `json:"exclusiveLabels"`
+	UnknownTags     map[string]int `json:"unknownTags"`
+	CutTexts        []string       `json:"cutTexts"`
 	// Parents are issues whose Plane parent is not imported.
 	Parents []string `json:"parents"`
 	// GroupLabels are issues that carried a Plane label that became a group.
@@ -213,6 +216,7 @@ func (r *Report) filled() Report {
 	d.StartDates, d.ExtraAssignees, d.ExtraModules = orEmpty(d.StartDates), orEmpty(d.ExtraAssignees), orEmpty(d.ExtraModules)
 	d.ModuleStartDates, d.LabelsOver20, d.CutTexts = orEmpty(d.ModuleStartDates), orEmpty(d.LabelsOver20), orEmpty(d.CutTexts)
 	d.Parents, d.GroupLabels = orEmpty(d.Parents), orEmpty(d.GroupLabels)
+	d.ExclusiveLabels = orEmpty(d.ExclusiveLabels)
 	d.DeletedInYalkos = orEmpty(d.DeletedInYalkos)
 	d.UnresolvedRelations = orEmpty(d.UnresolvedRelations)
 	if d.UnknownTags == nil {
@@ -234,9 +238,11 @@ func (r *Report) WriteJSON(w io.Writer) error {
 }
 
 // resetWritten zeroes what a real run counts as it writes: the states,
-// milestones and issues to create, and the created flag of the new users. The
-// writers raise them again as each transaction commits, so a run that stops
-// reports only what was written. A dry run keeps the planned numbers.
+// milestones and issues to create, the created flag of the new users and the
+// issues whose labels went over the limit, which depends on the labels that
+// still exist when the issue is written. The writers raise them again as each
+// transaction commits, so a run that stops reports only what was written. A
+// dry run keeps the planned numbers.
 func (r *Report) resetWritten() {
 	for i := range r.Projects {
 		c := &r.Projects[i].Created
@@ -245,6 +251,7 @@ func (r *Report) resetWritten() {
 	for i := range r.Users {
 		r.Users[i].Created = false
 	}
+	r.Dropped.LabelsOver20 = nil
 }
 
 // WriteText writes the report for a person: counts first, then every
@@ -363,6 +370,7 @@ func (r *Report) WriteText(w io.Writer) error {
 	tw.list("Extra Plane modules dropped (earliest kept)", d.ExtraModules)
 	tw.list("Plane module start dates dropped", d.ModuleStartDates)
 	tw.list("Labels over 20 dropped", d.LabelsOver20)
+	tw.list("Labels dropped, one per exclusive group", d.ExclusiveLabels)
 	tw.list("Texts cut to the Yalkos limit", d.CutTexts)
 	tw.list("Parents not imported (issue imported without parent)", d.Parents)
 	tw.list("Plane group labels dropped from issues", d.GroupLabels)
