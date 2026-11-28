@@ -42,17 +42,23 @@ func issueKey(key string, n int) string { return key + "-" + strconv.Itoa(n) }
 // planProject plans one project's states, milestones and issues.
 func planProject(pd *ProjectData, key string, ex *Existing, members map[string]bool, lp *labelPlanner, r *Report) (ProjectPlan, error) {
 	pp := ProjectPlan{Data: pd, Key: key}
-	pp.Name = r.name(pd.Name, maxProjectName, func(string) string { return key + " (project name)" })
+	pp.Target, _ = ex.mapped(kindProject, pd.ID)
+	// The name of a project imported before is not written again, so its
+	// cut is not reported again either.
+	if pp.Target == uuid.Nil {
+		pp.Name = r.name(pd.Name, maxProjectName, func(string) string { return key + " (project name)" })
+	} else {
+		pp.Name, _ = cutName(oneLine(pd.Name), maxProjectName)
+	}
 	if pp.Name == "" {
 		pp.Name = key
 	}
-	pp.Target, _ = ex.mapped(kindProject, pd.ID)
 	for _, id := range pd.MemberIDs {
 		if members[id] && !slices.Contains(pp.Members, id) {
 			pp.Members = append(pp.Members, id)
 		}
 	}
-	rep := ProjectReport{Key: key}
+	rep := ProjectReport{Key: key, New: pp.Target == uuid.Nil}
 	if pp.Target != uuid.Nil && ex.Archived[pp.Target] {
 		skipArchived(&pp, ex, &rep, r)
 		return pp, nil
@@ -104,7 +110,7 @@ func addChanged(pp *ProjectPlan, ex *Existing, it WorkItem, r *Report) {
 	if rec, ok := ex.Updated[it.ID]; ok && it.UpdatedAt.After(rec) {
 		key := issueKey(pp.Key, it.SequenceID)
 		pp.Changed = append(pp.Changed, ChangedItem{PlaneID: it.ID, Key: key})
-		r.ChangedInPlane = append(r.ChangedInPlane, ChangedIssue{Key: key})
+		r.ChangedInPlane = append(r.ChangedInPlane, ChangedIssue{Key: key, planeID: it.ID})
 	}
 }
 

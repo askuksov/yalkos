@@ -46,7 +46,9 @@ type Conflict struct {
 
 // ProjectReport counts per project.
 type ProjectReport struct {
-	Key      string `json:"key"`
+	Key string `json:"key"`
+	// New is set for a project this run creates.
+	New      bool   `json:"new"`
 	Created  Counts `json:"created"`
 	Existing Counts `json:"existing"`
 	Skipped  Counts `json:"skipped"`
@@ -70,8 +72,12 @@ type UserReport struct {
 	Disabled bool   `json:"disabled"`
 }
 
-// LabelReport lists label merges and mappings.
+// LabelReport counts the labels and lists label merges and mappings.
 type LabelReport struct {
+	// Created and Existing count the workspace labels (groups included) the
+	// run creates and the ones an earlier import or Yalkos already has.
+	Created  int `json:"created"`
+	Existing int `json:"existing"`
 	// Merged are labels found in more than one project, with their colours.
 	Merged []MergedLabel `json:"merged"`
 	// TypeMapped are Plane labels that became Type labels.
@@ -129,6 +135,10 @@ type Renumbered struct {
 type ChangedIssue struct {
 	Key           string `json:"key"`
 	CommentsAdded int    `json:"commentsAdded"`
+	// planeID identifies the entry: two entries can have the same key when
+	// one keeps its Plane key (deleted in Yalkos) and the other shows its
+	// Yalkos key.
+	planeID string
 }
 
 // Dropped lists the issues (and modules) that lost data Yalkos has no place for.
@@ -238,19 +248,21 @@ func (r *Report) WriteJSON(w io.Writer) error {
 }
 
 // resetWritten zeroes what a real run counts as it writes: the states,
-// milestones and issues to create, the created flag of the new users and the
-// issues whose labels went over the limit, which depends on the labels that
-// still exist when the issue is written. The writers raise them again as each
-// transaction commits, so a run that stops reports only what was written. A
-// dry run keeps the planned numbers.
+// milestones and issues to create, the new projects and labels, the created
+// flag of the new users and the issues whose labels went over the limit,
+// which depends on the labels that still exist when the issue is written.
+// The writers raise them again as each transaction commits, so a run that
+// stops reports only what was written. A dry run keeps the planned numbers.
 func (r *Report) resetWritten() {
 	for i := range r.Projects {
 		c := &r.Projects[i].Created
 		c.States, c.Milestones, c.Issues = 0, 0, 0
+		r.Projects[i].New = false
 	}
 	for i := range r.Users {
 		r.Users[i].Created = false
 	}
+	r.Labels.Created, r.Labels.Existing = 0, 0
 	r.Dropped.LabelsOver20 = nil
 }
 
@@ -292,7 +304,11 @@ func (r *Report) WriteText(w io.Writer) error {
 			tw.line("Projects (created / already imported / skipped):")
 		}
 		for _, p := range r.Projects {
-			tw.line("  %s", p.Key)
+			if p.New {
+				tw.line("  %s (new)", p.Key)
+			} else {
+				tw.line("  %s", p.Key)
+			}
 			tw.counts("issues", p.Created.Issues, p.Existing.Issues, p.Skipped.Issues)
 			tw.counts("states", p.Created.States, p.Existing.States, p.Skipped.States)
 			tw.counts("milestones", p.Created.Milestones, p.Existing.Milestones, p.Skipped.Milestones)
@@ -317,6 +333,14 @@ func (r *Report) WriteText(w io.Writer) error {
 		}
 	}
 
+	if r.Labels.Created > 0 || r.Labels.Existing > 0 {
+		tw.line("")
+		if r.DryRun {
+			tw.line("Labels (would create / already imported): %d / %d", r.Labels.Created, r.Labels.Existing)
+		} else {
+			tw.line("Labels (created / already imported): %d / %d", r.Labels.Created, r.Labels.Existing)
+		}
+	}
 	if len(r.Labels.Merged) > 0 {
 		tw.line("")
 		tw.line("Labels merged across projects:")

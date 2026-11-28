@@ -46,7 +46,7 @@ func (w *Writer) NewComments(ctx context.Context, c *Client, store blob.Store, m
 			// issue moved out of it takes comments in the project it is in
 			// now, and addComments skips one in an archived project.
 			for _, ch := range pp.Changed {
-				pw.r.dropChanged(ch.Key)
+				pw.r.dropChanged(ch.PlaneID)
 			}
 			continue
 		}
@@ -101,6 +101,8 @@ func nameChanged(ctx context.Context, db *q.Queries, p *Plan, ex *Existing) erro
 			archived[row.Issue.ID] = row.ProjectKey
 		}
 	}
+	// The new keys by Plane id: a key that another issue now has is not
+	// renamed twice.
 	renamed := map[string]string{}
 	for i := range p.Projects {
 		pp := &p.Projects[i]
@@ -108,9 +110,7 @@ func nameChanged(ctx context.Context, db *q.Queries, p *Plan, ex *Existing) erro
 			id, _ := ex.mapped(kindIssue, ch.PlaneID)
 			projectKey, ok := archived[id]
 			if ok && p.Report != nil {
-				// Dropped before the renaming pass, while the report still
-				// has the Plane key.
-				p.Report.archivedIssue(ch.Key, projectKey)
+				p.Report.archivedIssue(ch.PlaneID, projectKey)
 			}
 			return ok
 		})
@@ -118,15 +118,14 @@ func nameChanged(ctx context.Context, db *q.Queries, p *Plan, ex *Existing) erro
 			ch := &pp.Changed[j]
 			id, _ := ex.mapped(kindIssue, ch.PlaneID)
 			if k, ok := current[id]; ok && k != ch.Key {
-				renamed[ch.Key] = k
+				renamed[ch.PlaneID] = k
 				ch.Key = k
 			}
 		}
 	}
 	if p.Report != nil {
-		// One pass, so a key that another issue now has is not renamed twice.
 		for i, c := range p.Report.ChangedInPlane {
-			if k, ok := renamed[c.Key]; ok {
+			if k, ok := renamed[c.planeID]; ok {
 				p.Report.ChangedInPlane[i].Key = k
 			}
 		}
@@ -142,7 +141,7 @@ func (pw *projectWriter) addComments(ctx context.Context, it WorkItem, key strin
 	}
 	row, err := pw.w.q.GetIssue(ctx, issueID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		pw.deletedIssue(key)
+		pw.deletedIssue(it.ID, key)
 		return nil
 	} else if err != nil {
 		return fmt.Errorf("get issue: %w", err)
@@ -152,7 +151,7 @@ func (pw *projectWriter) addComments(ctx context.Context, it WorkItem, key strin
 		return fmt.Errorf("get project: %w", err)
 	}
 	if project.ArchivedAt != nil {
-		pw.archivedIssue(key, row.ProjectKey)
+		pw.r.archivedIssue(it.ID, row.ProjectKey)
 		return nil
 	}
 
@@ -229,54 +228,49 @@ func (pw *projectWriter) addComments(ctx context.Context, it WorkItem, key strin
 		return err
 	}
 	if gone {
-		pw.deletedIssue(key)
+		pw.deletedIssue(it.ID, key)
 		return nil
 	}
 	if archived {
-		pw.archivedIssue(key, projectKey)
+		pw.r.archivedIssue(it.ID, projectKey)
 		return nil
 	}
 	pw.ex.Updated[it.ID] = updated
 	out.comments, out.files = len(added), len(files.files)
 	pw.apply(out)
-	pw.r.commentsAdded(key, len(added))
+	pw.r.commentsAdded(it.ID, key, len(added))
 	return nil
 }
 
-// commentsAdded records the comments added to a changed issue.
-func (r *Report) commentsAdded(key string, n int) {
+// commentsAdded records the comments added to the changed issue with Plane
+// id planeID, named key.
+func (r *Report) commentsAdded(planeID, key string, n int) {
 	for i := range r.ChangedInPlane {
-		if r.ChangedInPlane[i].Key == key {
+		if r.ChangedInPlane[i].planeID == planeID {
 			r.ChangedInPlane[i].CommentsAdded += n
 			return
 		}
 	}
-	r.ChangedInPlane = append(r.ChangedInPlane, ChangedIssue{Key: key, CommentsAdded: n})
+	r.ChangedInPlane = append(r.ChangedInPlane, ChangedIssue{Key: key, CommentsAdded: n, planeID: planeID})
 }
 
-// deletedIssue reports a changed issue deleted in Yalkos: listed as deleted,
-// not as changed.
-func (pw *projectWriter) deletedIssue(key string) {
+// deletedIssue reports a changed issue deleted in Yalkos: listed as deleted
+// under key, not as changed.
+func (pw *projectWriter) deletedIssue(planeID, key string) {
 	pw.r.Dropped.DeletedInYalkos = append(pw.r.Dropped.DeletedInYalkos, "issue "+key)
-	pw.r.dropChanged(key)
+	pw.r.dropChanged(planeID)
 }
 
-// archivedIssue reports a changed issue in a project archived in Yalkos:
-// the project is listed as archived, the issue not as changed.
-func (pw *projectWriter) archivedIssue(key, projectKey string) {
-	pw.r.archivedIssue(key, projectKey)
-}
-
-// archivedIssue lists projectKey as archived and drops key from the changed
-// list.
-func (r *Report) archivedIssue(key, projectKey string) {
+// archivedIssue lists projectKey as archived and drops the changed issue with
+// Plane id planeID from the changed list.
+func (r *Report) archivedIssue(planeID, projectKey string) {
 	if !slices.Contains(r.ArchivedInYalkos, projectKey) {
 		r.ArchivedInYalkos = append(r.ArchivedInYalkos, projectKey)
 	}
-	r.dropChanged(key)
+	r.dropChanged(planeID)
 }
 
-// dropChanged removes an issue from the changed list.
-func (r *Report) dropChanged(key string) {
-	r.ChangedInPlane = slices.DeleteFunc(r.ChangedInPlane, func(c ChangedIssue) bool { return c.Key == key })
+// dropChanged removes the issue with Plane id planeID from the changed list.
+func (r *Report) dropChanged(planeID string) {
+	r.ChangedInPlane = slices.DeleteFunc(r.ChangedInPlane, func(c ChangedIssue) bool { return c.planeID == planeID })
 }

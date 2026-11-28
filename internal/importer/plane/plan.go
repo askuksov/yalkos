@@ -233,6 +233,13 @@ func MakePlan(ws *Workspace, ex Existing) (Plan, error) {
 	}
 	lp.report()
 	p.Labels = lp.labels
+	for _, l := range p.Labels {
+		if l.Target == uuid.Nil {
+			r.Labels.Created++
+		} else {
+			r.Labels.Existing++
+		}
+	}
 	return p, nil
 }
 
@@ -269,10 +276,6 @@ func planUsers(members []Member, ex *Existing, r *Report) ([]UserPlan, map[strin
 			continue
 		}
 		up := UserPlan{PlaneID: m.ID, Email: strings.TrimSpace(m.Email)}
-		up.Name = r.name(memberName(m), maxUserName, func(string) string { return up.Email + " (user name)" })
-		if up.Name == "" {
-			up.Name, _ = cutRunes(up.Email, maxUserName)
-		}
 		if id, ok := ex.mapped(kindUser, m.ID); ok {
 			up.Target = id
 		} else if id, ok := ex.Users[strings.ToLower(up.Email)]; ok {
@@ -280,6 +283,15 @@ func planUsers(members []Member, ex *Existing, r *Report) ([]UserPlan, map[strin
 		} else {
 			up.Create = true
 			r.Users = append(r.Users, UserReport{Email: up.Email, Created: true, Disabled: true})
+		}
+		// Only a created user gets the name, so only its cut is reported.
+		if up.Create {
+			up.Name = r.name(memberName(m), maxUserName, func(string) string { return up.Email + " (user name)" })
+		} else {
+			up.Name, _ = cutName(oneLine(memberName(m)), maxUserName)
+		}
+		if up.Name == "" {
+			up.Name, _ = cutRunes(up.Email, maxUserName)
 		}
 		known[m.ID] = true
 		out = append(out, up)
