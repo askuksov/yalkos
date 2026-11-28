@@ -124,7 +124,7 @@ func (lp *labelPlanner) addProject(projectKey string, labels []Label) {
 				res.rank, res.typeID = rank, id
 				lp.byPlane[l.ID] = res
 				if _, seen := lp.losers[res.key]; !seen {
-					lp.losers[res.key] = LabelPlan{Key: res.key, Name: res.name, Color: color}
+					lp.losers[res.key] = LabelPlan{Key: res.key, Name: res.name, Color: color, PlaneIDs: []string{loserID(res.key)}}
 				}
 				lp.seen(res.key, projectKey, color)
 				if _, seen := lp.typeRow[typeOrder[rank].plane]; !seen {
@@ -253,6 +253,12 @@ func (lp *labelPlanner) resolve(l *LabelPlan) {
 	lp.topNames[strings.ToLower(final)] = true
 }
 
+// loserID is the import map id of the ordinary label that Type-mapped Plane
+// labels with key become when another Type label wins. Such a label has no
+// Plane label of its own; the row lets a re-run find it even when it was
+// created under another name.
+func loserID(key string) string { return "type-label:" + key }
+
 // ordinary returns the ordinary label for a Type-mapped Plane label that lost
 // to another Type label, creating it on first use with the name and colour
 // of its first project.
@@ -262,7 +268,7 @@ func (lp *labelPlanner) ordinary(res labelRes) LabelPlan {
 	}
 	l, ok := lp.losers[res.key]
 	if !ok {
-		l = LabelPlan{Key: res.key, Name: res.name, Color: res.color}
+		l = LabelPlan{Key: res.key, Name: res.name, Color: res.color, PlaneIDs: []string{loserID(res.key)}}
 	}
 	i := lp.newLabel(l)
 	lp.resolve(&lp.labels[i])
@@ -271,6 +277,7 @@ func (lp *labelPlanner) ordinary(res labelRes) LabelPlan {
 
 // forIssue returns the Type label and the ordinary labels of an issue, and
 // reports Type clashes, group labels and labels over the limit.
+// The labels are not cut to the limit here (see insertLabels).
 func (lp *labelPlanner) forIssue(key string, planeIDs []string) (*uuid.UUID, []string) {
 	var res []labelRes
 	for _, id := range planeIDs {
@@ -327,13 +334,13 @@ func (lp *labelPlanner) forIssue(key string, planeIDs []string) (*uuid.UUID, []s
 	if groupDropped {
 		lp.r.Dropped.GroupLabels = append(lp.r.Dropped.GroupLabels, key)
 	}
-	// The Type label counts towards the limit.
+	// The Type label counts towards the limit. The writer applies it to the
+	// labels that still exist; the plan reports what Plane alone implies.
 	limit := maxIssueLabels
 	if typ != nil {
 		limit--
 	}
 	if len(keys) > limit {
-		keys = keys[:limit]
 		lp.r.Dropped.LabelsOver20 = append(lp.r.Dropped.LabelsOver20, key)
 	}
 	return typ, keys

@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -509,13 +510,83 @@ func TestExclusiveGroupKeepsOneLabel(t *testing.T) {
 	item := planeItem("i-alp-6", "Two labels of one group", 6)
 	item["labels"] = []any{"lb-alp-v2", "lb-alp-api"}
 	e.addItem("p-alp", item)
-	e.mustRun(t)
+	r := e.mustRun(t)
 
 	names := e.rows(t, `SELECT l.name FROM issue_labels il JOIN labels l ON l.id = il.label_id
 		WHERE il.issue_id = $1 AND l.parent_id IS NOT NULL AND l.parent_id <> (SELECT type_group_id FROM workspaces)`,
 		e.issue(t, "ALP-6").ID)
 	if !slices.Equal(names, []string{"api"}) {
 		t.Errorf("ALP-6 Area labels = %q, want only api (first in Plane order)", names)
+	}
+	if !slices.Equal(r.Dropped.ExclusiveLabels, []string{"ALP-6"}) {
+		t.Errorf("exclusiveLabels = %v, want ALP-6", r.Dropped.ExclusiveLabels)
+	}
+}
+
+// The 20-label limit counts the labels the issue gets: labels deleted in
+// Yalkos since an earlier import do not take places.
+func TestLabelLimitAfterDeletedLabels(t *testing.T) {
+	ctx := context.Background()
+	e := newIssueEnv(t)
+	var extra []Label
+	ids := []any{"lb-alp-bug"}
+	for i := range 21 {
+		id := "lb-extra-" + strconv.Itoa(i)
+		extra = append(extra, Label{ID: id, Name: "extra" + strconv.Itoa(i), Color: "#123456", SortOrder: float64(10000 + i)})
+		ids = append(ids, id)
+	}
+	e.fake.mu.Lock()
+	for _, l := range extra {
+		e.fake.paged["projects/p-alp/labels/"] = append(e.fake.paged["projects/p-alp/labels/"], l)
+	}
+	e.fake.mu.Unlock()
+	e.mustRun(t)
+	if _, err := e.pool.Exec(ctx, `DELETE FROM labels WHERE name IN ('extra0', 'extra1')`); err != nil {
+		t.Fatal(err)
+	}
+	item := planeItem("i-alp-6", "Many labels", 6)
+	item["labels"] = ids
+	e.addItem("p-alp", item)
+	r := e.mustRunAll(t)
+
+	names := e.rows(t, `SELECT l.name FROM issue_labels il JOIN labels l ON l.id = il.label_id WHERE il.issue_id = $1`, e.issue(t, "ALP-6").ID)
+	if len(names) != 20 || !slices.Contains(names, "Bug") || !slices.Contains(names, "extra20") {
+		t.Errorf("ALP-6 labels = %d %q, want Bug and extra2..extra20", len(names), names)
+	}
+	if slices.Contains(r.Dropped.LabelsOver20, "ALP-6") {
+		t.Errorf("labelsOver20 = %v, want no ALP-6: its labels fit once the deleted ones are left out", r.Dropped.LabelsOver20)
+	}
+}
+
+func TestRerunKeepsRenamedLosingTypeLabel(t *testing.T) {
+	ctx := context.Background()
+	e := newIssueEnv(t)
+	// A Yalkos group takes the name of the Plane label "feature", which loses
+	// to "bug" on ALP-3 and becomes an ordinary label there.
+	at := e.clock()
+	if _, err := q.New(e.pool).ImportCreateLabel(ctx, q.ImportCreateLabelParams{
+		IsGroup: true, Name: "Feature", Color: "#123456", CreatedAt: at, UpdatedAt: at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.mustRunAll(t)
+	if names := e.rows(t, `SELECT name FROM labels WHERE name ILIKE 'feature%' AND parent_id IS NULL`); !slices.Equal(names, []string{"Feature", "feature (2)"}) {
+		t.Fatalf("after the first run: top-level feature labels = %q", names)
+	}
+	// A new issue with the same two labels needs the ordinary label again.
+	item := planeItem("i-alp-6", "Feature and bug", 6)
+	item["labels"] = []any{"lb-alp-feature", "lb-alp-bug"}
+	e.addItem("p-alp", item)
+	r := e.mustRunAll(t)
+	if names := e.rows(t, `SELECT name FROM labels WHERE name ILIKE 'feature%' AND parent_id IS NULL`); !slices.Equal(names, []string{"Feature", "feature (2)"}) {
+		t.Errorf("after the re-run: top-level feature labels = %q, want no new one", names)
+	}
+	labels := e.rows(t, `SELECT l.name FROM issue_labels il JOIN labels l ON l.id = il.label_id WHERE il.issue_id = $1`, e.issue(t, "ALP-6").ID)
+	if !slices.Equal(labels, []string{"Bug", "feature (2)"}) {
+		t.Errorf("ALP-6 labels = %q, want Bug and feature (2)", labels)
+	}
+	if len(r.Labels.Renamed) != 0 {
+		t.Errorf("re-run renamed = %+v, want none", r.Labels.Renamed)
 	}
 }
 

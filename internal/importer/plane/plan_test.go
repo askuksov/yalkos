@@ -492,8 +492,10 @@ func TestPlanLabelCapCountsType(t *testing.T) {
 	if is.Type == nil || *is.Type != typeBugID {
 		t.Errorf("type = %v, want Bug", is.Type)
 	}
-	if len(is.Labels) != 19 || is.Labels[0] != labelKey("", "extra0") || is.Labels[18] != labelKey("", "extra18") {
-		t.Errorf("labels = %d %q, want the first 19 ordinary labels", len(is.Labels), is.Labels)
+	// All 24 stay in the plan, in Plane order: the writer keeps the first 19
+	// of those that still exist.
+	if len(is.Labels) != 24 || is.Labels[0] != labelKey("", "extra0") || is.Labels[23] != labelKey("", "extra23") {
+		t.Errorf("labels = %d %q, want all 24 ordinary labels in Plane order", len(is.Labels), is.Labels)
 	}
 	if !slices.Equal(p.Report.Dropped.LabelsOver20, []string{"ALP-1"}) {
 		t.Errorf("labelsOver20 = %v", p.Report.Dropped.LabelsOver20)
@@ -637,6 +639,35 @@ func TestPlanLabelKindClashes(t *testing.T) {
 	want := []RenamedLabel{{Plane: "Frontend", Yalkos: "Frontend (2)"}, {Plane: "Area", Yalkos: "Area (2)"}, {Plane: "Type", Yalkos: "Type (2)"}}
 	if !slices.Equal(p.Report.Labels.Renamed, want) {
 		t.Errorf("renamed = %+v, want %+v", p.Report.Labels.Renamed, want)
+	}
+}
+
+// A Type label that loses on an issue becomes an ordinary label. When its
+// name is taken by a Yalkos group it is created under the next free name;
+// a re-run finds that label through its map row instead of renaming again.
+func TestPlanLosingTypeLabelRenamedOnce(t *testing.T) {
+	featureGroup := uuid.MustParse("00000000-0000-7000-8000-000000000111")
+	ex := emptyExisting()
+	ex.Labels = map[string]uuid.UUID{"feature": featureGroup}
+	ex.LabelKinds = map[string]LabelKind{"feature": {Group: true}}
+	p, _ := makeFixturePlan(t, ex)
+	loser := findLabel(t, p, labelKey("", "feature"))
+	if loser.Name != "feature (2)" || loser.Target != uuid.Nil || !slices.Equal(loser.PlaneIDs, []string{"type-label:feature"}) {
+		t.Fatalf("first run: loser = %+v, want feature (2), created, mapped as type-label:feature", loser)
+	}
+
+	created := uuid.MustParse("00000000-0000-7000-8000-000000000112")
+	ex = emptyExisting()
+	ex.Map = map[string]map[string]uuid.UUID{kindLabel: {"type-label:feature": created}}
+	ex.Labels = map[string]uuid.UUID{"feature": featureGroup, "feature (2)": created}
+	ex.LabelKinds = map[string]LabelKind{"feature": {Group: true}, "feature (2)": {}}
+	p, _ = makeFixturePlan(t, ex)
+	loser = findLabel(t, p, labelKey("", "feature"))
+	if loser.Target != created {
+		t.Errorf("re-run: loser = %+v, want the label created before", loser)
+	}
+	if len(p.Report.Labels.Renamed) != 0 {
+		t.Errorf("re-run: renamed = %+v, want none", p.Report.Labels.Renamed)
 	}
 }
 
