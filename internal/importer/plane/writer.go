@@ -621,12 +621,12 @@ func (w *Writer) writeMilestone(ctx context.Context, pp *ProjectPlan, mp Milesto
 }
 
 // description is the Markdown description of a project or module: its HTML
-// converted when Plane has any, else its plain text as it is (Plane often
-// leaves description_html empty and keeps the text in description). A text
-// over the limit is cut and reported under what.
+// converted when that gives any text, else its plain text as it is (Plane
+// often leaves description_html empty, or an empty paragraph, and keeps the
+// text in description). A text over the limit is cut and reported under what.
 func (w *Writer) description(htmlText, plain string, r *Report, what string) string {
-	if strings.TrimSpace(htmlText) != "" {
-		return w.markdown(htmlText, r, what)
+	if md := w.markdown(htmlText, r, what); strings.TrimSpace(md) != "" {
+		return md
 	}
 	if strings.TrimSpace(plain) == "" {
 		return ""
