@@ -4,6 +4,7 @@ package attachment
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -226,11 +227,7 @@ func created(id, projectID, actorID uuid.UUID, name string, size int64, at time.
 // dropIfUnused removes a committed file whose blob row was never written
 // (caller holds the hash lock).
 func (s *Service) dropIfUnused(ctx context.Context, sum []byte) {
-	exists, err := s.q.BlobExists(ctx, sum)
-	if err != nil || exists {
-		return
-	}
-	if err := s.store.Delete(ctx, sum); err != nil {
+	if _, err := s.dropFileLocked(ctx, sum); err != nil {
 		slog.Default().Warn("attachment: drop unused file", slog.String("error", err.Error()))
 	}
 }
@@ -413,14 +410,51 @@ func sameIssue(a, b *uuid.UUID) bool {
 func (s *Service) dropBlob(ctx context.Context, sum []byte) (bool, error) {
 	unlock := s.locks.Lock(sum)
 	defer unlock()
-	n, err := s.q.DeleteBlobIfUnreferenced(ctx, sum)
+	dropped := false
+	var deleteErr error
+	err := s.inTx(ctx, func(tx *q.Queries) error {
+		dropped, deleteErr = false, nil
+		if err := LockBlob(ctx, tx, sum); err != nil {
+			return err
+		}
+		n, err := tx.DeleteBlobIfUnreferenced(ctx, sum)
+		if err != nil {
+			return fmt.Errorf("delete blob: %w", err)
+		}
+		if n == 0 {
+			return nil
+		}
+		// The file goes while the blob lock is held, so a process waiting
+		// to add the row back finds it missing. A file that fails to go is
+		// left to the sweep of stored files without a row.
+		dropped, deleteErr = true, s.store.Delete(ctx, sum)
+		return nil
+	})
 	if err != nil {
-		return false, fmt.Errorf("delete blob: %w", err)
+		return false, err
 	}
-	if n == 0 {
-		return false, nil
+	return dropped, deleteErr
+}
+
+// blobLockSpace is the first key of the advisory locks on blob hashes.
+const blobLockSpace = 0x626c6f62 // "blob"
+
+// LockBlob takes the advisory lock of a blob hash until the transaction of tx
+// ends. Cleanup holds it while it removes a blob row or a stored file, and a
+// process that adds a blob row for a file stored outside this service holds
+// it while it checks that the file is still there and adds the row. The
+// in-process hash lock (blob.Locks) does not reach another process, such as
+// an import.
+func LockBlob(ctx context.Context, tx *q.Queries, sum []byte) error {
+	if len(sum) < 4 {
+		return fmt.Errorf("lock blob: hash of %d bytes", len(sum))
 	}
-	return true, s.store.Delete(ctx, sum)
+	// Any 32 bits of the hash do as a lock key; the conversion wraps.
+	key := int32(binary.BigEndian.Uint32(sum))
+	if err := tx.LockBlobHash(ctx, q.LockBlobHashParams{Space: blobLockSpace, Key: key}); err != nil {
+		return fmt.Errorf("lock blob: %w", err)
+	}
+	return nil
 }
 
 // CleanupResult counts what one Cleanup removed.
@@ -550,21 +584,38 @@ func (s *Service) dropOrphanFiles(ctx context.Context, before time.Time) (int, e
 }
 
 // dropFile removes the stored file of sum unless a blob row exists. The hash
-// lock keeps an upload of the same content from writing its row meanwhile;
-// the recheck under it is needed although a batch read found no row, because
-// an upload commits its file before inserting the row.
+// locks (in this process and, for an import, in the database) keep an upload
+// of the same content from writing its row meanwhile; the recheck under them
+// is needed although a batch read found no row, because an upload commits its
+// file before inserting the row.
 func (s *Service) dropFile(ctx context.Context, sum []byte) (bool, error) {
 	unlock := s.locks.Lock(sum)
 	defer unlock()
-	exists, err := s.q.BlobExists(ctx, sum)
-	if err != nil {
-		return false, fmt.Errorf("blob exists: %w", err)
-	}
-	if exists {
-		return false, nil
-	}
-	if err := s.store.Delete(ctx, sum); err != nil {
-		return false, err
-	}
-	return true, nil
+	return s.dropFileLocked(ctx, sum)
+}
+
+// dropFileLocked is dropFile for a caller that holds the in-process hash
+// lock. It takes the database one, which an import holds while it adds a
+// blob row for a file it stored.
+func (s *Service) dropFileLocked(ctx context.Context, sum []byte) (bool, error) {
+	removed := false
+	err := s.inTx(ctx, func(tx *q.Queries) error {
+		removed = false
+		if err := LockBlob(ctx, tx, sum); err != nil {
+			return err
+		}
+		exists, err := tx.BlobExists(ctx, sum)
+		if err != nil {
+			return fmt.Errorf("blob exists: %w", err)
+		}
+		if exists {
+			return nil
+		}
+		if err := s.store.Delete(ctx, sum); err != nil {
+			return err
+		}
+		removed = true
+		return nil
+	})
+	return removed && err == nil, err
 }

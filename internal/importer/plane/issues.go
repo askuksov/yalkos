@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/askuksov/yalkos/internal/blob"
+	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/comment"
 	"github.com/askuksov/yalkos/internal/domain/issue"
@@ -506,6 +508,15 @@ func (pw *projectWriter) insertComments(ctx context.Context, tx *q.Queries, mapT
 // insertFiles writes the blob rows and attachments of the copied files.
 func (pw *projectWriter) insertFiles(ctx context.Context, tx *q.Queries, mapTo mapFunc, issueID uuid.UUID, files []*storedFile) error {
 	for _, f := range files {
+		// The server's attachment cleanup removes stored files without a
+		// blob row, and the file of a blob row it drops. Under the blob lock
+		// it waits for this transaction; what it removed before is missing.
+		if err := attachment.LockBlob(ctx, tx, f.sum); err != nil {
+			return err
+		}
+		if err := pw.stillStored(ctx, f); err != nil {
+			return err
+		}
 		if err := tx.InsertBlob(ctx, q.InsertBlobParams{Sha256: f.sum, Size: f.size, ContentType: f.ctype, Now: pw.w.now()}); err != nil {
 			return fmt.Errorf("insert blob: %w", err)
 		}
@@ -521,6 +532,19 @@ func (pw *projectWriter) insertFiles(ctx context.Context, tx *q.Queries, mapTo m
 		}
 	}
 	return nil
+}
+
+// stillStored checks that the stored file of f was not removed since it was
+// downloaded. A missing one stops the run; the next run downloads it again.
+func (pw *projectWriter) stillStored(ctx context.Context, f *storedFile) error {
+	r, err := pw.store.Open(ctx, f.sum)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("file %s was removed by the attachment cleanup after it was downloaded; run the import again", f.name)
+	}
+	if err != nil {
+		return fmt.Errorf("open stored %s: %w", f.name, err)
+	}
+	return r.Close()
 }
 
 // apply adds what a committed issue brought to the report.

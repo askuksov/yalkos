@@ -16,6 +16,7 @@ import (
 	"github.com/askuksov/yalkos/internal/blob"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/issue"
+	"github.com/askuksov/yalkos/internal/store/q"
 	"github.com/askuksov/yalkos/internal/testfx"
 )
 
@@ -36,8 +37,11 @@ func (e env) tracedAttachments(t *testing.T, tracer pgx.QueryTracer, locks *blob
 // Stored files that have a blob row cost no statement of their own: only
 // files without a row are checked one by one.
 func TestCleanupChecksStoredFilesInBatches(t *testing.T) {
+	// An orphan is checked in a transaction of its own under its blob lock:
+	// begin, lock, recheck, commit.
+	const perOrphan = 4
 	// extra is the fewest statements of a Cleanup over n referenced and n
-	// orphan old files, less one per orphan.
+	// orphan old files, less those of the orphans.
 	extra := func(n int) int64 {
 		e := newEnv(t)
 		ctx := context.Background()
@@ -79,11 +83,11 @@ func TestCleanupChecksStoredFilesInBatches(t *testing.T) {
 				}
 			}
 		}
-		return least - int64(n)
+		return least - perOrphan*int64(n)
 	}
 	two, ten := extra(2), extra(10)
 	if two != ten {
-		t.Errorf("statements besides one per orphan: 2+2 files = %d, 10+10 files = %d; want equal", two, ten)
+		t.Errorf("statements besides %d per orphan: 2+2 files = %d, 10+10 files = %d; want equal", perOrphan, two, ten)
 	}
 }
 
@@ -177,5 +181,75 @@ func TestCleanupKeepsFileWhoseRowAppearsBeforeTheLock(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Cleanup did not finish after the lock was released")
+	}
+}
+
+// holdBlobLock takes the database lock of the hash of data in a transaction
+// of its own, as an import does while it adds a blob row, and returns its
+// release.
+func (e env) holdBlobLock(t *testing.T, data string) func() {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(data))
+	if err := attachment.LockBlob(ctx, q.New(tx), sum[:]); err != nil {
+		t.Fatal(err)
+	}
+	release := sync.OnceFunc(func() { _ = tx.Rollback(ctx) })
+	t.Cleanup(release)
+	return release
+}
+
+// Another process (an import) that holds the database lock of a hash keeps
+// the cleanup from removing that blob row and its file, or that stored file
+// without a row, until it is done.
+func TestCleanupWaitsForTheBlobLockOfAnotherProcess(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// prepare makes data's file removable by Cleanup.
+		prepare func(e env, data string)
+		blobs   int
+		files   int
+	}{
+		{
+			name: "unreferenced blob",
+			prepare: func(e env, data string) {
+				e.upload(t, e.users.Member, "old.bin", data, nil)
+				e.clock.add(26 * time.Hour)
+			},
+			blobs: 1,
+		},
+		{
+			name: "stored file without a row",
+			prepare: func(e env, data string) {
+				touch(t, e.keepBlobRow(t), e.clock.now().Add(-72*time.Hour))
+				touch(t, e.blobPath(data), e.clock.now().Add(-72*time.Hour))
+			},
+			files: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			const data = "held by an import"
+			tc.prepare(e, data)
+			release := e.holdBlobLock(t, data)
+
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			defer cancel()
+			if r, _ := e.attachments.Cleanup(ctx); r.Blobs != 0 || r.Files != 0 || !exists(e.blobPath(data)) {
+				t.Fatalf("while locked: result %+v, file kept %v; want nothing removed", r, exists(e.blobPath(data)))
+			}
+			release()
+			r, err := e.attachments.Cleanup(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Blobs != tc.blobs || r.Files != tc.files || exists(e.blobPath(data)) {
+				t.Errorf("after the lock: result %+v, file kept %v; want it removed", r, exists(e.blobPath(data)))
+			}
+		})
 	}
 }
