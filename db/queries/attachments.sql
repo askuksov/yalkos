@@ -65,6 +65,11 @@ DELETE FROM attachments WHERE issue_id IS NULL AND created_at < @before RETURNIN
 SELECT b.sha256 FROM blobs b
 WHERE b.created_at < @before AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.blob_sha256 = b.sha256);
 
+-- name: LockBlobHash :exec
+-- Transaction-level advisory lock on a blob hash, shared by every process
+-- that writes or removes blob rows and stored files.
+SELECT pg_advisory_xact_lock(@space::int, @key::int);
+
 -- name: DeleteBlobIfUnreferenced :execrows
 DELETE FROM blobs b WHERE b.sha256 = @sha256
   AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.blob_sha256 = b.sha256);

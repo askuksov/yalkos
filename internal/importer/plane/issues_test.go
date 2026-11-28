@@ -663,3 +663,50 @@ func TestBareRelationDoesNotHideLaterRef(t *testing.T) {
 		t.Errorf("ALP-4 description = %q, want the relation with the project named", got)
 	}
 }
+
+// vanishingStore removes every file right after it is stored, as the
+// server's attachment cleanup would when it ran between the download and the
+// issue's transaction.
+type vanishingStore struct{ *blob.LocalFS }
+
+func (s vanishingStore) Put(ctx context.Context, r io.Reader, limit int64) (blob.Staged, error) {
+	st, err := s.LocalFS.Put(ctx, r, limit)
+	if err != nil {
+		return st, err
+	}
+	commit := st.Commit
+	st.Commit = func() error {
+		if err := commit(); err != nil {
+			return err
+		}
+		return s.Delete(ctx, st.Sum)
+	}
+	return st, nil
+}
+
+// A stored file removed before its issue is written stops the run without
+// writing the issue; the next run downloads it again.
+func TestStoredFileRemovedBeforeItsIssue(t *testing.T) {
+	ctx := context.Background()
+	e := newIssueEnv(t)
+	_, err := Run(ctx, RunOptions{
+		Client: e.client, Pool: e.pool, Store: vanishingStore{e.store}, MaxUpload: e.maxUpload, Actor: e.users.Owner,
+		URL: "http://plane.example.invalid", Workspace: fakeWorkspace, Now: e.clock,
+	})
+	if err == nil || !strings.Contains(err.Error(), "removed by the attachment cleanup") {
+		t.Fatalf("Run = %v, want the removed file reported", err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM attachments`); n != 0 {
+		t.Errorf("attachments = %d, want none written", n)
+	}
+	e.mustRunAll(t)
+	alp1 := e.issue(t, "ALP-1")
+	for _, f := range e.attachments(t, alp1.ID) {
+		r, err := e.store.Open(ctx, f.Sum)
+		if err != nil {
+			t.Errorf("ALP-1 %s: %v", f.Name, err)
+			continue
+		}
+		_ = r.Close()
+	}
+}

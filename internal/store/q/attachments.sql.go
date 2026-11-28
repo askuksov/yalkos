@@ -349,6 +349,22 @@ func (q *Queries) ListIssueAttachments(ctx context.Context, issueIds []uuid.UUID
 	return items, nil
 }
 
+const lockBlobHash = `-- name: LockBlobHash :exec
+SELECT pg_advisory_xact_lock($1::int, $2::int)
+`
+
+type LockBlobHashParams struct {
+	Space int32
+	Key   int32
+}
+
+// Transaction-level advisory lock on a blob hash, shared by every process
+// that writes or removes blob rows and stored files.
+func (q *Queries) LockBlobHash(ctx context.Context, arg LockBlobHashParams) error {
+	_, err := q.db.Exec(ctx, lockBlobHash, arg.Space, arg.Key)
+	return err
+}
+
 const unreferencedBlobs = `-- name: UnreferencedBlobs :many
 SELECT b.sha256 FROM blobs b
 WHERE b.created_at < $1 AND NOT EXISTS (SELECT 1 FROM attachments a WHERE a.blob_sha256 = b.sha256)
