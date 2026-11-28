@@ -178,13 +178,14 @@ func failReason(err error) string {
 	return msg
 }
 
-// url is the Markdown link of a copied image; false when it was not copied.
-func (f *issueFiles) url(assetID string) (string, bool) {
+// url is the Markdown link and the name of a copied image; false when it
+// was not copied.
+func (f *issueFiles) url(assetID string) (string, string, bool) {
 	file := f.byPlane[assetID]
 	if file == nil {
-		return "", false
+		return "", "", false
 	}
-	return attachment.URL(attachment.Attachment{ID: file.id, Name: file.name}), true
+	return attachment.URL(attachment.Attachment{ID: file.id, Name: file.name}), file.name, true
 }
 
 // readRecorder keeps the first read error of a download, which tells a

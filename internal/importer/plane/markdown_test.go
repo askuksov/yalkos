@@ -24,20 +24,25 @@ func testRefs(withImages bool) Refs {
 			}
 			return "", false
 		},
-		Image: func(string) (string, bool) { return "", false },
+		Image: func(string) (string, string, bool) { return "", "", false },
 	}
 	if withImages {
-		refs.Image = func(id string) (string, bool) {
-			switch id {
-			case "a1":
-				return "/api/attachments/x/a.png", true
-			case "a2":
-				return "/api/attachments/x/my file (1).png", true
-			}
-			return "", false
-		}
+		refs.Image = testImage
 	}
 	return refs
+}
+
+// testImage resolves the images a1, a2 and a3 as copied files.
+func testImage(id string) (string, string, bool) {
+	switch id {
+	case "a1":
+		return "/api/attachments/x/a.png", "a.png", true
+	case "a2":
+		return "/api/attachments/x/my file (1).png", "my file (1).png", true
+	case "a3":
+		return "/api/attachments/x/b[1].png", `b[1]\.png`, true
+	}
+	return "", "", false
 }
 
 func TestToMarkdown(t *testing.T) {
@@ -122,7 +127,7 @@ func TestToMarkdown(t *testing.T) {
 		{
 			name:    "mention of other entity keeps its children after the placeholder",
 			html:    `<p><mention-component entity_name="module" entity_identifier="m1">Sprint 4</mention-component></p>`,
-			want:    `\[mention]Sprint 4`,
+			want:    `\[mention] Sprint 4`,
 			wantUnk: map[string]int{"mention-component:module": 1},
 		},
 		{
@@ -151,14 +156,14 @@ func TestToMarkdown(t *testing.T) {
 			name:       "image url with spaces and parentheses is encoded",
 			html:       `<image-component src="a2"></image-component>`,
 			images:     true,
-			want:       "![image](/api/attachments/x/my%20file%20%281%29.png)",
+			want:       "![my file (1).png](/api/attachments/x/my%20file%20%281%29.png)",
 			wantImages: []string{"a2"},
 		},
 		{
 			name:       "consecutive self-closed images are all collected",
 			html:       `<image-component src="a1"/><image-component src="b2"/>`,
 			images:     true,
-			want:       "![image](/api/attachments/x/a.png)\n\n[image not imported]",
+			want:       "![a.png](/api/attachments/x/a.png)\n\n[image not imported]",
 			wantImages: []string{"a1", "b2"},
 		},
 		{
@@ -195,6 +200,25 @@ func TestToMarkdown(t *testing.T) {
 			want: "- a\n\n<!--THE END-->\n\n- [x] t",
 		},
 		{
+			name:       "image name with brackets and a backslash is escaped",
+			html:       `<image-component src="a3"></image-component>`,
+			images:     true,
+			want:       `![b\[1\]\\.png](/api/attachments/x/b[1].png)`,
+			wantImages: []string{"a3"},
+		},
+		{
+			name:    "placeholder of a mention is kept apart from the next word",
+			html:    `<p>See<mention-component entity_name="cycle" entity_identifier="x"></mention-component>Sprint 4</p>`,
+			want:    `See \[mention] Sprint 4`,
+			wantUnk: map[string]int{"mention-component:cycle": 1},
+		},
+		{
+			name: "user mention is kept apart from words, not from punctuation",
+			html: `<p>Hi<mention-component entity_name="user_mention" entity_identifier="u1"></mention-component>there ` +
+				`(<mention-component entity_name="user_mention" entity_identifier="u1"></mention-component>, ok)</p>`,
+			want: "Hi @Ann Lee there (@Ann Lee, ok)",
+		},
+		{
 			name: "issue embed",
 			html: `<issue-embed-component entity_identifier="i1"></issue-embed-component>`,
 			want: "ALP-3",
@@ -208,7 +232,7 @@ func TestToMarkdown(t *testing.T) {
 			name:       "image with url",
 			html:       `<image-component src="a1"></image-component>`,
 			images:     true,
-			want:       "![image](/api/attachments/x/a.png)",
+			want:       "![a.png](/api/attachments/x/a.png)",
 			wantImages: []string{"a1"},
 		},
 		{
@@ -439,5 +463,54 @@ func TestToMarkdownFallbackEscapesText(t *testing.T) {
 	}
 	if !strings.Contains(got.Markdown, "x") {
 		t.Errorf("text lost: %.80q", got.Markdown)
+	}
+}
+
+func TestToMarkdownFlattenedTableKeepsImages(t *testing.T) {
+	in := "<table>" + `<tr><td>pic</td><td><image-component src="a1"></image-component></td><td>c</td></tr>` +
+		strings.Repeat(`<tr><td>a</td><td>b</td><td>c</td></tr>`, 7000) + "</table>"
+	got, err := ToMarkdown(in, Refs{Image: testImage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got.Markdown, "|---") {
+		t.Fatalf("rendered as a GFM table")
+	}
+	if !strings.HasPrefix(got.Markdown, "pic | | c\n\n![a.png](/api/attachments/x/a.png)\n\na | b | c") {
+		t.Errorf("first rows: %.120q", got.Markdown)
+	}
+	if !reflect.DeepEqual(got.Images, []string{"a1"}) {
+		t.Errorf("images = %v, want a1", got.Images)
+	}
+}
+
+func TestToMarkdownFallbackKeepsImages(t *testing.T) {
+	in := strings.Repeat("<ul><li>", 300) + `x<image-component src="a1"></image-component><image-component src="b2"/>y`
+	got, err := ToMarkdown(in, Refs{Image: testImage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.Markdown, "x\n\n![a.png](/api/attachments/x/a.png)\n\n[image not imported]\n\ny") {
+		t.Errorf("markdown = %.200q, want both images in place", got.Markdown)
+	}
+	if !reflect.DeepEqual(got.Images, []string{"a1", "b2"}) {
+		t.Errorf("images = %v, want a1, b2", got.Images)
+	}
+}
+
+// A project or module description whose HTML holds no text, such as the
+// empty paragraph of an untouched editor, does not hide its plain text.
+func TestDescriptionFallsBackToPlainText(t *testing.T) {
+	w := &Writer{names: map[string]string{}}
+	for _, tc := range []struct{ html, plain, want string }{
+		{"<p></p>", "Plain text", "Plain text"},
+		{"<p> <br></p>", "Plain text", "Plain text"},
+		{"", "Plain text", "Plain text"},
+		{"<p>From HTML</p>", "Plain text", "From HTML"},
+		{"<p></p>", "", ""},
+	} {
+		if got := w.description(tc.html, tc.plain, &Report{}, "ALP (project description)"); got != tc.want {
+			t.Errorf("description(%q, %q) = %q, want %q", tc.html, tc.plain, got, tc.want)
+		}
 	}
 }

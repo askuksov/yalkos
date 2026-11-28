@@ -3,9 +3,11 @@ package plane
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/base"
@@ -23,8 +25,9 @@ type Refs struct {
 	User func(id string) (name string, ok bool)
 	// Issue returns the Yalkos identifier (for example "ALP-3") of an issue.
 	Issue func(id string) (ident string, ok bool)
-	// Image returns the Markdown URL of an already downloaded image.
-	Image func(assetID string) (markdownURL string, ok bool)
+	// Image returns the Markdown URL and the file name of an already
+	// downloaded image.
+	Image func(assetID string) (markdownURL, name string, ok bool)
 }
 
 // Converted is the result of ToMarkdown.
@@ -71,14 +74,14 @@ func ToMarkdown(htmlText string, refs Refs) (res Converted, err error) {
 	res = Converted{Unknown: map[string]int{}}
 	defer func() {
 		if r := recover(); r != nil {
-			res.Markdown = strings.TrimSpace(plainText(htmlText))
+			res.Markdown = strings.TrimSpace(plainText(htmlText, refs, &res))
 			err = nil
 		}
 	}()
 
 	doc, perr := html.Parse(strings.NewReader(htmlText))
 	if perr != nil {
-		res.Markdown = strings.TrimSpace(plainText(htmlText))
+		res.Markdown = strings.TrimSpace(plainText(htmlText, refs, &res))
 		return res, nil
 	}
 	prepare(doc, refs, &res)
@@ -86,7 +89,7 @@ func ToMarkdown(htmlText string, refs Refs) (res Converted, err error) {
 	conv := newConverter(refs)
 	out, cerr := conv.ConvertNode(doc)
 	if cerr != nil {
-		res.Markdown = strings.TrimSpace(plainText(htmlText))
+		res.Markdown = strings.TrimSpace(plainText(htmlText, refs, &res))
 		return res, fmt.Errorf("convert plane html: %w", cerr)
 	}
 	res.Markdown = strings.Trim(string(out), "\n")
@@ -123,13 +126,13 @@ func (p *preparer) walk(n *html.Node) {
 			hoist(c)
 			next := c.NextSibling
 			if kind := attr(c, "entity_name"); kind == "user_mention" {
-				p.replaceWithText(c, p.userText(attr(c, "entity_identifier")))
+				p.replaceWithText(c, apart(c, p.userText(attr(c, "entity_identifier"))))
 			} else {
 				if kind == "" {
 					kind = "unknown"
 				}
 				p.res.Unknown[tagMention+":"+kind]++
-				p.replaceWithText(c, unknownMention)
+				p.replaceWithText(c, apart(c, unknownMention))
 			}
 			c = next
 			continue
@@ -221,21 +224,43 @@ func flattenWideTable(table *html.Node) {
 	box := &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div}
 	for _, tr := range rows {
 		var texts []string
+		var images []*html.Node
 		for c := tr.FirstChild; c != nil; c = c.NextSibling {
 			if c.Type == html.ElementNode && (c.Data == "td" || c.Data == "th") {
 				texts = append(texts, strings.Join(strings.Fields(textContent(c)), " "))
+				images = append(images, elements(c, tagImage)...)
 			}
 		}
 		line := strings.Join(texts, " | ")
-		if strings.Trim(line, " |") == "" {
-			continue
+		if strings.Trim(line, " |") != "" {
+			para := &html.Node{Type: html.ElementNode, Data: "p", DataAtom: atom.P}
+			para.AppendChild(&html.Node{Type: html.TextNode, Data: line})
+			box.AppendChild(para)
 		}
-		para := &html.Node{Type: html.ElementNode, Data: "p", DataAtom: atom.P}
-		para.AppendChild(&html.Node{Type: html.TextNode, Data: line})
-		box.AppendChild(para)
+		// The images of the row follow its line, as blocks of their own.
+		for _, img := range images {
+			img.Parent.RemoveChild(img)
+			box.AppendChild(img)
+		}
 	}
 	table.Parent.InsertBefore(box, table)
 	table.Parent.RemoveChild(table)
+}
+
+// elements returns the elements named tag below n, in document order.
+func elements(n *html.Node, tag string) []*html.Node {
+	var out []*html.Node
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type != html.ElementNode {
+			continue
+		}
+		if c.Data == tag {
+			out = append(out, c)
+			continue
+		}
+		out = append(out, elements(c, tag)...)
+	}
+	return out
 }
 
 func textContent(n *html.Node) string {
@@ -262,6 +287,25 @@ func (p *preparer) userText(id string) string {
 	}
 	return unknownUser
 }
+
+// apart adds a space to the text that replaces the mention n where a word
+// would touch it: Plane shows a mention as a chip, which needs no space
+// around it, while the text would run into the word.
+func apart(n *html.Node, text string) string {
+	if prev := n.PrevSibling; prev != nil && prev.Type == html.TextNode {
+		if r, _ := utf8.DecodeLastRuneInString(prev.Data); isWordRune(r) {
+			text = " " + text
+		}
+	}
+	if next := n.NextSibling; next != nil && next.Type == html.TextNode {
+		if r, _ := utf8.DecodeRuneInString(next.Data); isWordRune(r) {
+			text += " "
+		}
+	}
+	return text
+}
+
+func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 // replaceWithText swaps an element for a text node; the converter escapes the
 // text for Markdown.
@@ -400,20 +444,7 @@ func newConverter(refs Refs) *converter.Converter {
 
 	conv.Register.RendererFor(tagImage, converter.TagTypeBlock,
 		func(_ converter.Context, w converter.Writer, n *html.Node) converter.RenderStatus {
-			src := attr(n, "src")
-			url, ok := "", false
-			switch {
-			case src == "":
-			case isURL(src):
-				url, ok = src, true
-			case refs.Image != nil:
-				url, ok = refs.Image(src)
-			}
-			if !ok || url == "" {
-				_, _ = w.WriteString("\n\n" + unknownImage + "\n\n")
-				return converter.RenderSuccess
-			}
-			_, _ = w.WriteString("\n\n![image](" + destEscaper.Replace(url) + ")\n\n")
+			_, _ = w.WriteString("\n\n" + imageMarkdown(attr(n, "src"), refs) + "\n\n")
 			return converter.RenderSuccess
 		}, converter.PriorityEarly)
 
@@ -458,6 +489,31 @@ func newConverter(refs Refs) *converter.Converter {
 
 	return conv
 }
+
+// imageMarkdown is the Markdown of an image-component with source src: the
+// copied file linked under its name, as the Yalkos editor links a pasted
+// image, or a note when it was not copied.
+func imageMarkdown(src string, refs Refs) string {
+	url, name, ok := "", "", false
+	switch {
+	case src == "":
+	case isURL(src):
+		url, ok = src, true
+	case refs.Image != nil:
+		url, name, ok = refs.Image(src)
+	}
+	if !ok || url == "" {
+		return unknownImage
+	}
+	if name == "" {
+		name = "image"
+	}
+	return "![" + altEscaper.Replace(name) + "](" + destEscaper.Replace(url) + ")"
+}
+
+// altEscaper makes a file name safe as the text of a Markdown image, the way
+// the Yalkos editor writes it.
+var altEscaper = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`)
 
 func attr(n *html.Node, key string) string {
 	for _, a := range n.Attr {
@@ -507,9 +563,10 @@ func isURL(s string) bool {
 }
 
 // plainText is the fallback for input the converter cannot handle: the text
-// of the HTML with every tag stripped. It tokenizes instead of building a tree
+// of the HTML with every tag stripped, but with its images, which it adds to
+// res.Images like prepare does. It tokenizes instead of building a tree
 // because the tree builder is what gives up on deeply nested input.
-func plainText(s string) string {
+func plainText(s string, refs Refs, res *Converted) string {
 	var b strings.Builder
 	z := html.NewTokenizer(strings.NewReader(s))
 	skip := 0 // inside script or style
@@ -523,6 +580,14 @@ func plainText(s string) string {
 			}
 		case html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken:
 			tok := z.Token()
+			if tok.Data == tagImage && tok.Type != html.EndTagToken {
+				src := tokenAttr(tok, "src")
+				if src != "" && !isURL(src) && !slices.Contains(res.Images, src) {
+					res.Images = append(res.Images, src)
+				}
+				b.WriteString("\n\n" + imageMarkdown(src, refs) + "\n\n")
+				continue
+			}
 			switch tok.Data {
 			case "script", "style":
 				switch tok.Type {
@@ -540,6 +605,15 @@ func plainText(s string) string {
 			}
 		}
 	}
+}
+
+func tokenAttr(tok html.Token, key string) string {
+	for _, a := range tok.Attr {
+		if a.Key == key {
+			return strings.TrimSpace(a.Val)
+		}
+	}
+	return ""
 }
 
 func collapseBlankLines(s string) string {

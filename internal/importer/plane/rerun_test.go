@@ -219,7 +219,7 @@ func TestRerunAddsNewComment(t *testing.T) {
 	link := attachment.URL(attachment.Attachment{ID: files[0].ID, Name: files[0].Name})
 	cs := e.comments(t, alp2.ID)
 	if len(cs) != 1 || cs[0].AuthorID != e.userID(t, "bob@example.invalid") ||
-		cs[0].Body != "Still happens after the update.\n\n![image]("+link+")" ||
+		cs[0].Body != "Still happens after the update.\n\n![pic.gif]("+link+")" ||
 		!cs[0].CreatedAt.Equal(planeTime(t, "2025-07-01T10:00:00Z")) {
 		t.Fatalf("ALP-2 comments = %+v", cs)
 	}

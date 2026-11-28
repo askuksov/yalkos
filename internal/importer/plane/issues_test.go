@@ -325,7 +325,7 @@ func TestIssuesTextAndSections(t *testing.T) {
 		t.Fatalf("ALP-5 attachments = %+v", files)
 	}
 	link := attachment.URL(attachment.Attachment{ID: files[0].ID, Name: files[0].Name})
-	if wantDesc := "Make the first hour pleasant.\n\n![image](" + link + ")"; alp5.Description != wantDesc {
+	if wantDesc := "Make the first hour pleasant.\n\n![flow.gif](" + link + ")"; alp5.Description != wantDesc {
 		t.Errorf("ALP-5 description = %q, want %q", alp5.Description, wantDesc)
 	}
 }
@@ -366,7 +366,7 @@ func TestIssuesCommentsAndAttachments(t *testing.T) {
 	}
 	first, reply := cs[0], cs[1]
 	link := attachment.URL(attachment.Attachment{ID: shot.ID, Name: shot.Name})
-	if first.AuthorID != ann || first.Body != "Here is what I see:\n\n![image]("+link+")" ||
+	if first.AuthorID != ann || first.Body != "Here is what I see:\n\n!["+shot.Name+"]("+link+")" ||
 		!first.CreatedAt.Equal(planeTime(t, "2025-03-01T12:00:00Z")) || first.EditedAt != nil {
 		t.Errorf("first comment = %+v", first)
 	}
