@@ -262,6 +262,7 @@ func (w *Writer) writeLabels(ctx context.Context, p Plan, ex *Existing, r *Repor
 			if err := w.mapLabel(ctx, l, t, ex); err != nil {
 				return err
 			}
+			r.Labels.Existing++
 			continue
 		}
 		var parent *uuid.UUID
@@ -318,6 +319,7 @@ func (w *Writer) writeLabels(ctx context.Context, p Plan, ex *Existing, r *Repor
 			return err
 		}
 		w.labels[l.Key] = id
+		r.Labels.Created++
 		if parent == nil && ex.Labels != nil {
 			ex.Labels[strings.ToLower(name)] = id
 		}
@@ -415,6 +417,7 @@ func (w *Writer) writeProject(ctx context.Context, pp *ProjectPlan, ex *Existing
 			return err
 		}
 		target = id
+		r.project(pp.Key).New = true
 	}
 	for i, mp := range pp.Milestones {
 		err := w.writeMilestone(ctx, pp, mp, target, ex, r)

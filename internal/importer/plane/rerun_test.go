@@ -123,6 +123,15 @@ func (e *issueEnv) progressLines(t *testing.T) (*Report, []string) {
 	return r, lines
 }
 
+// visible is the changed list as the report shows it.
+func visible(cs []ChangedIssue) []ChangedIssue {
+	out := make([]ChangedIssue, len(cs))
+	for i, c := range cs {
+		out[i] = ChangedIssue{Key: c.Key, CommentsAdded: c.CommentsAdded}
+	}
+	return out
+}
+
 func TestRerunChangesNothing(t *testing.T) {
 	e := newIssueEnv(t)
 	_, lines := e.progressLines(t)
@@ -225,7 +234,7 @@ func TestRerunAddsNewComment(t *testing.T) {
 	if at := e.mappedUpdated(t, "i-alp-2"); at != "2025-07-01T10:00:00Z" {
 		t.Errorf("recorded updated_at = %s, want the Plane one", at)
 	}
-	if want := []ChangedIssue{{Key: "ALP-2", CommentsAdded: 1}}; !slices.Equal(r.ChangedInPlane, want) {
+	if want := []ChangedIssue{{Key: "ALP-2", CommentsAdded: 1}}; !slices.Equal(visible(r.ChangedInPlane), want) {
 		t.Errorf("changed in Plane = %v, want %v", r.ChangedInPlane, want)
 	}
 	if alp := projectReport(t, r, "ALP"); alp.Created.Comments != 1 || alp.Created.Attachments != 1 || alp.Created.Issues != 0 {
@@ -332,13 +341,13 @@ func TestRerunChangedReported(t *testing.T) {
 	if n := e.fake.Requests("projects/p-alp/work-items/i-alp-2/comments/"); n != 1 {
 		t.Errorf("ALP-2 comments requests = %d, want only the first run's", n)
 	}
-	if !slices.Contains(r.ChangedInPlane, ChangedIssue{Key: "ALP-3", CommentsAdded: 0}) {
+	if !slices.Contains(visible(r.ChangedInPlane), ChangedIssue{Key: "ALP-3", CommentsAdded: 0}) {
 		t.Errorf("changed in Plane = %v, want ALP-3 with 0 comments added", r.ChangedInPlane)
 	}
 	if !slices.Contains(r.Dropped.DeletedInYalkos, "issue ALP-2") {
 		t.Errorf("deleted in Yalkos = %v, want issue ALP-2", r.Dropped.DeletedInYalkos)
 	}
-	if want := []ChangedIssue{{Key: "ALP-3", CommentsAdded: 0}}; !slices.Equal(r.ChangedInPlane, want) {
+	if want := []ChangedIssue{{Key: "ALP-3", CommentsAdded: 0}}; !slices.Equal(visible(r.ChangedInPlane), want) {
 		t.Errorf("changed in Plane = %v, want only %v (ALP-2 is deleted in Yalkos)", r.ChangedInPlane, want)
 	}
 	if at := e.mappedUpdated(t, "i-alp-2"); at != "2025-03-02T10:00:00Z" {
@@ -472,7 +481,7 @@ func TestRerunStopsOnCommentsError(t *testing.T) {
 	if len(cs) != 1 || cs[0].Body != "Seen again." {
 		t.Errorf("ALP-2 comments = %+v, want the new one", cs)
 	}
-	if want := []ChangedIssue{{Key: "ALP-2", CommentsAdded: 1}}; !slices.Equal(r.ChangedInPlane, want) {
+	if want := []ChangedIssue{{Key: "ALP-2", CommentsAdded: 1}}; !slices.Equal(visible(r.ChangedInPlane), want) {
 		t.Errorf("changed in Plane = %v, want %v", r.ChangedInPlane, want)
 	}
 	if at := e.mappedUpdated(t, "i-alp-2"); at != "2025-07-03T10:00:00Z" {
@@ -616,15 +625,86 @@ func TestRerunNamesChangedIssueByYalkosKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dry run: %v", err)
 	}
-	if want := []ChangedIssue{{Key: "ALP-7"}}; !slices.Equal(dry.ChangedInPlane, want) {
+	if want := []ChangedIssue{{Key: "ALP-7"}}; !slices.Equal(visible(dry.ChangedInPlane), want) {
 		t.Errorf("dry run changed in Plane = %v, want %v", dry.ChangedInPlane, want)
 	}
 	r := e.mustRunAll(t)
-	if want := []ChangedIssue{{Key: "ALP-7", CommentsAdded: 1}}; !slices.Equal(r.ChangedInPlane, want) {
+	if want := []ChangedIssue{{Key: "ALP-7", CommentsAdded: 1}}; !slices.Equal(visible(r.ChangedInPlane), want) {
 		t.Errorf("changed in Plane = %v, want %v", r.ChangedInPlane, want)
 	}
 	if got := e.comments(t, e.issue(t, "ALP-7").ID); len(got) != 1 || got[0].Body != "Seen again." {
 		t.Errorf("ALP-7 comments = %+v", got)
+	}
+}
+
+// A changed issue renumbered on import and then deleted in Yalkos keeps its
+// Plane key in the report, which another changed issue may now have as its
+// Yalkos key: the two stay apart.
+func TestRerunDeletedIssueSharesKeyWithLiveOne(t *testing.T) {
+	ctx := context.Background()
+	e := newIssueEnv(t)
+	e.mustRunAll(t)
+	alp := e.projectID(t, "ALP")
+	issues := issue.New(e.pool, project.New(e.pool, e.clock), e.clock)
+	if native, err := issues.Create(ctx, e.users.Owner, issue.CreateInput{ProjectID: &alp, Title: "Written in Yalkos"}); err != nil || native.Number != 6 {
+		t.Fatalf("native issue = %d, %v; want ALP-6", native.Number, err)
+	}
+	// Plane ALP-6 becomes ALP-7; a later Plane ALP-7 then becomes ALP-8.
+	e.addItem("p-alp", planeItem("i-alp-6", "Sixth", 6))
+	if r := e.mustRunAll(t); !slices.Equal(r.Renumbered, []Renumbered{{Plane: "ALP-6", Yalkos: "ALP-7"}}) {
+		t.Fatalf("renumbered = %v, want ALP-6 as ALP-7", r.Renumbered)
+	}
+	e.addItem("p-alp", planeItem("i-alp-7", "Seventh", 7))
+	if r := e.mustRunAll(t); !slices.Equal(r.Renumbered, []Renumbered{{Plane: "ALP-7", Yalkos: "ALP-8"}}) {
+		t.Fatalf("renumbered = %v, want ALP-7 as ALP-8", r.Renumbered)
+	}
+	// Plane ALP-7 (now ALP-8) is deleted in Yalkos; both change in Plane.
+	gone := e.issue(t, "ALP-8")
+	if err := issues.Delete(ctx, e.users.Owner, gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"i-alp-6", "i-alp-7"} {
+		e.editItem(t, "p-alp", id, func(it map[string]any) { it["updated_at"] = "2025-07-02T10:00:00Z" })
+	}
+	r := e.mustRunAll(t)
+	if want := []ChangedIssue{{Key: "ALP-7"}}; !slices.Equal(visible(r.ChangedInPlane), want) {
+		t.Errorf("changed in Plane = %v, want %v (Plane ALP-6, shown by its Yalkos key)", r.ChangedInPlane, want)
+	}
+	if !slices.Contains(r.Dropped.DeletedInYalkos, "issue ALP-7") {
+		t.Errorf("deleted in Yalkos = %v, want issue ALP-7 (Plane key of the deleted one)", r.Dropped.DeletedInYalkos)
+	}
+}
+
+// The report counts the projects and labels a run created and the labels it
+// found imported.
+func TestReportCountsProjectsAndLabels(t *testing.T) {
+	e := newIssueEnv(t)
+	r := e.mustRunAll(t)
+	for _, key := range []string{"ALP", "BET"} {
+		if !projectReport(t, r, key).New {
+			t.Errorf("first run: %s not new", key)
+		}
+	}
+	labels := e.count(t, `SELECT count(*) FROM labels WHERE parent_id IS DISTINCT FROM (SELECT type_group_id FROM workspaces) AND id <> (SELECT type_group_id FROM workspaces)`)
+	if r.Labels.Created != labels || r.Labels.Existing != 0 {
+		t.Errorf("first run: labels created %d, existing %d; want %d, 0", r.Labels.Created, r.Labels.Existing, labels)
+	}
+	var text bytes.Buffer
+	if err := r.WriteText(&text); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"  ALP (new)\n", "Labels (created / already imported): " + strconv.Itoa(labels) + " / 0\n"} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("text report has no %q:\n%s", want, text.String())
+		}
+	}
+
+	// The ordinary label of the losing Type label "feature" is planned only
+	// for a new issue that needs it, so a re-run without one counts one less.
+	r = e.mustRunAll(t)
+	if projectReport(t, r, "ALP").New || r.Labels.Created != 0 || r.Labels.Existing != labels-1 {
+		t.Errorf("re-run: ALP new %v, labels created %d, existing %d; want false, 0, %d",
+			projectReport(t, r, "ALP").New, r.Labels.Created, r.Labels.Existing, labels-1)
 	}
 }
 
@@ -795,7 +875,7 @@ func TestNewCommentsOfIssueMovedOutOfArchivedProject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dry run: %v", err)
 	}
-	if want := []ChangedIssue{{Key: key}}; !slices.Equal(dry.ChangedInPlane, want) || !slices.Equal(dry.ArchivedInYalkos, []string{"ALP"}) {
+	if want := []ChangedIssue{{Key: key}}; !slices.Equal(visible(dry.ChangedInPlane), want) || !slices.Equal(dry.ArchivedInYalkos, []string{"ALP"}) {
 		t.Errorf("dry run changed in Plane = %v, archived in Yalkos = %v; want %v and ALP", dry.ChangedInPlane, dry.ArchivedInYalkos, want)
 	}
 
@@ -806,7 +886,7 @@ func TestNewCommentsOfIssueMovedOutOfArchivedProject(t *testing.T) {
 	if at := e.mappedUpdated(t, "i-alp-1"); at != "2025-07-02T10:00:00Z" {
 		t.Errorf("recorded updated_at = %s, want the Plane one", at)
 	}
-	if want := []ChangedIssue{{Key: key, CommentsAdded: 1}}; !slices.Equal(r.ChangedInPlane, want) {
+	if want := []ChangedIssue{{Key: key, CommentsAdded: 1}}; !slices.Equal(visible(r.ChangedInPlane), want) {
 		t.Errorf("changed in Plane = %v, want %v", r.ChangedInPlane, want)
 	}
 	if !slices.Equal(r.ArchivedInYalkos, []string{"ALP"}) {

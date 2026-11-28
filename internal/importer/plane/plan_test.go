@@ -775,6 +775,28 @@ func TestPlanCutsNamesBeforeMakingThemUnique(t *testing.T) {
 	}
 }
 
+// A cut name is reported only for a user or project the import creates: one
+// imported before is not written again.
+func TestPlanCutNamesOfImportedNotReported(t *testing.T) {
+	ws, _ := surveyFixture(t)
+	ws.Members = append(ws.Members, Member{ID: "u-long", Email: "long@example.invalid", DisplayName: strings.Repeat("n", 101)})
+	projectData(t, ws, "ALP").Name = strings.Repeat("p", 101)
+	alpID := uuid.MustParse("00000000-0000-7000-8000-0000000000e1")
+	longID := uuid.MustParse("00000000-0000-7000-8000-0000000000e3")
+	ex := mappedExisting(alpID, "ALP")
+	ex.Map[kindUser] = map[string]uuid.UUID{"u-long": longID}
+
+	p, err := MakePlan(ws, ex)
+	if err != nil {
+		t.Fatalf("MakePlan: %v", err)
+	}
+	for _, c := range p.Report.Dropped.CutTexts {
+		if strings.HasSuffix(c, "(user name)") || strings.HasSuffix(c, "(project name)") {
+			t.Errorf("cutTexts = %q, want no user or project entry", p.Report.Dropped.CutTexts)
+		}
+	}
+}
+
 func TestPlanColoursLowerCase(t *testing.T) {
 	ws, _ := surveyFixture(t)
 	alp, bet := projectData(t, ws, "ALP"), projectData(t, ws, "BET")
