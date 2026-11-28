@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - Unreleased
+
+### Fixed
+
+- Import from Plane:
+  - A Type label (bug, feature, improvement) that loses to another Type label on an issue and had to be renamed is found again on a re-run instead of being created once more (`feature (2)`, `feature (3)`, …). A workspace imported with 0.1.0 gets one more copy on the first re-run that needs it.
+  - The 20-label limit counts only the labels an issue actually gets, after labels deleted in Yalkos; a label left out because its exclusive group already has one on the issue is listed in the report.
+  - Copied images are linked under their file name; images inside very large tables and in text that falls back to plain lines are kept; mentions no longer run into the next word; an empty-looking HTML description no longer hides the plain one.
+  - The report counts the labels created and already imported and marks the projects a run created; cut names of users and projects imported before are not listed again; a changed issue deleted in Yalkos no longer hides another changed issue with the same key.
+  - The server's attachment cleanup no longer removes a file that a running import has just stored; an import that finds its file gone stops and asks to run again.
+
 ## [0.1.0] - 2026-11-27
 
 First release.
