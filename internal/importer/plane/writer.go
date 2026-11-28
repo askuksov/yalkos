@@ -252,6 +252,7 @@ func (w *Writer) writeLabels(ctx context.Context, p Plan, ex *Existing, r *Repor
 		}
 	}
 
+	counted := map[uuid.UUID]bool{}
 	for i, l := range p.Labels {
 		if t := targets[i]; t != uuid.Nil {
 			if !live[t] {
@@ -262,7 +263,10 @@ func (w *Writer) writeLabels(ctx context.Context, p Plan, ex *Existing, r *Repor
 			if err := w.mapLabel(ctx, l, t, ex); err != nil {
 				return err
 			}
-			r.Labels.Existing++
+			if !counted[t] {
+				counted[t] = true
+				r.Labels.Existing++
+			}
 			continue
 		}
 		var parent *uuid.UUID

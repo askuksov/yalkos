@@ -219,6 +219,11 @@ func TestToMarkdown(t *testing.T) {
 			want: "Hi @Ann Lee there (@Ann Lee, ok)",
 		},
 		{
+			name: "user mention is kept apart from formatted words",
+			html: `<p><strong>Hi</strong><mention-component entity_name="user_mention" entity_identifier="u1"></mention-component><em>there</em></p>`,
+			want: "**Hi** @Ann Lee *there*",
+		},
+		{
 			name: "issue embed",
 			html: `<issue-embed-component entity_identifier="i1"></issue-embed-component>`,
 			want: "ALP-3",
@@ -512,5 +517,19 @@ func TestDescriptionFallsBackToPlainText(t *testing.T) {
 		if got := w.description(tc.html, tc.plain, &Report{}, "ALP (project description)"); got != tc.want {
 			t.Errorf("description(%q, %q) = %q, want %q", tc.html, tc.plain, got, tc.want)
 		}
+	}
+}
+
+func TestToMarkdownFallbackKeepsMentions(t *testing.T) {
+	in := strings.Repeat("<ul><li>", 300) +
+		`Hi<mention-component entity_name="user_mention" entity_identifier="u2"></mention-component>there, ` +
+		`<mention-component entity_name="user_mention" entity_identifier="zz"/>and` +
+		`<mention-component entity_name="cycle" entity_identifier="c1"></mention-component>.`
+	got, err := ToMarkdown(in, testRefs(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `Hi @A\*b\_ \[x\] \| y there, @unknown user and \[mention\].`; !strings.Contains(got.Markdown, want) {
+		t.Errorf("markdown = %.300q, want %q in it", got.Markdown, want)
 	}
 }
