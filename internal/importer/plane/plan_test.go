@@ -671,6 +671,33 @@ func TestPlanLosingTypeLabelRenamedOnce(t *testing.T) {
 	}
 }
 
+// Two Plane labels mapped onto one Yalkos label by an earlier import (one
+// renamed in Plane since) count as one existing label.
+func TestPlanCountsEachExistingLabelOnce(t *testing.T) {
+	ws, _ := surveyFixture(t)
+	projectData(t, ws, "BET").Labels = append(projectData(t, ws, "BET").Labels,
+		Label{ID: "lb-bet-ui", Name: "UI renamed in Plane", Color: "#123456", SortOrder: 9000})
+	frontend := uuid.MustParse("00000000-0000-7000-8000-000000000121")
+	ex := emptyExisting()
+	ex.Map = map[string]map[string]uuid.UUID{kindLabel: {"lb-alp-frontend": frontend, "lb-bet-ui": frontend}}
+	p, err := MakePlan(ws, ex)
+	if err != nil {
+		t.Fatalf("MakePlan: %v", err)
+	}
+	targets := map[uuid.UUID]bool{}
+	created := 0
+	for _, l := range p.Labels {
+		if l.Target == uuid.Nil {
+			created++
+		} else {
+			targets[l.Target] = true
+		}
+	}
+	if p.Report.Labels.Existing != len(targets) || p.Report.Labels.Created != created {
+		t.Errorf("labels created %d, existing %d; want %d, %d", p.Report.Labels.Created, p.Report.Labels.Existing, created, len(targets))
+	}
+}
+
 func TestPlanCyclesAndNotMember(t *testing.T) {
 	ws, f := surveyFixture(t)
 	p, err := MakePlan(ws, emptyExisting())

@@ -279,9 +279,11 @@ func textContent(n *html.Node) string {
 }
 
 // userText is the text a user mention turns into.
-func (p *preparer) userText(id string) string {
-	if p.refs.User != nil {
-		if name, ok := p.refs.User(id); ok && strings.TrimSpace(name) != "" {
+func (p *preparer) userText(id string) string { return userText(p.refs, id) }
+
+func userText(refs Refs, id string) string {
+	if refs.User != nil {
+		if name, ok := refs.User(id); ok && strings.TrimSpace(name) != "" {
 			return "@" + name
 		}
 	}
@@ -292,17 +294,36 @@ func (p *preparer) userText(id string) string {
 // would touch it: Plane shows a mention as a chip, which needs no space
 // around it, while the text would run into the word.
 func apart(n *html.Node, text string) string {
-	if prev := n.PrevSibling; prev != nil && prev.Type == html.TextNode {
-		if r, _ := utf8.DecodeLastRuneInString(prev.Data); isWordRune(r) {
-			text = " " + text
-		}
+	if prev := n.PrevSibling; prev != nil && isWordRune(edgeRune(prev, true)) {
+		text = " " + text
 	}
-	if next := n.NextSibling; next != nil && next.Type == html.TextNode {
-		if r, _ := utf8.DecodeRuneInString(next.Data); isWordRune(r) {
-			text += " "
-		}
+	if next := n.NextSibling; next != nil && isWordRune(edgeRune(next, false)) {
+		text += " "
 	}
 	return text
+}
+
+// edgeRune is the last (or first) rune of the text n shows, following only
+// the last (or first) children that hold any; utf8.RuneError when none.
+func edgeRune(n *html.Node, last bool) rune {
+	if n.Type == html.TextNode {
+		if last {
+			r, _ := utf8.DecodeLastRuneInString(n.Data)
+			return r
+		}
+		r, _ := utf8.DecodeRuneInString(n.Data)
+		return r
+	}
+	c, step := n.FirstChild, func(c *html.Node) *html.Node { return c.NextSibling }
+	if last {
+		c, step = n.LastChild, func(c *html.Node) *html.Node { return c.PrevSibling }
+	}
+	for ; c != nil; c = step(c) {
+		if r := edgeRune(c, last); r != utf8.RuneError {
+			return r
+		}
+	}
+	return utf8.RuneError
 }
 
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
@@ -563,23 +584,42 @@ func isURL(s string) bool {
 }
 
 // plainText is the fallback for input the converter cannot handle: the text
-// of the HTML with every tag stripped, but with its images, which it adds to
-// res.Images like prepare does. It tokenizes instead of building a tree
+// of the HTML with every tag stripped, but with its mentions as text and its
+// images, which it adds to res.Images like prepare does. It tokenizes instead of building a tree
 // because the tree builder is what gives up on deeply nested input.
 func plainText(s string, refs Refs, res *Converted) string {
 	var b strings.Builder
 	z := html.NewTokenizer(strings.NewReader(s))
 	skip := 0 // inside script or style
+	// apartNext is set after a mention: a word that follows gets a space.
+	apartNext := false
 	for {
 		switch z.Next() {
 		case html.ErrorToken:
 			return collapseBlankLines(b.String())
 		case html.TextToken:
 			if skip == 0 {
-				b.WriteString(escapeFallback(string(z.Text())))
+				text := string(z.Text())
+				if r, _ := utf8.DecodeRuneInString(text); apartNext && isWordRune(r) {
+					b.WriteByte(' ')
+				}
+				apartNext = false
+				b.WriteString(escapeFallback(text))
 			}
 		case html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken:
 			tok := z.Token()
+			if tok.Data == tagMention && tok.Type != html.EndTagToken {
+				text := unknownMention
+				if tokenAttr(tok, "entity_name") == "user_mention" {
+					text = userText(refs, tokenAttr(tok, "entity_identifier"))
+				}
+				if r, _ := utf8.DecodeLastRuneInString(b.String()); isWordRune(r) {
+					b.WriteByte(' ')
+				}
+				b.WriteString(escapeFallback(text))
+				apartNext = true
+				continue
+			}
 			if tok.Data == tagImage && tok.Type != html.EndTagToken {
 				src := tokenAttr(tok, "src")
 				if src != "" && !isURL(src) && !slices.Contains(res.Images, src) {

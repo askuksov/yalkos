@@ -233,10 +233,14 @@ func MakePlan(ws *Workspace, ex Existing) (Plan, error) {
 	}
 	lp.report()
 	p.Labels = lp.labels
+	// Plane labels merged into one Yalkos label by an earlier import (one
+	// renamed in Plane since) are separate entries with the same target.
+	existing := map[uuid.UUID]bool{}
 	for _, l := range p.Labels {
 		if l.Target == uuid.Nil {
 			r.Labels.Created++
-		} else {
+		} else if !existing[l.Target] {
+			existing[l.Target] = true
 			r.Labels.Existing++
 		}
 	}
