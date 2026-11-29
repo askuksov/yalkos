@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-11-29
+
+### Fixed
+
+- The text of the submit button on the sign-in, setup and invite pages is centred.
+- The items of an open project in the sidebar no longer run together when two of them are highlighted.
+
 ## [0.1.1] - 2026-11-28
 
 ### Fixed
