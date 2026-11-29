@@ -123,7 +123,10 @@
 }
 .dialogHeader h2 {
   flex: 1;
+  /* A long unbroken word (a key or label name) wraps instead of widening the dialog. */
+  min-inline-size: 0;
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: 15px;
   font-weight: 600;
 }
