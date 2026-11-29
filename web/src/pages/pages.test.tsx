@@ -211,6 +211,33 @@ describe('ApiKeysPage', () => {
       expect(calls).toHaveLength(1)
     })
 
+    it('keeps a newer confirmation open when an earlier revoke finishes', async () => {
+      const held = deferred<{ revokeApiKey: boolean }>()
+      serve({
+        ...keysPage(),
+        ApiKeys: () => ({
+          apiKeys: [
+            { id: 'k1', name: 'CI', displayPrefix: 'yal_api_aaaa…', createdAt: '2026-10-30T09:05:00Z', lastUsedAt: null },
+            { id: 'k2', name: 'Laptop', displayPrefix: 'yal_api_bbbb…', createdAt: '2026-10-30T09:06:00Z', lastUsedAt: null },
+          ],
+        }),
+        RevokeApiKey: () => held.promise,
+      })
+      renderAt('/settings/api-keys')
+      await screen.findByText('Laptop')
+      const rowButton = (name: string) =>
+        within(screen.getByText(name).closest('tr')!).getByRole('button', { name: 'Revoke' })
+      await userEvent.click(rowButton('CI'))
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }))
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      await userEvent.click(rowButton('Laptop'))
+      expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Revoke “Laptop”?' })).toBeInTheDocument()
+      held.resolve({ revokeApiKey: true })
+      await new Promise((r) => setTimeout(r, 50))
+      expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Revoke “Laptop”?' })).toBeInTheDocument()
+    })
+
     it('closes the dialog and shows the error when revoking fails', async () => {
       withKey(() => {
         throw new GraphQLRequestError('INVALID_INPUT', 'Key not found')
