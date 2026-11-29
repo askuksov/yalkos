@@ -19,7 +19,9 @@
     "inviteRole": "Role",
     "createInvite": "Create invite link",
     "inviteLink": "Send this link (valid 7 days, single use):",
-    "inviteExpires": "{{role}} · expires {{date}}",
+    "copyInvite": "Copy invite link",
+    "invites": "Pending invites",
+    "expires": "Expires",
     "revoke": "Revoke"
   },
   "apiKeys": {
