@@ -14,6 +14,7 @@ import {
 } from '../api/operations'
 import { NotFound } from '../app/ProjectRoute'
 import { PageHeader } from '../app/PageHeader'
+import st from '../app/settings.module.css'
 import { DeliveriesTable } from '../features/webhooks/DeliveriesTable'
 import { WebhookForm } from '../features/webhooks/WebhookForm'
 import { displayName, errorField, webhookErrorMessage, type WebhookFormValues } from '../features/webhooks/webhooks'
@@ -33,8 +34,8 @@ export function WebhookPage() {
   const hook = useQuery({ queryKey: ['webhook', id], queryFn: () => request(WebhookQuery, { id }), select: (d) => d.webhook })
 
   if (hook.error instanceof GraphQLRequestError && hook.error.code === 'NOT_FOUND') return <NotFound what="page" />
-  if (hook.error) return <p role="alert" className={w.content}>{t('common:status.loadFailed')}</p>
-  if (!hook.data) return <p className={w.content}>{t('common:status.loading')}</p>
+  if (hook.error) return <p role="alert" className={st.content}>{t('common:status.loadFailed')}</p>
+  if (!hook.data) return <p className={st.content}>{t('common:status.loading')}</p>
   return <Loaded hook={hook.data} refreshing={hook.isFetching} onRefresh={() => void hook.refetch()} />
 }
 
@@ -85,9 +86,9 @@ function Loaded({ hook, refreshing, onRefresh }: { hook: Hook; refreshing: boole
           </Link>
         }
       />
-      <div className={w.content}>
+      <div className={st.content}>
         {hook.disabledReason === 'FAILURES' && (
-          <section className={w.banner}>
+          <section className={st.banner}>
             <p>{hook.disabledAt ? t('banner.failures', { date: formatDateTime(hook.disabledAt) }) : t('banner.failuresNoDate')}</p>
             <Button variant="primary" disabled={update.isPending} onClick={() => update.mutate({ enabled: true })}>
               {t('banner.enable')}
@@ -105,7 +106,7 @@ function Loaded({ hook, refreshing, onRefresh }: { hook: Hook; refreshing: boole
         />
         <SecretSection hook={hook} />
         <TestSection hook={hook} />
-        <section className={w.section} aria-labelledby="deliveries-title">
+        <section className={st.section} aria-labelledby="deliveries-title">
           <div className={w.sectionHead}>
             <h2 id="deliveries-title">{t('deliveries.title')}</h2>
             <Button size="sm" disabled={refreshing} onClick={onRefresh}>
@@ -145,9 +146,9 @@ function SecretSection({ hook }: { hook: Hook }) {
   })
   const masked = hook.secret.startsWith('yal_wh_') ? t('secret.masked') : t('secret.maskedCustom')
   return (
-    <section className={w.section} aria-labelledby="secret-title">
+    <section className={st.section} aria-labelledby="secret-title">
       <h2 id="secret-title">{t('secret.title')}</h2>
-      <div className={w.secretRow}>
+      <div className={st.inlineRow}>
         <code>{shown ? hook.secret : masked}</code>
         <Button size="sm" onClick={() => setShown(!shown)}>
           {shown ? t('secret.hide') : t('secret.show')}
@@ -165,10 +166,10 @@ function SecretSection({ hook }: { hook: Hook }) {
           {t('secret.rotate')}
         </Button>
       </div>
-      {shown && <p className={w.hint}>{t('secret.copyHint')}</p>}
+      {shown && <p className={st.hint}>{t('secret.copyHint')}</p>}
       <Dialog open={rotating} onClose={() => setRotating(false)} title={t('secret.rotateTitle')}>
         <p>{t('secret.rotateBody')}</p>
-        <div className={w.actions}>
+        <div className={st.actions}>
           <Button onClick={() => setRotating(false)}>{t('common:actions.cancel')}</Button>
           <Button variant="primary" disabled={rotate.isPending} onClick={() => rotate.mutate()}>
             {t('secret.rotateConfirm')}
@@ -197,8 +198,8 @@ function TestSection({ hook }: { hook: Hook }) {
     onError: (err) => setResult({ ok: false, text: errorMessage(err) }),
   })
   return (
-    <section className={w.section}>
-      <div className={w.secretRow}>
+    <section className={st.section}>
+      <div className={st.inlineRow}>
         <Button disabled={test.isPending} onClick={() => test.mutate()}>
           {t('test.send')}
         </Button>
@@ -232,7 +233,7 @@ function DeleteSection({ hook }: { hook: Hook }) {
     },
   })
   return (
-    <section className={[w.section, w.danger].join(' ')}>
+    <section className={[st.section, w.danger].join(' ')}>
       <div>
         <Button variant="danger" onClick={() => setConfirming(true)}>
           {t('delete.button')}
@@ -240,7 +241,7 @@ function DeleteSection({ hook }: { hook: Hook }) {
       </div>
       <Dialog open={confirming} onClose={() => setConfirming(false)} title={t('delete.title')}>
         <p>{t('delete.body')}</p>
-        <div className={w.actions}>
+        <div className={st.actions}>
           <Button onClick={() => setConfirming(false)}>{t('common:actions.cancel')}</Button>
           <Button variant="danger" disabled={remove.isPending} onClick={() => remove.mutate()}>
             {t('delete.confirm')}

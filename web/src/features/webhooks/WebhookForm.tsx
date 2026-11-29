@@ -2,6 +2,7 @@ import { type FormEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useProjects } from '../../api/hooks'
+import st from '../../app/settings.module.css'
 import type { WebhookResource } from '../../gql/graphql'
 import { compareNames } from '../../i18n'
 import { Button } from '../../ui/Button'
@@ -51,13 +52,13 @@ export function WebhookForm({ mode, initial, currentProject, pending, errors, on
   }
   const err = (k: string) =>
     errors[k] && (
-      <p role="alert" className={s.error}>
+      <p role="alert" className={st.error}>
         {errors[k]}
       </p>
     )
 
   return (
-    <form onSubmit={submit} className={s.section}>
+    <form onSubmit={submit} className={st.section}>
       <div className={s.form}>
         <label htmlFor={ids.url}>{t('form.url')}</label>
         <div className={s.field}>
@@ -107,7 +108,7 @@ export function WebhookForm({ mode, initial, currentProject, pending, errors, on
             <label htmlFor={ids.secret}>{t('form.secret')}</label>
             <div className={s.field}>
               <input id={ids.secret} autoComplete="off" maxLength={255} value={values.secret} onChange={(e) => set('secret', e.target.value)} />
-              <p className={s.hint}>{t('form.secretHint')}</p>
+              <p className={st.hint}>{t('form.secretHint')}</p>
               {err('secret')}
             </div>
           </>
@@ -119,7 +120,7 @@ export function WebhookForm({ mode, initial, currentProject, pending, errors, on
       </div>
       {err('form')}
       {mode === 'create' ? (
-        <div className={s.actions}>
+        <div className={st.actions}>
           <Button onClick={onCancel}>{t('common:actions.cancel')}</Button>
           <Button type="submit" variant="primary" disabled={!canSubmit}>
             {t('form.create')}
@@ -127,7 +128,7 @@ export function WebhookForm({ mode, initial, currentProject, pending, errors, on
         </div>
       ) : (
         dirty && (
-          <div className={s.actions}>
+          <div className={st.actions}>
             <Button type="submit" variant="primary" disabled={!canSubmit}>
               {t('form.save')}
             </Button>

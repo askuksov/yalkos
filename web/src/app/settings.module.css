@@ -1,0 +1,101 @@
+/* Layout shared by the settings pages: page width, sections, tables, banners and inline rows. */
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  max-inline-size: 960px;
+  padding: var(--space-4);
+}
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.section h2 {
+  font-size: 14px;
+}
+.muted,
+.hint {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.hint,
+.error {
+  font-size: var(--font-size-small);
+}
+.error {
+  margin: 0;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.table {
+  inline-size: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.table th {
+  color: var(--fg-muted);
+  font-size: var(--font-size-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.table th,
+.table td {
+  padding: var(--space-2) var(--space-3);
+  vertical-align: top;
+}
+.table tbody tr + tr td {
+  border-block-start: 1px solid var(--border);
+}
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--warning-bg);
+}
+.banner p {
+  margin: 0;
+}
+.inlineRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.inlineRow > label,
+.inlineRow > input,
+.inlineRow > select {
+  display: inline-block;
+  margin: 0;
+}
+.inlineRow code {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  word-break: break-all;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Lets a wide table scroll inside the page instead of widening it. */
+.tableWrap {
+  overflow-x: auto;
+}
+/* A field in an inline row that takes the free space, up to a readable width. */
+.grow {
+  flex: 1 1 240px;
+  min-inline-size: 0;
+  max-inline-size: 360px;
+}
