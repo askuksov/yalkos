@@ -36,6 +36,7 @@
     "lastUsed": "Last used",
     "never": "never",
     "revoke": "Revoke",
+    "empty": "No API keys yet.",
     "insecure": {
       "title": "This page is not served over HTTPS.",
       "body": "An API key sent over plain HTTP is not encrypted, so anyone on the network can read it. Use HTTPS before you create or use a key."

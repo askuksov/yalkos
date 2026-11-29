@@ -99,3 +99,50 @@
   min-inline-size: 0;
   max-inline-size: 360px;
 }
+/* Warning banner: red edge for risks (plain HTTP); stacked for multi-line content. */
+.banner[data-tone='danger'] {
+  border-inline-start: 3px solid var(--danger);
+}
+.banner[data-stack] {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.end {
+  text-align: end;
+}
+.wrap {
+  overflow-wrap: anywhere;
+}
+/* Copyable command or config: label and Copy in the header, text wraps inside the frame. */
+.snippet {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+.snippetHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-block-size: 36px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-block-end: 1px solid var(--border);
+}
+.snippetHead h3 {
+  margin: 0;
+  font-size: var(--font-size-small);
+  font-weight: 500;
+}
+.snippet pre {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.snippet [role='status'] {
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--danger);
+  font-size: var(--font-size-small);
+}
