@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { DocumentNode } from 'graphql'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -156,6 +156,72 @@ describe('ApiKeysPage', () => {
     expect(await screen.findByText('No API keys yet.')).toBeInTheDocument()
   })
 
+  describe('revoking a key', () => {
+    const calls: Array<Record<string, unknown> | undefined> = []
+    const withKey = (revoke: Handler) => {
+      calls.length = 0
+      serve({
+        ...keysPage(),
+        ApiKeys: () => ({
+          apiKeys: [{ id: 'k1', name: 'CI', displayPrefix: 'yal_api_aaaa…', createdAt: '2026-10-30T09:05:00Z', lastUsedAt: null }],
+        }),
+        RevokeApiKey: (vars) => {
+          calls.push(vars)
+          return revoke(vars)
+        },
+      })
+      renderAt('/settings/api-keys')
+    }
+    const openDialog = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Revoke' }))
+      return screen.getByRole('dialog')
+    }
+
+    it('asks before revoking a key', async () => {
+      withKey(() => ({ revokeApiKey: true }))
+      const dialog = await openDialog()
+      expect(within(dialog).getByRole('heading', { name: 'Revoke “CI”?' })).toBeInTheDocument()
+      expect(within(dialog).getByText('Agents and scripts using this key stop working right away.')).toBeInTheDocument()
+      expect(calls).toHaveLength(0)
+    })
+
+    it('does not revoke on Cancel', async () => {
+      withKey(() => ({ revokeApiKey: true }))
+      const dialog = await openDialog()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(calls).toHaveLength(0)
+    })
+
+    it('revokes after confirming', async () => {
+      withKey(() => ({ revokeApiKey: true }))
+      const dialog = await openDialog()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(calls).toEqual([{ id: 'k1' }])
+    })
+
+    it('sends one request on a double click', async () => {
+      const held = deferred<{ revokeApiKey: boolean }>()
+      withKey(() => held.promise)
+      const dialog = await openDialog()
+      await userEvent.dblClick(within(dialog).getByRole('button', { name: 'Revoke' }))
+      held.resolve({ revokeApiKey: true })
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(calls).toHaveLength(1)
+    })
+
+    it('closes the dialog and shows the error when revoking fails', async () => {
+      withKey(() => {
+        throw new GraphQLRequestError('INVALID_INPUT', 'Key not found')
+      })
+      const dialog = await openDialog()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(screen.getByRole('alert')).toHaveTextContent('Key not found')
+    })
+  })
+
   it('shows agent setup with a placeholder key', async () => {
     serve(keysPage())
     renderAt('/settings/api-keys')
@@ -301,6 +367,7 @@ describe('SessionWatcher', () => {
     await userEvent.type(await screen.findByLabelText('Key name'), 'CI')
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
     await userEvent.click(screen.getByRole('button', { name: 'Revoke' }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }))
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/login$/))
 
     await userEvent.type(await screen.findByLabelText('Email'), 'o@example.com')
