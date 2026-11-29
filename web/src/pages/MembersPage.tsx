@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import s from '../app/app.module.css'
 import { PageHeader } from '../app/PageHeader'
+import st from '../app/settings.module.css'
 import { errorMessage, request } from '../api/client'
 import { useViewer } from '../api/hooks'
 import {
@@ -11,6 +11,7 @@ import {
   UpdateMemberRoleMutation,
 } from '../api/operations'
 import type { Role } from '../gql/graphql'
+import { useCopy } from '../lib/clipboard'
 import { formatDateTime } from '../lib/date'
 import { Button } from '../ui/Button'
 
@@ -24,12 +25,15 @@ export function MembersPage() {
   const invites = useQuery({ queryKey: ['invites'], queryFn: () => request(InvitesQuery), enabled: isAdmin })
   const [role, setRole] = useState<Role>('MEMBER')
   const [inviteURL, setInviteURL] = useState('')
+  const roleId = useId()
+  const { copy, failed, reset } = useCopy()
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['members'] }).then(() => qc.invalidateQueries({ queryKey: ['invites'] }))
   const createInvite = useMutation({
     mutationFn: () => request(CreateInviteMutation, { role, days: 7 }),
     onSuccess: (d) => {
       setInviteURL(d.createInvite.url)
+      reset()
       void refresh()
     },
   })
@@ -52,85 +56,108 @@ export function MembersPage() {
   return (
     <>
       <PageHeader title={t('members.title')} />
-      <div className={s.content}>
+      <div className={st.content}>
         {error && <p role="alert">{errorMessage(error)}</p>}
-        <table>
-          <thead>
-            <tr>
-              <th>{t('members.name')}</th>
-              <th>{t('members.email')}</th>
-              <th>{t('members.role')}</th>
-              <th>{t('members.status')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {members.data?.members.map((m) => (
-              <tr key={m.id}>
-                <td>{m.name}</td>
-                <td>{m.email}</td>
-                <td>
-                  {isOwner && m.role !== 'OWNER' ? (
-                    <select
-                      aria-label={t('members.roleOf', { name: m.name })}
-                      value={m.role}
-                      onChange={(e) => changeRole.mutate({ userId: m.id, role: e.target.value as Role })}
-                    >
-                      <option value="ADMIN">{t('roles.ADMIN')}</option>
-                      <option value="MEMBER">{t('roles.MEMBER')}</option>
-                    </select>
-                  ) : (
-                    t(`roles.${m.role}`)
-                  )}
-                </td>
-                <td>
-                  {isAdmin && m.role !== 'OWNER' && m.id !== me?.id ? (
-                    <Button size="sm" onClick={() => toggle.mutate({ userId: m.id, disabled: !m.disabled })}>
-                      {m.disabled ? t('members.enable') : t('members.disable')}
-                    </Button>
-                  ) : m.disabled ? (
-                    t('members.disabled')
-                  ) : (
-                    t('members.active')
-                  )}
-                </td>
+        <div className={st.tableWrap}>
+          <table className={st.table}>
+            <thead>
+              <tr>
+                <th>{t('members.name')}</th>
+                <th>{t('members.email')}</th>
+                <th>{t('members.role')}</th>
+                <th className={st.end}>{t('members.status')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {members.data?.members.map((m) => (
+                <tr key={m.id}>
+                  <td className={st.wrap}>{m.name}</td>
+                  <td className={st.wrap}>{m.email}</td>
+                  <td>
+                    {isOwner && m.role !== 'OWNER' ? (
+                      <select
+                        aria-label={t('members.roleOf', { name: m.name })}
+                        value={m.role}
+                        onChange={(e) => changeRole.mutate({ userId: m.id, role: e.target.value as Role })}
+                      >
+                        <option value="ADMIN">{t('roles.ADMIN')}</option>
+                        <option value="MEMBER">{t('roles.MEMBER')}</option>
+                      </select>
+                    ) : (
+                      t(`roles.${m.role}`)
+                    )}
+                  </td>
+                  <td className={st.end}>
+                    {isAdmin && m.role !== 'OWNER' && m.id !== me?.id ? (
+                      <Button size="sm" onClick={() => toggle.mutate({ userId: m.id, disabled: !m.disabled })}>
+                        {m.disabled ? t('members.enable') : t('members.disable')}
+                      </Button>
+                    ) : m.disabled ? (
+                      t('members.disabled')
+                    ) : (
+                      t('members.active')
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         {isAdmin && (
-          <section>
+          <section className={st.section}>
             <h2>{t('members.invite')}</h2>
-            <form onSubmit={submit}>
-              <label>
-                {t('members.inviteRole')}
-                <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                  <option value="MEMBER">{t('roles.MEMBER')}</option>
-                  {isOwner && <option value="ADMIN">{t('roles.ADMIN')}</option>}
-                </select>
-              </label>
+            <form onSubmit={submit} className={st.inlineRow}>
+              <label htmlFor={roleId}>{t('members.inviteRole')}</label>
+              <select id={roleId} value={role} onChange={(e) => setRole(e.target.value as Role)}>
+                <option value="MEMBER">{t('roles.MEMBER')}</option>
+                {isOwner && <option value="ADMIN">{t('roles.ADMIN')}</option>}
+              </select>
               <Button type="submit" variant="primary" disabled={createInvite.isPending}>
                 {t('members.createInvite')}
               </Button>
             </form>
             {inviteURL && (
-              <p>
-                {t('members.inviteLink')} <code>{inviteURL}</code>{' '}
-                <Button size="sm" onClick={() => void navigator.clipboard?.writeText(inviteURL)}>
-                  {t('common:actions.copy')}
-                </Button>
-              </p>
-            )}
-            <ul>
-              {invites.data?.invites.map((i) => (
-                <li key={i.id}>
-                  {t('members.inviteExpires', { role: t(`roles.${i.role}`), date: formatDateTime(i.expiresAt) })}{' '}
-                  <Button size="sm" onClick={() => revokeInvite.mutate(i.id)}>
-                    {t('members.revoke')}
+              <div className={st.banner} data-stack="">
+                <p>{t('members.inviteLink')}</p>
+                <div className={st.inlineRow}>
+                  <code>{inviteURL}</code>
+                  <Button size="sm" aria-label={t('members.copyInvite')} onClick={() => void copy(inviteURL)}>
+                    {t('common:actions.copy')}
                   </Button>
-                </li>
-              ))}
-            </ul>
+                  {failed && <span role="status">{t('common:status.copyFailed')}</span>}
+                </div>
+              </div>
+            )}
+            {(invites.data?.invites.length ?? 0) > 0 && (
+              <>
+                <h3>{t('members.invites')}</h3>
+                <div className={st.tableWrap}>
+                  <table className={st.table}>
+                    <thead>
+                      <tr>
+                        <th>{t('members.role')}</th>
+                        <th>{t('members.expires')}</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {invites.data?.invites.map((i) => (
+                        <tr key={i.id}>
+                          <td>{t(`roles.${i.role}`)}</td>
+                          <td className={st.num}>{formatDateTime(i.expiresAt)}</td>
+                          <td className={st.end}>
+                            <Button size="sm" onClick={() => revokeInvite.mutate(i.id)}>
+                              {t('members.revoke')}
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </section>
         )}
       </div>

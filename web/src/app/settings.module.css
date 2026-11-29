@@ -14,6 +14,10 @@
 .section h2 {
   font-size: 14px;
 }
+.section h3 {
+  margin: 0;
+  font-size: 13px;
+}
 .muted,
 .hint {
   margin: 0;
@@ -110,8 +114,9 @@
 .end {
   text-align: end;
 }
+/* Wraps long text in a cell at word breaks; a narrow table scrolls instead of splitting words. */
 .wrap {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 /* Copyable command or config: label and Copy in the header, text wraps inside the frame. */
 .snippet {
