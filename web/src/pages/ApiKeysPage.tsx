@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useId, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
-import s from '../app/app.module.css'
 import { PageHeader } from '../app/PageHeader'
+import st from '../app/settings.module.css'
 import { errorMessage, request } from '../api/client'
 import { ApiKeysQuery, CreateApiKeyMutation, RevokeApiKeyMutation } from '../api/operations'
 import { useCopy } from '../lib/clipboard'
@@ -17,6 +17,7 @@ export function ApiKeysPage() {
   const qc = useQueryClient()
   const keys = useQuery({ queryKey: ['apiKeys'], queryFn: () => request(ApiKeysQuery) })
   const [name, setName] = useState('')
+  const nameId = useId()
   const [created, setCreated] = useState('')
   const { copy, failed, reset } = useCopy()
   const refresh = () => qc.invalidateQueries({ queryKey: ['apiKeys'] })
@@ -38,71 +39,87 @@ export function ApiKeysPage() {
   return (
     <>
       <PageHeader title={t('apiKeys.title')} />
-      <div className={s.content}>
+      <div className={st.content}>
         <InsecureTransportNotice />
-        <p>
+        <p className={st.muted}>
           <Trans t={t} i18nKey="apiKeys.hint" values={{ header: t('apiKeys.headerExample') }} components={{ code: <code /> }} />
         </p>
         {created ? (
-          <section className="secret">
+          <section className={st.banner} data-stack="">
             <p>
               <strong>{t('apiKeys.once')}</strong> {t('apiKeys.copyNow')}
             </p>
-            <code>{created}</code>{' '}
-            <Button size="sm" aria-label={t('apiKeys.copyKey')} onClick={() => void copy(created)}>
-              {t('common:actions.copy')}
-            </Button>{' '}
-            {failed && <span role="status">{t('common:status.copyFailed')} </span>}
-            <Button
-              size="sm"
-              onClick={() => {
-                setCreated('')
-                reset()
-              }}
-            >
-              {t('common:actions.done')}
-            </Button>
+            <div className={st.inlineRow}>
+              <code>{created}</code>
+              <Button size="sm" aria-label={t('apiKeys.copyKey')} onClick={() => void copy(created)}>
+                {t('common:actions.copy')}
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setCreated('')
+                  reset()
+                }}
+              >
+                {t('common:actions.done')}
+              </Button>
+              {failed && <span role="status">{t('common:status.copyFailed')}</span>}
+            </div>
           </section>
         ) : (
-          <form onSubmit={submit}>
-            <label>
-              {t('apiKeys.name')}
-              <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} />
-            </label>
+          <form onSubmit={submit} className={st.inlineRow}>
+            <label htmlFor={nameId}>{t('apiKeys.name')}</label>
+            <input
+              id={nameId}
+              className={st.grow}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              maxLength={100}
+            />
             <Button type="submit" variant="primary" disabled={create.isPending}>
               {t('apiKeys.create')}
             </Button>
           </form>
         )}
         {(create.error ?? revoke.error) && <p role="alert">{errorMessage(create.error ?? revoke.error)}</p>}
-        <table>
-          <thead>
-            <tr>
-              <th>{t('members.name')}</th>
-              <th>{t('apiKeys.key')}</th>
-              <th>{t('apiKeys.created')}</th>
-              <th>{t('apiKeys.lastUsed')}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {keys.data?.apiKeys.map((k) => (
-              <tr key={k.id}>
-                <td>{k.name}</td>
-                <td>
-                  <code>{k.displayPrefix}</code>
-                </td>
-                <td>{formatDateTime(k.createdAt)}</td>
-                <td>{k.lastUsedAt ? formatDateTime(k.lastUsedAt) : t('apiKeys.never')}</td>
-                <td>
-                  <Button size="sm" onClick={() => revoke.mutate(k.id)}>
-                    {t('apiKeys.revoke')}
-                  </Button>
-                </td>
+        <div className={st.tableWrap}>
+          <table className={st.table}>
+            <thead>
+              <tr>
+                <th>{t('members.name')}</th>
+                <th>{t('apiKeys.key')}</th>
+                <th>{t('apiKeys.created')}</th>
+                <th>{t('apiKeys.lastUsed')}</th>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {keys.data?.apiKeys.length === 0 && (
+                <tr>
+                  <td colSpan={5} className={st.muted}>
+                    {t('apiKeys.empty')}
+                  </td>
+                </tr>
+              )}
+              {keys.data?.apiKeys.map((k) => (
+                <tr key={k.id}>
+                  <td className={st.wrap}>{k.name}</td>
+                  <td>
+                    <code>{k.displayPrefix}</code>
+                  </td>
+                  <td className={st.num}>{formatDateTime(k.createdAt)}</td>
+                  <td className={st.num}>{k.lastUsedAt ? formatDateTime(k.lastUsedAt) : t('apiKeys.never')}</td>
+                  <td className={st.end}>
+                    <Button size="sm" onClick={() => revoke.mutate(k.id)}>
+                      {t('apiKeys.revoke')}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         {/* Remount on a key change so a copy failure or an in-flight copy of the old snippet is dropped. */}
         <AgentSetup key={created || 'none'} apiKey={created} />
       </div>

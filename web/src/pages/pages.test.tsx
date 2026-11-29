@@ -150,6 +150,12 @@ describe('ApiKeysPage', () => {
     `claude mcp add --transport http yalkos ${window.location.origin}/mcp --header "Authorization: Bearer ${key}"`
   const count = (text: string) => (document.body.textContent ?? '').split(text).length - 1
 
+  it('says there are no keys yet', async () => {
+    serve(keysPage())
+    renderAt('/settings/api-keys')
+    expect(await screen.findByText('No API keys yet.')).toBeInTheDocument()
+  })
+
   it('shows agent setup with a placeholder key', async () => {
     serve(keysPage())
     renderAt('/settings/api-keys')

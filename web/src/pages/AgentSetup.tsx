@@ -1,5 +1,6 @@
 import { Trans, useTranslation } from 'react-i18next'
 
+import st from '../app/settings.module.css'
 import { useCopy } from '../lib/clipboard'
 import { Button } from '../ui/Button'
 
@@ -8,15 +9,17 @@ function Snippet({ label, text, copyLabel }: { label?: string; text: string; cop
   const { t } = useTranslation('common')
   const { copy, failed } = useCopy()
   return (
-    <div>
-      {label && <h3>{label}</h3>}
-      <pre className="snippet">
+    <div className={st.snippet}>
+      <div className={st.snippetHead}>
+        {label ? <h3>{label}</h3> : <span />}
+        <Button size="sm" aria-label={copyLabel} onClick={() => void copy(text)}>
+          {t('actions.copy')}
+        </Button>
+      </div>
+      <pre>
         <code>{text}</code>
       </pre>
-      <Button size="sm" aria-label={copyLabel} onClick={() => void copy(text)}>
-        {t('actions.copy')}
-      </Button>
-      {failed && <span role="status"> {t('status.copyFailed')}</span>}
+      {failed && <span role="status">{t('status.copyFailed')}</span>}
     </div>
   )
 }
@@ -36,16 +39,16 @@ export function AgentSetup({ apiKey }: { apiKey?: string }) {
   )
   const openCodeKey = `export YALKOS_API_KEY=${key}`
   return (
-    <section>
+    <section className={st.section}>
       <h2>{t('apiKeys.agent.title')}</h2>
-      <p>
+      <p className={st.muted}>
         <Trans t={t} i18nKey="apiKeys.agent.intro" values={{ url }} components={{ code: <code /> }} />
       </p>
       <Snippet label={t('apiKeys.agent.claudeCode')} text={claudeCode} copyLabel={t('apiKeys.agent.copyClaudeCode')} />
       <Snippet label={t('apiKeys.agent.openCode')} text={openCode} copyLabel={t('apiKeys.agent.copyOpenCode')} />
-      <p>{t('apiKeys.agent.openCodeKey')}</p>
+      <p className={st.muted}>{t('apiKeys.agent.openCodeKey')}</p>
       <Snippet text={openCodeKey} copyLabel={t('apiKeys.agent.copyEnv')} />
-      <p>{t('apiKeys.agent.warning')}</p>
+      <p className={st.muted}>{t('apiKeys.agent.warning')}</p>
     </section>
   )
 }
