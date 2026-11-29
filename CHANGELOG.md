@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-11-30
+
+### Changed
+
+- The API keys and Members settings pages use the same layout as the Webhooks pages: bordered tables, forms on one line, and copyable commands in frames with Copy next to them.
+- Revoking an API key asks for confirmation.
+
+### Fixed
+
+- Long names without spaces wrap in settings tables and dialog titles instead of widening them.
+
 ## [0.1.2] - 2026-11-29
 
 ### Fixed
