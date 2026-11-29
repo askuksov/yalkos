@@ -172,5 +172,6 @@
 }
 .card button[type='submit'] {
   inline-size: 100%;
+  justify-content: center;
   margin-block-start: var(--space-3);
 }
