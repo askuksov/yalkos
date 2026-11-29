@@ -35,7 +35,8 @@ export function ApiKeysPage() {
   const revoke = useMutation({
     mutationFn: (id: string) => request(RevokeApiKeyMutation, { id }),
     onSuccess: refresh,
-    onSettled: () => setRevoking(null),
+    // Close only the confirmation this request came from; a newer one for another key stays open.
+    onSettled: (_data, _error, id) => setRevoking((cur) => (cur?.id === id ? null : cur)),
   })
 
   const submit = (e: FormEvent) => {
