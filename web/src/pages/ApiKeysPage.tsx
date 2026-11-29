@@ -9,6 +9,7 @@ import { ApiKeysQuery, CreateApiKeyMutation, RevokeApiKeyMutation } from '../api
 import { useCopy } from '../lib/clipboard'
 import { formatDateTime } from '../lib/date'
 import { Button } from '../ui/Button'
+import { Dialog } from '../ui/Dialog'
 import { AgentSetup } from './AgentSetup'
 import { InsecureTransportNotice } from './InsecureTransportNotice'
 
@@ -29,7 +30,13 @@ export function ApiKeysPage() {
       void refresh()
     },
   })
-  const revoke = useMutation({ mutationFn: (id: string) => request(RevokeApiKeyMutation, { id }), onSuccess: refresh })
+  // The key waiting for confirmation in the Revoke dialog.
+  const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null)
+  const revoke = useMutation({
+    mutationFn: (id: string) => request(RevokeApiKeyMutation, { id }),
+    onSuccess: refresh,
+    onSettled: () => setRevoking(null),
+  })
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -111,7 +118,7 @@ export function ApiKeysPage() {
                   <td className={st.num}>{formatDateTime(k.createdAt)}</td>
                   <td className={st.num}>{k.lastUsedAt ? formatDateTime(k.lastUsedAt) : t('apiKeys.never')}</td>
                   <td className={st.end}>
-                    <Button size="sm" onClick={() => revoke.mutate(k.id)}>
+                    <Button size="sm" onClick={() => setRevoking({ id: k.id, name: k.name })}>
                       {t('apiKeys.revoke')}
                     </Button>
                   </td>
@@ -120,6 +127,19 @@ export function ApiKeysPage() {
             </tbody>
           </table>
         </div>
+        <Dialog
+          open={revoking !== null}
+          onClose={() => setRevoking(null)}
+          title={t('apiKeys.revokeTitle', { name: revoking?.name ?? '' })}
+        >
+          <p>{t('apiKeys.revokeBody')}</p>
+          <div className={st.actions}>
+            <Button onClick={() => setRevoking(null)}>{t('common:actions.cancel')}</Button>
+            <Button variant="danger" disabled={revoke.isPending} onClick={() => revoking && revoke.mutate(revoking.id)}>
+              {t('apiKeys.revoke')}
+            </Button>
+          </div>
+        </Dialog>
         {/* Remount on a key change so a copy failure or an in-flight copy of the old snippet is dropped. */}
         <AgentSetup key={created || 'none'} apiKey={created} />
       </div>
