@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router'
 import { request } from '../api/client'
 import { CreateWebhookMutation, WebhooksQuery } from '../api/operations'
 import { PageHeader } from '../app/PageHeader'
+import st from '../app/settings.module.css'
 import type { WebhooksQuery as WebhooksResult } from '../gql/graphql'
 import { formatDateTime } from '../lib/date'
 import { Button } from '../ui/Button'
@@ -30,12 +31,12 @@ export function WebhooksPage() {
           {t('new')}
         </Button>
       </PageHeader>
-      <div className={w.content}>
-        <p className={w.muted}>{t('description')}</p>
+      <div className={st.content}>
+        <p className={st.muted}>{t('description')}</p>
         {list.error && <p role="alert">{t('common:status.loadFailed')}</p>}
         {list.data && rows.length === 0 && <p>{t('empty')}</p>}
         {rows.length > 0 && (
-          <table className={w.table}>
+          <table className={st.table}>
             <thead>
               <tr>
                 <th>{t('list.name')}</th>
@@ -96,7 +97,7 @@ function WebhookRow({ row }: { row: Row }) {
             <span className={w.chip} data-status={last.status}>
               {t(`status.${last.status}`)}
             </span>{' '}
-            <span className={w.num}>{formatDateTime(last.lastAttemptAt ?? last.createdAt)}</span>
+            <span className={st.num}>{formatDateTime(last.lastAttemptAt ?? last.createdAt)}</span>
           </>
         ) : (
           t('list.none')
