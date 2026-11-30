@@ -53,6 +53,8 @@ describe('milestones', () => {
     expect(within(row).getByText('In progress')).toBeInTheDocument()
     expect(within(row).getByText('2026-01-01')).toHaveAttribute('data-overdue', 'true')
     expect(within(row).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '12')
+    const date = within(row).getByText('2026-01-01')
+    expect(date.compareDocumentPosition(within(row).getByRole('progressbar')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     const other = screen.getByRole('link', { name: 'Launch' }).closest('li') as HTMLElement
     expect(within(other).getByText('2027-05-01')).not.toHaveAttribute('data-overdue', 'true')
     expect(within(other).getByText('Planned')).toBeInTheDocument()
