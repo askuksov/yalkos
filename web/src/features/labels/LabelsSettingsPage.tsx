@@ -28,7 +28,7 @@ function labelError(err: unknown, t: (k: 'labelsSettings.conflict', o: { count: 
 }
 
 /**
- * Workspace labels: groups with their labels, then free labels. Owner/Admin
+ * Workspace labels: the new label form, groups with their labels, then free labels. Owner/Admin
  * rename, recolour, regroup (drag within a list, or the group select),
  * toggle exclusivity, pick the default type and delete; members read.
  */
@@ -66,6 +66,7 @@ export function LabelsSettingsPage() {
     <>
       <PageHeader title={t('labelsSettings.title')} />
       <div className={[as.content, s.page].join(' ')}>
+        <NewLabel labels={labels} admin={admin} onStart={() => setError(null)} onError={onError} onDone={refresh} />
         {error && <p role="alert">{error}</p>}
         {groups.map((g) => (
           <section key={g.id} aria-label={g.name}>
@@ -109,7 +110,6 @@ export function LabelsSettingsPage() {
           <h2>{t('labelsSettings.free')}</h2>
           <SortableList items={free} admin={admin} onMove={(id, position) => update.mutate({ id, input: { position } })} render={(l) => <LabelRow label={l} {...rowProps} />} />
         </section>
-        <NewLabel labels={labels} admin={admin} onError={onError} onDone={refresh} />
       </div>
       <Dialog open={!!deleting} onClose={() => setDeleting(null)} title={t('labelsSettings.deleteTitle', { name: deleting?.name ?? '' })}>
         <p>{t(deleting?.isGroup ? 'labelsSettings.deleteGroupBody' : 'labelsSettings.deleteBody')}</p>
@@ -258,12 +258,13 @@ function SortableRow({ id, admin, children }: { id: string; admin: boolean; chil
 }
 
 /** New label (members: free; Owner/Admin: also in a group) and new group (Owner/Admin). */
-function NewLabel({ labels, admin, onError, onDone }: { labels: LabelCatalog; admin: boolean; onError: (e: unknown) => void; onDone: () => void }) {
+function NewLabel({ labels, admin, onStart, onError, onDone }: { labels: LabelCatalog; admin: boolean; onStart: () => void; onError: (e: unknown) => void; onDone: () => void }) {
   const { t } = useTranslation('issues')
   const [name, setName] = useState('')
   const [parent, setParent] = useState('')
   const create = useMutation({
     mutationFn: (v: { name: string; parentId?: string; isGroup?: boolean }) => request(CreateLabelMutation, { input: { ...v, color: colorFor(v.name) } }),
+    onMutate: onStart,
     onSuccess: () => {
       setName('')
       onDone()
@@ -278,7 +279,7 @@ function NewLabel({ labels, admin, onError, onDone }: { labels: LabelCatalog; ad
   }
   const groups = labels.top.filter((l) => l.isGroup && (admin || l.id !== labels.typeGroupId))
   return (
-    <form className={s.addRow} onSubmit={submit(false)}>
+    <form className={s.newLabel} onSubmit={submit(false)}>
       <input aria-label={t('labelsSettings.newName')} placeholder={t('labelsSettings.newName')} maxLength={50} value={name} onChange={(e) => setName(e.target.value)} />
       <select aria-label={t('labelsSettings.newGroup')} value={parent} onChange={(e) => setParent(e.target.value)}>
         <option value="">{t('labelsSettings.noGroup')}</option>
@@ -288,11 +289,11 @@ function NewLabel({ labels, admin, onError, onDone }: { labels: LabelCatalog; ad
           </option>
         ))}
       </select>
-      <Button type="submit" size="sm" disabled={!name.trim() || create.isPending}>
+      <Button type="submit" disabled={!name.trim() || create.isPending}>
         {t('labelsSettings.addLabel')}
       </Button>
       {admin && (
-        <Button size="sm" disabled={!name.trim() || create.isPending} onClick={() => submit(true)()}>
+        <Button disabled={!name.trim() || create.isPending} onClick={() => submit(true)()}>
           {t('labelsSettings.addGroup')}
         </Button>
       )}
