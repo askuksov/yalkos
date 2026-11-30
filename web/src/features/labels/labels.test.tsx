@@ -135,6 +135,37 @@ describe('labels and types', () => {
     expect(callsOf('UpdateLabel')[0]).toEqual({ id: 'perf', input: { parentId: 'area' } })
   })
 
+  it('puts the new label form before the labels', async () => {
+    serve(handlers())
+    renderAt('/settings/labels')
+    const name = await screen.findByRole('textbox', { name: 'New label name' })
+    const sections = screen.getAllByRole('region').filter((r) => within(r).queryByRole('list'))
+    expect(sections.length).toBeGreaterThan(0)
+    for (const section of sections) {
+      expect(name.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
+  it('clears the error of a failed label when the next one is created', async () => {
+    let fail = true
+    serve(handlers(owner, {
+      CreateLabel: () => {
+        if (fail) throw new GraphQLRequestError('INVALID_INPUT', 'A label with this name already exists')
+        return { createLabel: { id: 'new' } }
+      },
+    }))
+    renderAt('/settings/labels')
+    const name = await screen.findByRole('textbox', { name: 'New label name' })
+    await userEvent.type(name, 'Performance{Enter}')
+    expect(await screen.findByText('A label with this name already exists')).toBeInTheDocument()
+    fail = false
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Docs{Enter}')
+    await waitFor(() => expect(name).toHaveValue(''))
+    expect(callsOf('CreateLabel')).toHaveLength(2)
+    expect(screen.queryByText('A label with this name already exists')).toBeNull()
+  })
+
   it('members see labels settings read-only', async () => {
     serve(handlers(member))
     renderAt('/settings/labels')
