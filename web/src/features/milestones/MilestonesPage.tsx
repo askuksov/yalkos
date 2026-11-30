@@ -87,13 +87,17 @@ function MilestoneRow({ milestone: m, projectKey, draggable }: { milestone: Mile
       <Link to={`/p/${projectKey}/milestones/${m.id}`} className={s.name}>
         {m.name}
       </Link>
-      <MilestoneProgress completed={m.progress.completed} total={m.progress.total} />
       {m.targetDate && (
         <span className={s.date} data-overdue={m.overdue || undefined} title={t(m.overdue ? 'milestones.overdue' : 'milestones.target', { date: m.targetDate })}>
           {m.targetDate}
         </span>
       )}
-      {m.lead && <Avatar id={m.lead.id} name={m.lead.name} size={18} />}
+      <MilestoneProgress completed={m.progress.completed} total={m.progress.total} />
+      {m.lead && (
+        <span className={s.lead}>
+          <Avatar id={m.lead.id} name={m.lead.name} size={18} />
+        </span>
+      )}
     </li>
   )
 }
