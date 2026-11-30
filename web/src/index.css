@@ -50,6 +50,16 @@ select {
   background: var(--bg);
 }
 
+/* Browsers pin their own arrow to the border and ignore padding, so draw it here. */
+select {
+  appearance: none;
+  padding-inline-end: calc(14px + 2 * var(--space-2));
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right var(--space-2) center;
+  text-overflow: ellipsis;
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
