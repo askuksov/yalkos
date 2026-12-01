@@ -43,6 +43,7 @@
   border-spacing: 0;
 }
 .table th {
+  position: relative; /* Keeps a visually hidden header inside the table. */
   color: var(--fg-muted);
   font-size: var(--font-size-small);
   font-weight: 500;
@@ -91,6 +92,15 @@
 }
 .num {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Text for screen readers only. */
+.srOnly {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 /* Lets a wide table scroll inside the page instead of widening it. */

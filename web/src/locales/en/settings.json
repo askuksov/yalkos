@@ -1,4 +1,5 @@
 {
+  "actionsColumn": "Actions",
   "roles": {
     "OWNER": "owner",
     "ADMIN": "admin",
@@ -22,7 +23,8 @@
     "copyInvite": "Copy invite link",
     "invites": "Pending invites",
     "expires": "Expires",
-    "revoke": "Revoke"
+    "revoke": "Revoke",
+    "revokeInvite": "Revoke {{role}} invite"
   },
   "apiKeys": {
     "title": "API keys",
@@ -38,6 +40,8 @@
     "lastUsed": "Last used",
     "never": "never",
     "revoke": "Revoke",
+    "revokeKey": "Revoke {{name}}",
+    "revokeFailed": "Could not revoke “{{name}}”: {{error}}",
     "empty": "No API keys yet.",
     "revokeTitle": "Revoke “{{name}}”?",
     "revokeBody": "Agents and scripts using this key stop working right away.",

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, useId, useState } from 'react'
+import { type FormEvent, useId, useRef, useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
 import { PageHeader } from '../app/PageHeader'
@@ -19,6 +19,8 @@ export function ApiKeysPage() {
   const keys = useQuery({ queryKey: ['apiKeys'], queryFn: () => request(ApiKeysQuery) })
   const [name, setName] = useState('')
   const nameId = useId()
+  const nameRef = useRef<HTMLInputElement>(null)
+  const copyRef = useRef<HTMLButtonElement>(null)
   const [created, setCreated] = useState('')
   const { copy, failed, reset } = useCopy()
   const refresh = () => qc.invalidateQueries({ queryKey: ['apiKeys'] })
@@ -32,11 +34,20 @@ export function ApiKeysPage() {
   })
   // The key waiting for confirmation in the Revoke dialog.
   const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null)
+  // Failed revokes by key id: a later revoke of another key must not hide an earlier error.
+  const [revokeErrors, setRevokeErrors] = useState<Record<string, string>>({})
   const revoke = useMutation({
-    mutationFn: (id: string) => request(RevokeApiKeyMutation, { id }),
+    mutationFn: ({ id }: { id: string; name: string }) => request(RevokeApiKeyMutation, { id }),
+    onMutate: ({ id }) =>
+      setRevokeErrors((cur) => {
+        const next = { ...cur }
+        delete next[id]
+        return next
+      }),
     onSuccess: refresh,
+    onError: (err, { id, name }) => setRevokeErrors((cur) => ({ ...cur, [id]: t('apiKeys.revokeFailed', { name, error: errorMessage(err) }) })),
     // Close only the confirmation this request came from; a newer one for another key stays open.
-    onSettled: (_data, _error, id) => setRevoking((cur) => (cur?.id === id ? null : cur)),
+    onSettled: (_data, _error, { id }) => setRevoking((cur) => (cur?.id === id ? null : cur)),
   })
 
   const submit = (e: FormEvent) => {
@@ -59,7 +70,7 @@ export function ApiKeysPage() {
             </p>
             <div className={st.inlineRow}>
               <code>{created}</code>
-              <Button size="sm" aria-label={t('apiKeys.copyKey')} onClick={() => void copy(created)}>
+              <Button ref={copyRef} size="sm" aria-label={t('apiKeys.copyKey')} onClick={() => void copy(created)}>
                 {t('common:actions.copy')}
               </Button>
               <Button
@@ -79,6 +90,7 @@ export function ApiKeysPage() {
             <label htmlFor={nameId}>{t('apiKeys.name')}</label>
             <input
               id={nameId}
+              ref={nameRef}
               className={st.grow}
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -90,7 +102,12 @@ export function ApiKeysPage() {
             </Button>
           </form>
         )}
-        {(create.error ?? revoke.error) && <p role="alert">{errorMessage(create.error ?? revoke.error)}</p>}
+        {create.error && <p role="alert">{errorMessage(create.error)}</p>}
+        {Object.entries(revokeErrors).map(([id, text]) => (
+          <p key={id} role="alert">
+            {text}
+          </p>
+        ))}
         <div className={st.tableWrap}>
           <table className={st.table}>
             <thead>
@@ -99,7 +116,9 @@ export function ApiKeysPage() {
                 <th>{t('apiKeys.key')}</th>
                 <th>{t('apiKeys.created')}</th>
                 <th>{t('apiKeys.lastUsed')}</th>
-                <th />
+                <th>
+                  <span className={st.srOnly}>{t('actionsColumn')}</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -119,7 +138,7 @@ export function ApiKeysPage() {
                   <td className={st.num}>{formatDateTime(k.createdAt)}</td>
                   <td className={st.num}>{k.lastUsedAt ? formatDateTime(k.lastUsedAt) : t('apiKeys.never')}</td>
                   <td className={st.end}>
-                    <Button size="sm" onClick={() => setRevoking({ id: k.id, name: k.name })}>
+                    <Button size="sm" aria-label={t('apiKeys.revokeKey', { name: k.name })} onClick={() => setRevoking({ id: k.id, name: k.name })}>
                       {t('apiKeys.revoke')}
                     </Button>
                   </td>
@@ -132,11 +151,12 @@ export function ApiKeysPage() {
           open={revoking !== null}
           onClose={() => setRevoking(null)}
           title={t('apiKeys.revokeTitle', { name: revoking?.name ?? '' })}
+          fallbackFocus={() => nameRef.current ?? copyRef.current}
         >
           <p>{t('apiKeys.revokeBody')}</p>
           <div className={st.actions}>
             <Button onClick={() => setRevoking(null)}>{t('common:actions.cancel')}</Button>
-            <Button variant="danger" disabled={revoke.isPending} onClick={() => revoking && revoke.mutate(revoking.id)}>
+            <Button variant="danger" disabled={revoke.isPending} onClick={() => revoking && revoke.mutate(revoking)}>
               {t('apiKeys.revoke')}
             </Button>
           </div>

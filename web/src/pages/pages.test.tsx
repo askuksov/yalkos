@@ -173,7 +173,7 @@ describe('ApiKeysPage', () => {
       renderAt('/settings/api-keys')
     }
     const openDialog = async () => {
-      await userEvent.click(await screen.findByRole('button', { name: 'Revoke' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Revoke CI' }))
       return screen.getByRole('dialog')
     }
 
@@ -211,8 +211,8 @@ describe('ApiKeysPage', () => {
       expect(calls).toHaveLength(1)
     })
 
-    it('keeps a newer confirmation open when an earlier revoke finishes', async () => {
-      const held = deferred<{ revokeApiKey: boolean }>()
+    // Two keys; CI's revoke is in flight, its dialog was cancelled and Laptop's is open.
+    const openLaptopWhileRevokingCI = async (revoke: Handler) => {
       serve({
         ...keysPage(),
         ApiKeys: () => ({
@@ -221,21 +221,102 @@ describe('ApiKeysPage', () => {
             { id: 'k2', name: 'Laptop', displayPrefix: 'yal_api_bbbb…', createdAt: '2026-10-30T09:06:00Z', lastUsedAt: null },
           ],
         }),
-        RevokeApiKey: () => held.promise,
+        RevokeApiKey: revoke,
       })
-      renderAt('/settings/api-keys')
-      await screen.findByText('Laptop')
-      const rowButton = (name: string) =>
-        within(screen.getByText(name).closest('tr')!).getByRole('button', { name: 'Revoke' })
-      await userEvent.click(rowButton('CI'))
+      const { client } = renderAt('/settings/api-keys')
+      await userEvent.click(await screen.findByRole('button', { name: 'Revoke CI' }))
       await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }))
       await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-      await userEvent.click(rowButton('Laptop'))
+      await userEvent.click(screen.getByRole('button', { name: 'Revoke Laptop' }))
+      expectLaptopDialog()
+      return client
+    }
+    const expectLaptopDialog = () =>
       expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Revoke “Laptop”?' })).toBeInTheDocument()
+    const confirmButton = () => within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' })
+
+    it('keeps a newer confirmation open when an earlier revoke finishes', async () => {
+      const held = deferred<{ revokeApiKey: boolean }>()
+      const client = await openLaptopWhileRevokingCI(() => held.promise)
+      expect(confirmButton()).toBeDisabled()
       held.resolve({ revokeApiKey: true })
-      await new Promise((r) => setTimeout(r, 50))
-      expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Revoke “Laptop”?' })).toBeInTheDocument()
+      await waitFor(() => expect(client.isMutating()).toBe(0))
+      expectLaptopDialog()
+      await waitFor(() => expect(confirmButton()).toBeEnabled())
+    })
+
+    it('keeps a newer confirmation open when an earlier revoke fails, and the error after the newer one', async () => {
+      const held = deferred<{ revokeApiKey: boolean }>()
+      const client = await openLaptopWhileRevokingCI((v) => (v?.id === 'k1' ? held.promise : { revokeApiKey: true }))
+      held.reject(new GraphQLRequestError('INVALID_INPUT', 'Key is in use'))
+      await waitFor(() => expect(client.isMutating()).toBe(0))
+      expectLaptopDialog()
+      await waitFor(() => expect(confirmButton()).toBeEnabled())
+      await userEvent.click(confirmButton())
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(screen.getByRole('alert')).toHaveTextContent('Could not revoke “CI”: Key is in use')
+    })
+
+    it('drops the error of a key when its revoke is tried again', async () => {
+      let fail = true
+      withKey(() => {
+        if (fail) throw new GraphQLRequestError('INVALID_INPUT', 'Key is in use')
+        return { revokeApiKey: true }
+      })
+      await openDialog()
+      await userEvent.click(confirmButton())
+      expect(await screen.findByRole('alert')).toBeInTheDocument()
+      fail = false
+      await openDialog()
+      await userEvent.click(confirmButton())
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    // The revoked row is gone by the time the dialog closes.
+    const withRevocableKey = () => {
+      let revoked = false
+      serve({
+        ...keysPage(),
+        ApiKeys: () => ({
+          apiKeys: revoked ? [] : [{ id: 'k1', name: 'CI', displayPrefix: 'yal_api_aaaa…', createdAt: '2026-10-30T09:05:00Z', lastUsedAt: null }],
+        }),
+        CreateApiKey: () => ({ createApiKey: { key: 'yal_api_secret', apiKey: { id: 'k2' } } }),
+        RevokeApiKey: () => {
+          revoked = true
+          return { revokeApiKey: true }
+        },
+      })
+      renderAt('/settings/api-keys')
+    }
+
+    it('moves focus to the key name after a revoke', async () => {
+      withRevocableKey()
+      await openDialog()
+      await userEvent.click(confirmButton())
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(screen.getByLabelText('Key name')).toHaveFocus()
+    })
+
+    it('moves focus to Copy after a revoke while a new key is shown', async () => {
+      withRevocableKey()
+      await userEvent.type(await screen.findByLabelText('Key name'), 'New')
+      await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
+      const copyKey = await screen.findByRole('button', { name: 'Copy new API key' })
+      await openDialog()
+      await userEvent.click(confirmButton())
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(copyKey).toHaveFocus()
+    })
+
+    it('returns focus to the row button on Cancel and names the actions column', async () => {
+      withRevocableKey()
+      const dialog = await openDialog()
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(screen.getByRole('button', { name: 'Revoke CI' })).toHaveFocus()
+      expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument()
     })
 
     it('closes the dialog and shows the error when revoking fails', async () => {
@@ -393,7 +474,7 @@ describe('SessionWatcher', () => {
     const { client } = renderAt('/settings/api-keys')
     await userEvent.type(await screen.findByLabelText('Key name'), 'CI')
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Revoke' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Revoke CI' }))
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }))
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/login$/))
 
