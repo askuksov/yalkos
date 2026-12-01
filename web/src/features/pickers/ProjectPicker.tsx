@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useProjects } from '../../api/hooks'
 import { compareNames } from '../../i18n'
 import { Picker } from '../../ui/Picker'
+import { ProjectIcon } from '../projects/ProjectIcon'
 
 export type PickerProject = { id: string; key: string; name: string }
 
@@ -28,6 +29,7 @@ export function ProjectPicker({ value, onSelect, onClose, excludeId, placeholder
       getLabel={(p) => `${p.key} ${p.name}`}
       renderItem={(p) => (
         <>
+          <ProjectIcon project={p} />
           <span style={{ color: 'var(--fg-muted)', minInlineSize: 40 }}>{p.key}</span>
           <span>{p.name}</span>
         </>

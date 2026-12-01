@@ -93,12 +93,6 @@
   font-size: var(--font-size-small);
   font-variant-numeric: tabular-nums;
 }
-.dot {
-  flex: none;
-  inline-size: 8px;
-  block-size: 8px;
-  border-radius: 2px;
-}
 .spacer {
   flex: 1;
 }

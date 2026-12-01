@@ -10,7 +10,7 @@ type Attrs = Record<string, unknown>
 type Icon = { name: string; node: [string, Attrs][] }
 type IconModule = { __iconData?: { name?: string; node?: [string, Attrs][] } }
 
-// React keys are of no use outside Lucide's own components.
+// The store numbers the shapes itself, so the keys need not be downloaded.
 function withoutKey(attrs: Attrs): Attrs {
   return Object.fromEntries(Object.entries(attrs).filter(([k]) => k !== 'key'))
 }

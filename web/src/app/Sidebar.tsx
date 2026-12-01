@@ -10,11 +10,11 @@ import { LogoutMutation } from '../api/operations'
 import { startSession } from '../auth/session'
 import { usePalette } from '../features/command/palette'
 import { useCreateIssue } from '../features/issues/createIssue'
+import { ProjectIcon } from '../features/projects/ProjectIcon'
 import { compareNames } from '../i18n'
 import { shortcutLabel } from '../lib/hotkeys'
 import { Avatar } from '../ui/Avatar'
 import { Kbd } from '../ui/Kbd'
-import { hueOf } from '../ui/avatarColor'
 import { Menu } from '../ui/Menu'
 import s from './app.module.css'
 import { ThemeSwitch } from './ThemeSwitch'
@@ -66,7 +66,7 @@ export function Sidebar() {
                   {expanded ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
                 </button>
                 <NavLink to={base} end className={s.navLink} style={{ flex: 1 }}>
-                  <span className={s.dot} style={{ background: p.color ?? `hsl(${hueOf(p.id)} 45% 50%)` }} aria-hidden />
+                  <ProjectIcon project={p} />
                   <span className={s.navLabel}>{p.name}</span>
                   <span className={s.projectKey}>{p.key}</span>
                 </NavLink>
