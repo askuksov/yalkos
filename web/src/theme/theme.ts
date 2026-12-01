@@ -27,6 +27,19 @@ function apply(t: ThemeSetting) {
 }
 
 let stopFollowing: (() => void) | undefined
+let applied: ThemeSetting | undefined
+const listeners = new Set<() => void>()
+
+/** The setting in use; unlike getTheme it also holds when storage is unavailable. */
+export function currentTheme(): ThemeSetting {
+  return applied ?? getTheme()
+}
+
+/** Calls fn after every theme change; returns the unsubscribe function. */
+export function subscribeTheme(fn: () => void): () => void {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
 
 /** Stores and applies a theme; while 'system' it follows the OS setting. */
 export function setTheme(t: ThemeSetting): void {
@@ -49,4 +62,6 @@ export function applyTheme(t: ThemeSetting = getTheme()): void {
     mq.addEventListener?.('change', onChange)
     stopFollowing = () => mq.removeEventListener?.('change', onChange)
   }
+  applied = t
+  listeners.forEach((fn) => fn())
 }
