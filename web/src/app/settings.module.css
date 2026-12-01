@@ -127,8 +127,7 @@
 /* Long text in a cell wraps anywhere, but the column keeps room for a short name;
    below that a narrow table scrolls inside .tableWrap. */
 .wrap {
-  min-inline-size: 12ch;
-  min-width: 12ch;
+  min-inline-size: calc(12ch + 2 * var(--space-3));
   overflow-wrap: anywhere;
 }
 /* Copyable command or config: label and Copy in the header, text wraps inside the frame. */
