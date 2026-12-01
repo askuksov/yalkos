@@ -1,4 +1,4 @@
-import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
@@ -137,6 +137,31 @@ describe('projects', () => {
     expect(callsOf('UpdateProject')).toEqual([])
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(callsOf('UpdateProject')).toEqual([{ id: 'p1', input: { name: 'Renamed', color: '#123456' } }]))
+  })
+
+  it('a colour from the browser picker is a draft until Save', async () => {
+    serve({
+      ...signedInAs(owner, [project({ color: '#f2994a' })]),
+      UpdateProject: () => ({ updateProject: { id: 'p1', key: 'YLK', name: 'Yalkos', description: '', icon: null, color: '#12ab9f' } }),
+    })
+    renderAt('/p/YLK/settings')
+    const swatch = await screen.findByRole('button', { name: 'Color' })
+    await userEvent.click(swatch)
+    const picker = screen.getByLabelText('Pick a color')
+    expect(picker).toHaveValue('#f2994a')
+    fireEvent.input(picker, { target: { value: '#12ab9f' } })
+    expect(screen.getByLabelText('Hex color')).toHaveValue('#12ab9f')
+    expect(swatch).toHaveStyle({ backgroundColor: '#f2994a' })
+
+    // Closing without Save drops the draft.
+    await userEvent.click(swatch)
+    await userEvent.click(swatch)
+    expect(screen.getByLabelText('Hex color')).toHaveValue('#f2994a')
+
+    fireEvent.input(screen.getByLabelText('Pick a color'), { target: { value: '#12ab9f' } })
+    await userEvent.click(within(screen.getByLabelText('Hex color').closest('form')!).getByRole('button', { name: 'Save' }))
+    expect(swatch).toHaveStyle({ backgroundColor: '#12ab9f' })
+    expect(callsOf('UpdateProject')).toHaveLength(0)
   })
 
   it('members see settings read-only', async () => {
