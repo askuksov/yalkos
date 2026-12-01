@@ -46,7 +46,8 @@ describe('MembersPage', () => {
     const table = header.closest('table')!
     const row = within(table).getByText(formatDateTime(expiresAt)).closest('tr')!
     expect(within(row).getByText('member')).toBeInTheDocument()
-    expect(within(row).getByRole('button', { name: 'Revoke' })).toBeInTheDocument()
+    expect(within(row).getByRole('button', { name: 'Revoke member invite' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument()
   })
 
   it('copies the invite link', async () => {

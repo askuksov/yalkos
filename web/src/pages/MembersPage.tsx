@@ -138,7 +138,9 @@ export function MembersPage() {
                       <tr>
                         <th>{t('members.role')}</th>
                         <th>{t('members.expires')}</th>
-                        <th />
+                        <th>
+                          <span className={st.srOnly}>{t('actionsColumn')}</span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -147,7 +149,7 @@ export function MembersPage() {
                           <td>{t(`roles.${i.role}`)}</td>
                           <td className={st.num}>{formatDateTime(i.expiresAt)}</td>
                           <td className={st.end}>
-                            <Button size="sm" onClick={() => revokeInvite.mutate(i.id)}>
+                            <Button size="sm" aria-label={t('members.revokeInvite', { role: t(`roles.${i.role}`) })} onClick={() => revokeInvite.mutate(i.id)}>
                               {t('members.revoke')}
                             </Button>
                           </td>

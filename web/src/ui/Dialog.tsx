@@ -13,21 +13,25 @@ type Props = {
   wide?: boolean
   /** No visible header (the title stays for screen readers), e.g. the command palette. */
   bare?: boolean
+  /** Element to focus on close when the one that had focus is gone, e.g. the button of a deleted row. */
+  fallbackFocus?: () => HTMLElement | null
 }
 
 /**
  * Modal dialog on the native <dialog>: Esc and a backdrop click call onClose,
- * focus returns to the element that had it before opening. Children mount only
- * while open, so each opening starts fresh.
+ * focus returns to the element that had it before opening (or to fallbackFocus).
+ * Children mount only while open, so each opening starts fresh.
  */
-export function Dialog({ open, onClose, title, children, wide, bare }: Props) {
+export function Dialog({ open, onClose, title, children, wide, bare, fallbackFocus }: Props) {
   const { t } = useTranslation()
   const ref = useRef<HTMLDialogElement>(null)
   const opener = useRef<HTMLElement | null>(null)
   const titleId = useId()
   const onCloseRef = useRef(onClose)
+  const fallbackFocusRef = useRef(fallbackFocus)
   useLayoutEffect(() => {
     onCloseRef.current = onClose
+    fallbackFocusRef.current = fallbackFocus
   })
 
   useEffect(() => {
@@ -45,7 +49,8 @@ export function Dialog({ open, onClose, title, children, wide, bare }: Props) {
     if (!open && opener.current) {
       const el = opener.current
       opener.current = null
-      if (el.isConnected) el.focus()
+      const target = el.isConnected ? el : fallbackFocusRef.current?.()
+      target?.focus()
     }
   }, [open])
 
