@@ -119,6 +119,7 @@
   display: grid;
   grid-template-columns: repeat(6, 24px);
   gap: var(--space-1);
+  justify-content: space-between;
   padding: var(--space-2);
 }
 .swatch {
@@ -143,8 +144,47 @@
   gap: var(--space-1);
   padding: 0 var(--space-2) var(--space-2);
 }
-.hex input {
-  inline-size: 100px;
+.hex input[type='text'] {
+  inline-size: 84px;
+  margin: 0;
+}
+/* Same height as the field; buttons have a fixed one by default. */
+.hex button {
+  block-size: auto;
+}
+.native {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  inline-size: 32px;
+}
+.native input {
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
+}
+.native input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.native input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 0;
+}
+.native input::-moz-color-swatch {
+  border: 0;
+  border-radius: 0;
+}
+/* Readable on any color. */
+.native svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: #fff;
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+  pointer-events: none;
 }
 .danger {
   padding: var(--space-3);

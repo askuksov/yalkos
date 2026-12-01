@@ -71,6 +71,7 @@
   },
   "colors": {
     "custom": "Hex color",
+    "pick": "Pick a color",
     "preset": "Color {{color}}"
   }
 }

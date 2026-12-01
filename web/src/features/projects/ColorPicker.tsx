@@ -1,3 +1,4 @@
+import { Pipette } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -10,7 +11,11 @@ const hexRe = /^#[0-9a-fA-F]{6}$/
 
 type Props = { value: string | null; onChange: (color: string) => void; label: string; disabled?: boolean }
 
-/** 12 preset colours and a hex field, in a popover from a swatch button. */
+/**
+ * 12 preset colours, the browser's own color picker (it brings the eyedropper, also
+ * over plain HTTP where the EyeDropper API is missing) and a hex field, in a popover
+ * from a swatch button. The picker and the field edit a draft that Save applies.
+ */
 export function ColorPicker({ value, onChange, label, disabled }: Props) {
   const { t } = useTranslation(['projects', 'common'])
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
@@ -29,7 +34,10 @@ export function ColorPicker({ value, onChange, label, disabled }: Props) {
         style={{ background: value ?? 'transparent' }}
         aria-label={label}
         disabled={disabled}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          setHex(value ?? '')
+          setOpen(!open)
+        }}
       />
       <Popover anchor={anchor} open={open} onClose={() => setOpen(false)}>
         <div className={s.swatches}>
@@ -54,8 +62,18 @@ export function ColorPicker({ value, onChange, label, disabled }: Props) {
             if (hexRe.test(hex)) pick(hex.toLowerCase())
           }}
         >
-          <input aria-label={t('colors.custom')} placeholder="#3a7bd5" value={hex} onChange={(e) => setHex(e.target.value.trim())} />
-          <Button type="submit" size="sm" disabled={!hexRe.test(hex)}>
+          <span className={s.native}>
+            <input
+              type="color"
+              aria-label={t('colors.pick')}
+              title={t('colors.pick')}
+              value={hexRe.test(hex) ? hex.toLowerCase() : (value ?? presets[0])}
+              onChange={(e) => setHex(e.target.value)}
+            />
+            <Pipette size={14} aria-hidden />
+          </span>
+          <input type="text" aria-label={t('colors.custom')} placeholder="#3a7bd5" value={hex} onChange={(e) => setHex(e.target.value.trim())} />
+          <Button type="submit" disabled={!hexRe.test(hex)}>
             {t('common:actions.save')}
           </Button>
         </form>
