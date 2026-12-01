@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -6,6 +6,7 @@ import { errorMessage, GraphQLRequestError } from '../api/client'
 import { member, owner, project, signedInAs } from '../test/fixtures'
 import { renderAt } from '../test/render'
 import { mocked, serve } from '../test/serve'
+import { setTheme } from '../theme/theme'
 
 vi.mock('../api/client', async (orig) => {
   const actual = await orig<typeof import('../api/client')>()
@@ -71,13 +72,36 @@ describe('app shell', () => {
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
   })
 
-  it('switches the theme from the user menu', async () => {
+  it('switches the theme with the buttons next to the user', async () => {
     serve(signedInAs(owner))
     renderAt('/my-issues')
-    await userEvent.click(await screen.findByRole('button', { name: /Olga/ }))
-    await userEvent.click(screen.getByRole('menuitem', { name: /Dark/ }))
+    const themes = await screen.findByRole('group', { name: 'Theme' })
+    expect(within(themes).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['System', 'Light', 'Dark'])
+    const dark = within(themes).getByRole('button', { name: 'Dark' })
+    await userEvent.click(dark)
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(localStorage.getItem('yalkos.theme')).toBe('dark')
+    expect(dark).toHaveAttribute('aria-pressed', 'true')
+    expect(within(themes).getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('shows a theme changed elsewhere, such as in the command palette', async () => {
+    serve(signedInAs(owner))
+    renderAt('/my-issues')
+    const themes = await screen.findByRole('group', { name: 'Theme' })
+    act(() => setTheme('dark'))
+    expect(within(themes).getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true')
+    act(() => setTheme('light'))
+    expect(within(themes).getByRole('button', { name: 'Light' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(themes).getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('keeps only log out in the user menu', async () => {
+    serve(signedInAs(owner))
+    renderAt('/my-issues')
+    await userEvent.click(await screen.findByRole('button', { name: new RegExp(owner.name) }))
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Log out'])
   })
 })
 

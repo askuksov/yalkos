@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronDown, ChevronRight, CircleUser, Compass, KeyRound, LogOut, Plus, Search, Tags, Users, Webhook } from 'lucide-react'
+import { ChevronDown, ChevronRight, CircleUser, Compass, KeyRound, LogOut, Plus, Search, Tags, Users, Webhook } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
@@ -12,12 +12,12 @@ import { usePalette } from '../features/command/palette'
 import { useCreateIssue } from '../features/issues/createIssue'
 import { compareNames } from '../i18n'
 import { shortcutLabel } from '../lib/hotkeys'
-import { getTheme, setTheme, type ThemeSetting } from '../theme/theme'
 import { Avatar } from '../ui/Avatar'
 import { Kbd } from '../ui/Kbd'
 import { hueOf } from '../ui/avatarColor'
 import { Menu } from '../ui/Menu'
 import s from './app.module.css'
+import { ThemeSwitch } from './ThemeSwitch'
 
 export function Sidebar() {
   const { t } = useTranslation(['common', 'issues', 'command'])
@@ -115,7 +115,10 @@ export function Sidebar() {
         )}
       </nav>
       <div className={s.spacer} />
-      <UserMenu />
+      <div className={s.userRow}>
+        <UserMenu />
+        <ThemeSwitch />
+      </div>
     </aside>
   )
 }
@@ -127,7 +130,6 @@ function UserMenu() {
   const navigate = useNavigate()
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const [open, setOpen] = useState(false)
-  const [theme, setThemeState] = useState<ThemeSetting>(getTheme)
   const logout = useMutation({
     mutationFn: () => request(LogoutMutation),
     onSuccess: () => {
@@ -137,32 +139,18 @@ function UserMenu() {
     },
   })
   if (!viewer) return null
-  const pick = (v: ThemeSetting) => () => {
-    setTheme(v)
-    setThemeState(v)
-  }
-  const themeItem = (v: ThemeSetting) => ({
-    label: `${t('theme.label')}: ${t(`theme.${v}`)}`,
-    icon: theme === v ? <Check size={14} aria-hidden /> : <span style={{ inlineSize: 14 }} />,
-    onSelect: pick(v),
-  })
   return (
     <>
       <button ref={setAnchor} type="button" className={s.navButton} aria-haspopup="menu" onClick={() => setOpen(!open)}>
         <Avatar id={viewer.id} name={viewer.name} />
-        <span className={s.navLabel}>{viewer.name}</span>
+        <span className={s.navLabel} title={viewer.name}>{viewer.name}</span>
       </button>
       <Menu
         anchor={anchor}
         open={open}
         onClose={() => setOpen(false)}
         label={t('nav.userMenu')}
-        items={[
-          themeItem('system'),
-          themeItem('light'),
-          themeItem('dark'),
-          { label: t('nav.logOut'), icon: <LogOut size={14} aria-hidden />, onSelect: () => logout.mutate() },
-        ]}
+        items={[{ label: t('nav.logOut'), icon: <LogOut size={14} aria-hidden />, onSelect: () => logout.mutate() }]}
       />
     </>
   )
