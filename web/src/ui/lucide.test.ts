@@ -56,7 +56,7 @@ describe('useIconNode', () => {
     const { result } = renderHook(() => useIconNode('rocket'))
     expect(result.current).toBe('loading')
     await waitFor(() => expect(result.current).toBeInstanceOf(Array))
-    expect(result.current).toEqual(expect.arrayContaining([['path', { d: 'M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5' }]]))
+    expect(result.current).toEqual(expect.arrayContaining([['path', { d: 'M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5', key: '0' }]]))
   })
 
   it('loads the icon of an old name', async () => {

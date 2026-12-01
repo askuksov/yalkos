@@ -3,7 +3,7 @@ import { graphql } from '../../gql'
 export const BrowseProjectsQuery = graphql(`
   query BrowseProjects($includeArchived: Boolean) {
     projects(includeArchived: $includeArchived, first: 100) {
-      nodes { id key name description color archivedAt isMember members { id } }
+      nodes { id key name description icon color archivedAt isMember members { id } }
     }
   }
 `)

@@ -22,7 +22,7 @@ beforeEach(() => {
 type Vars = Record<string, unknown> | undefined
 
 const browse = (nodes: ReturnType<typeof project>[]) => () => ({
-  projects: { nodes: nodes.map((p) => ({ id: p.id, key: p.key, name: p.name, description: '', color: null, archivedAt: p.archivedAt, isMember: p.isMember, members: p.members })) },
+  projects: { nodes: nodes.map((p) => ({ id: p.id, key: p.key, name: p.name, description: '', icon: null, color: null, archivedAt: p.archivedAt, isMember: p.isMember, members: p.members })) },
 })
 
 describe('projects', () => {

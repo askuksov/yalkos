@@ -9,6 +9,7 @@ import { useIsAdmin, useViewer } from '../api/hooks'
 import { UnarchiveProjectMutation } from '../features/issues/fragments'
 import { CreateProjectDialog } from '../features/projects/CreateProjectDialog'
 import { AddProjectMemberMutation, BrowseProjectsQuery, RemoveProjectMemberMutation } from '../features/projects/operations'
+import { ProjectIcon } from '../features/projects/ProjectIcon'
 import s from '../features/projects/projects.module.css'
 import { useInvalidateProjects } from '../features/projects/useInvalidateProjects'
 import { compareNames } from '../i18n'
@@ -58,6 +59,7 @@ export function ProjectsPage() {
           <ul className={s.list}>
             {active.map((p) => (
               <li key={p.id} className={s.item}>
+                <ProjectIcon project={p} />
                 <span className={s.key}>{p.key}</span>
                 <span className={s.name}>
                   <Link to={`/p/${p.key}`}>{p.name}</Link>
@@ -76,6 +78,7 @@ export function ProjectsPage() {
             <ul className={s.list}>
               {archived.map((p) => (
                 <li key={p.id} className={s.item}>
+                  <ProjectIcon project={p} />
                   <span className={s.key}>{p.key}</span>
                   <span className={s.name}>
                     <Link to={`/p/${p.key}`}>{p.name}</Link>

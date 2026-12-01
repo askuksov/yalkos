@@ -26,12 +26,17 @@ function set(i: number, bucket: Bucket) {
   listeners.forEach((fn) => fn())
 }
 
+/** Lucide draws the shapes of an icon as a list, so React wants keys; they are not worth downloading. */
+function withKeys(bucket: Record<string, IconNode>): Record<string, IconNode> {
+  return Object.fromEntries(Object.entries(bucket).map(([name, node]) => [name, node.map(([tag, attrs], i) => [tag, { ...attrs, key: String(i) }])]))
+}
+
 /** Loads a bucket once; a browser remembers a failed module, so there is no retry. */
 export function requestBucket(i: number): void {
   if (i < 0 || buckets.has(i)) return
   set(i, 'loading')
   loaders[i]().then(
-    (m) => set(i, m.default),
+    (m) => set(i, withKeys(m.default)),
     () => set(i, 'failed'),
   )
 }

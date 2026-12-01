@@ -19,6 +19,7 @@ import { useDeleteIssues } from '../issues/deleteIssues'
 import ls from '../labels/labels.module.css'
 import { useLabels } from '../labels/useLabels'
 import { useMilestones } from '../milestones/useMilestones'
+import { ProjectIcon } from '../projects/ProjectIcon'
 import s from './command.module.css'
 import type { IssueTarget } from './recent'
 import { PaletteChildCountQuery, PaletteMilestonesQuery, PaletteSearchQuery, useDebounced } from './search'
@@ -337,6 +338,7 @@ export function MovePage({ q, targets, done }: PageProps) {
         .sort((a, b) => compareNames(a.name, b.name))
         .map((p) => (
           <Command.Item key={p.id} value={p.id} onSelect={() => setTarget({ id: p.id, key: p.key })}>
+            <ProjectIcon project={p} />
             <span className={s.identifier}>{p.key}</span>
             <span className={s.label}>{p.name}</span>
           </Command.Item>

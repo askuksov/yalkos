@@ -47,6 +47,19 @@
   color: inherit;
   text-decoration: none;
 }
+.projectIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 16px;
+  block-size: 16px;
+}
+.square {
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 2px;
+}
 .muted {
   color: var(--fg-muted);
 }
