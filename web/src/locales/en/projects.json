@@ -69,6 +69,14 @@
     "confirm": "Type {{key}} to confirm",
     "deleted": "Project deleted"
   },
+  "icons": {
+    "button": "Icon: {{name}}",
+    "none": "No icon",
+    "search": "Search icons",
+    "list": "Icons",
+    "unknown": "“{{value}}” is not in the icon library, so a square is shown.",
+    "failed": "Some icons did not load. Reload the page."
+  },
   "colors": {
     "custom": "Hex color",
     "pick": "Pick a color",

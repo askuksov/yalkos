@@ -9,6 +9,7 @@ import type { UpdateProjectInput } from '../../gql/graphql'
 import { Button } from '../../ui/Button'
 import { useToast } from '../../ui/useToast'
 import { ColorPicker } from './ColorPicker'
+import { IconPicker } from './IconPicker'
 import { keyPattern, normalizeKey } from './keySuggest'
 import { UpdateProjectMutation } from './operations'
 import s from './projects.module.css'
@@ -20,7 +21,7 @@ export function GeneralSettings({ project, readOnly }: { project: CurrentProject
   const navigate = useNavigate()
   const toast = useToast()
   const invalidate = useInvalidateProjects()
-  const ids = { name: useId(), key: useId(), desc: useId(), icon: useId() }
+  const ids = { name: useId(), key: useId(), desc: useId() }
   const [form, setForm] = useState({ name: project.name, key: project.key, description: project.description, icon: project.icon ?? '' })
   const [color, setColor] = useState(project.color)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -70,9 +71,9 @@ export function GeneralSettings({ project, readOnly }: { project: CurrentProject
             <textarea id={ids.desc} rows={3} value={form.description} onChange={set('description')} />
             {err('description')}
           </div>
-          <label htmlFor={ids.icon}>{t('settings.icon')}</label>
+          <span>{t('settings.icon')}</span>
           <div className={s.field}>
-            <input id={ids.icon} value={form.icon} maxLength={32} onChange={set('icon')} />
+            <IconPicker value={form.icon} onChange={(icon) => setForm({ ...form, icon })} project={{ id: project.id, color }} disabled={readOnly} />
             {err('icon')}
           </div>
           <span>{t('settings.color')}</span>
