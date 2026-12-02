@@ -59,6 +59,97 @@ type Comment struct {
 	EditedAt  *time.Time
 }
 
+type GitBranch struct {
+	ID           uuid.UUID
+	RepositoryID uuid.UUID
+	Name         string
+	HeadSha      string
+	DeletedAt    *time.Time
+	UpdatedAt    time.Time
+}
+
+type GitCiRun struct {
+	ID              uuid.UUID
+	RepositoryID    uuid.UUID
+	ExternalID      string
+	Name            string
+	Status          string
+	CommitSha       string
+	Url             string
+	SourceUpdatedAt time.Time
+}
+
+type GitCommit struct {
+	ID           uuid.UUID
+	RepositoryID uuid.UUID
+	Sha          string
+	Title        string
+	Url          string
+	Author       string
+	CommittedAt  time.Time
+}
+
+type GitConnection struct {
+	ID          uuid.UUID
+	WorkspaceID uuid.UUID
+	Provider    string
+	Name        string
+	Secret      string
+	Enabled     bool
+	LastEventAt *time.Time
+	CreatedBy   *uuid.UUID
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type GitEvent struct {
+	ID           uuid.UUID
+	ConnectionID uuid.UUID
+	DeliveryID   *string
+	Event        string
+	Repository   *string
+	Status       string
+	Error        *string
+	Payload      []byte
+	ReceivedAt   time.Time
+	ProcessedAt  *time.Time
+}
+
+type GitLink struct {
+	ID            uuid.UUID
+	IssueID       *uuid.UUID
+	MilestoneID   *uuid.UUID
+	CommentID     *uuid.UUID
+	BranchID      *uuid.UUID
+	CommitID      *uuid.UUID
+	PullRequestID *uuid.UUID
+	Source        string
+	CreatedAt     time.Time
+}
+
+type GitPullRequest struct {
+	ID              uuid.UUID
+	RepositoryID    uuid.UUID
+	Number          int32
+	Title           string
+	State           string
+	HeadBranch      string
+	HeadSha         string
+	Url             string
+	SourceUpdatedAt time.Time
+}
+
+type GitRepository struct {
+	ID           uuid.UUID
+	ConnectionID uuid.UUID
+	ExternalID   string
+	FullName     string
+	Url          string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	LastEventAt  *time.Time
+}
+
 type ImportMap struct {
 	SourceID        uuid.UUID
 	Kind            string
