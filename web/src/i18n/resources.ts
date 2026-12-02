@@ -4,12 +4,13 @@ import command from '../locales/en/command.json'
 import common from '../locales/en/common.json'
 import errors from '../locales/en/errors.json'
 import issue from '../locales/en/issue.json'
+import integrations from '../locales/en/integrations.json'
 import issues from '../locales/en/issues.json'
 import projects from '../locales/en/projects.json'
 import settings from '../locales/en/settings.json'
 import webhooks from '../locales/en/webhooks.json'
 
 /** English catalogs, bundled; other languages will load on demand. */
-export const en = { common, auth, settings, issues, board, issue, command, projects, errors, webhooks }
+export const en = { common, auth, settings, issues, board, issue, command, projects, errors, webhooks, integrations }
 
 export const namespaces = Object.keys(en) as (keyof typeof en)[]

@@ -1,0 +1,33 @@
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding-inline-start: var(--space-4);
+}
+.steps li {
+  overflow-wrap: anywhere;
+}
+.chip {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: var(--font-size-small);
+  white-space: nowrap;
+}
+.chip[data-status='FAILED'],
+.chip[data-status='REJECTED'] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.chip[data-status='PROCESSED'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.chip[data-status='PENDING'] {
+  background: var(--warning-bg);
+}
+.urlRow code {
+  overflow-wrap: anywhere;
+}

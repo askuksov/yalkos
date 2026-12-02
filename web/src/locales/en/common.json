@@ -60,6 +60,7 @@
     "members": "Members",
     "apiKeys": "API keys",
     "webhooks": "Webhooks",
+    "integrations": "Integrations",
     "collapseSidebar": "Collapse sidebar",
     "expandSidebar": "Show sidebar",
     "userMenu": "Account",
