@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Yalkos is now licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only) instead of the MIT License. Versions 0.1.3 and earlier stay under the MIT License.
+- Contributors sign a [Contributor License Agreement](CLA.md) on their first pull request; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## [0.1.3] - 2026-11-30
 
 ### Changed

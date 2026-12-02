@@ -409,6 +409,12 @@ Local ports used by `make dev` / `make test`, override if they are taken:
 | `YALKOS_WEB_PORT` | `5173` | Vite dev server (127.0.0.1 only) |
 | `YALKOS_DB_PORT` | `54320` | PostgreSQL container |
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Contributors sign the [Contributor License Agreement](CLA.md) once, on their first pull request.
+
 ## License
 
-[MIT](LICENSE)
+Yalkos is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only).
+
+Versions 0.1.3 and earlier were released under the MIT License, and those releases stay under it.
