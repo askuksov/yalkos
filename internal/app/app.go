@@ -141,7 +141,9 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		return err
 	}
 	gits.SetQueue(gitQueue)
-	go gits.RunCleanup(ctx, time.Hour, logger)
+	// Every few minutes: events whose job is gone are failed (they can be
+	// processed again), finished events older than seven days are removed.
+	go gits.RunCleanup(ctx, 5*time.Minute, logger)
 	var limiter *ratelimit.Limiter
 	if cfg.APIRateLimit > 0 {
 		limiter = ratelimit.New(cfg.APIRateLimit, time.Now)

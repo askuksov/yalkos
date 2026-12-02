@@ -338,6 +338,17 @@ func (q *Queries) GitCIRunsForCommits(ctx context.Context, arg GitCIRunsForCommi
 	return items, nil
 }
 
+const gitConnectionEnabled = `-- name: GitConnectionEnabled :one
+SELECT enabled FROM git_connections WHERE id = $1
+`
+
+func (q *Queries) GitConnectionEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, gitConnectionEnabled, id)
+	var enabled bool
+	err := row.Scan(&enabled)
+	return enabled, err
+}
+
 const gitLinkedObjects = `-- name: GitLinkedObjects :many
 WITH l AS (
     SELECT coalesce(issue_id, milestone_id, comment_id)::uuid AS target_id, branch_id, commit_id, pull_request_id
