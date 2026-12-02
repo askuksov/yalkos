@@ -98,6 +98,8 @@ type Provider interface {
 	Handles(eventType string) bool
 	// Parse reads a payload; ErrIgnored for events without effect.
 	Parse(eventType string, body []byte) (Event, error)
+	// BranchURL is the web page of a branch of the repository at repoURL.
+	BranchURL(repoURL, branch string) string
 }
 
 var (

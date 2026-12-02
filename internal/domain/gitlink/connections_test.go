@@ -98,8 +98,8 @@ func repoWithBranch(t *testing.T, pool *pgxpool.Pool, conn uuid.UUID) (repo, bra
 		VALUES ($1, '1', 'o/r', 'https://f.test/o/r', now(), now()) RETURNING id`, conn).Scan(&repo); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `INSERT INTO git_branches (repository_id, name, head_sha, updated_at)
-		VALUES ($1, 'b', 'abc', now()) RETURNING id`, repo).Scan(&branch); err != nil {
+	if err := pool.QueryRow(ctx, `INSERT INTO git_branches (repository_id, name, head_sha, url, updated_at)
+		VALUES ($1, 'b', 'abc', 'u', now()) RETURNING id`, repo).Scan(&branch); err != nil {
 		t.Fatal(err)
 	}
 	return repo, branch

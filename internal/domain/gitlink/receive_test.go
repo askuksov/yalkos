@@ -1,0 +1,471 @@
+package gitlink_test
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
+	"github.com/askuksov/yalkos/internal/domain/kit"
+	"github.com/askuksov/yalkos/internal/domain/project"
+	_ "github.com/askuksov/yalkos/internal/githost/forgejo"
+)
+
+const zeroSHA = "0000000000000000000000000000000000000000"
+
+// fakeQueue records queued event ids instead of running River.
+type fakeQueue struct {
+	mu  sync.Mutex
+	ids []uuid.UUID
+}
+
+func (f *fakeQueue) InsertTx(_ context.Context, _ pgx.Tx, args river.JobArgs, _ *river.InsertOpts) (*rivertype.JobInsertResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ids = append(f.ids, args.(gitlink.ApplyArgs).EventID)
+	return &rivertype.JobInsertResult{}, nil
+}
+
+func (f *fakeQueue) take() []uuid.UUID {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ids := f.ids
+	f.ids = nil
+	return ids
+}
+
+type hookEnv struct {
+	env
+	queue  *fakeQueue
+	conn   gitlink.Connection
+	secret string
+	n      int
+}
+
+func newHookEnv(t *testing.T) *hookEnv {
+	t.Helper()
+	e := newEnv(t)
+	q := &fakeQueue{}
+	e.svc.SetQueue(q)
+	c, secret := e.connection(t, "forgejo")
+	return &hookEnv{env: e, queue: q, conn: c, secret: secret}
+}
+
+func signed(secret string, body []byte) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write(body)
+	return "sha256=" + hex.EncodeToString(m.Sum(nil))
+}
+
+// send receives one signed event on the connection and applies what was queued.
+func (h *hookEnv) send(t *testing.T, eventType string, payload any) gitlink.ReceiveResult {
+	t.Helper()
+	return h.sendTo(t, h.conn.ID, h.secret, eventType, payload)
+}
+
+func (h *hookEnv) sendTo(t *testing.T, conn uuid.UUID, secret, eventType string, payload any) gitlink.ReceiveResult {
+	t.Helper()
+	h.n++
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr := http.Header{
+		"X-Forgejo-Delivery": {fmt.Sprint("delivery-", h.n)}, "X-Forgejo-Event-Type": {eventType},
+		"X-Hub-Signature-256": {signed(secret, body)},
+	}
+	res, err := h.svc.Receive(context.Background(), conn, hdr, body)
+	if err != nil {
+		t.Fatalf("Receive: %v", err)
+	}
+	h.applyQueued(t)
+	return res
+}
+
+func (h *hookEnv) applyQueued(t *testing.T) {
+	t.Helper()
+	for _, id := range h.queue.take() {
+		if err := h.svc.ApplyNow(context.Background(), id); err != nil {
+			t.Fatalf("ApplyNow: %v", err)
+		}
+	}
+}
+
+type repoJSON struct {
+	ID       int64  `json:"id"`
+	FullName string `json:"full_name"`
+	HTMLURL  string `json:"html_url"`
+}
+
+var repo1 = repoJSON{ID: 1, FullName: "acme/app", HTMLURL: "https://forgejo.test/acme/app"}
+
+type commitJSON struct {
+	ID        string            `json:"id"`
+	Message   string            `json:"message"`
+	URL       string            `json:"url"`
+	Timestamp time.Time         `json:"timestamp"`
+	Author    map[string]string `json:"author"`
+}
+
+func commitOf(sha, msg string) commitJSON {
+	return commitJSON{ID: sha, Message: msg, URL: "https://forgejo.test/acme/app/commit/" + sha,
+		Timestamp: time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC), Author: map[string]string{"name": "Ann"}}
+}
+
+func push(r repoJSON, branch, after string, commits ...commitJSON) map[string]any {
+	return map[string]any{"ref": "refs/heads/" + branch, "before": zeroSHA, "after": after, "commits": commits, "repository": r}
+}
+
+func refEvent(r repoJSON, branch string) map[string]any {
+	return map[string]any{"ref": branch, "ref_type": "branch", "sha": "abc", "repository": r}
+}
+
+type prOpts struct {
+	action, title, body, head string
+	merged                    bool
+	updated                   time.Time
+}
+
+func pullRequest(r repoJSON, number int, o prOpts) map[string]any {
+	if o.action == "" {
+		o.action = "opened"
+	}
+	if o.updated.IsZero() {
+		o.updated = time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	}
+	return map[string]any{"action": o.action, "number": number, "repository": r, "pull_request": map[string]any{
+		"number": number, "title": o.title, "body": o.body, "html_url": fmt.Sprintf("%s/pulls/%d", r.HTMLURL, number),
+		"merged": o.merged, "draft": false, "updated_at": o.updated, "head": map[string]any{"ref": o.head, "sha": "headsha"},
+	}}
+}
+
+// links lists "<object>:<source>" for every link of an issue, milestone or comment.
+func (h *hookEnv) links(t *testing.T, column string, id uuid.UUID) []string {
+	t.Helper()
+	rows, err := h.pool.Query(context.Background(), `
+		SELECT coalesce('branch '||b.name, 'commit '||c.sha, 'pr #'||p.number::text) || ':' || l.source
+		FROM git_links l
+		LEFT JOIN git_branches b ON b.id = l.branch_id
+		LEFT JOIN git_commits c ON c.id = l.commit_id
+		LEFT JOIN git_pull_requests p ON p.id = l.pull_request_id
+		WHERE l.`+column+` = $1 ORDER BY 1`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func wantLinks(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("links = %q, want %q", got, want)
+	}
+}
+
+func (h *hookEnv) eventStatuses(t *testing.T) []string {
+	t.Helper()
+	rows, err := h.pool.Query(context.Background(), `SELECT status || coalesce(' '||error, '') FROM git_events ORDER BY received_at, id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestReceiveVerifies(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	body := []byte(`{"ref":"refs/heads/x"}`)
+	hdr := http.Header{"X-Forgejo-Delivery": {"d1"}, "X-Forgejo-Event-Type": {"push"}, "X-Hub-Signature-256": {signed("wrong", body)}}
+	if res, err := h.svc.Receive(ctx, h.conn.ID, hdr, body); err != nil || res != gitlink.Rejected {
+		t.Fatalf("bad signature: %v, %v", res, err)
+	}
+	if n := count(t, h.pool, `SELECT count(*) FROM git_events WHERE status = 'rejected' AND delivery_id IS NULL AND payload IS NULL`); n != 1 {
+		t.Fatalf("rejected rows = %d", n)
+	}
+	if res, _ := h.svc.Receive(ctx, uuid.New(), hdr, body); res != gitlink.Unknown {
+		t.Fatalf("unknown connection: %v", res)
+	}
+	off := false
+	if _, err := h.svc.Update(ctx, h.users.Admin, h.conn.ID, gitlink.Patch{Enabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	hdr.Set("X-Hub-Signature-256", signed(h.secret, body))
+	if res, _ := h.svc.Receive(ctx, h.conn.ID, hdr, body); res != gitlink.Unknown {
+		t.Fatalf("disabled connection: %v", res)
+	}
+	on := true
+	if _, err := h.svc.Update(ctx, h.users.Admin, h.conn.ID, gitlink.Patch{Enabled: &on}); err != nil {
+		t.Fatal(err)
+	}
+	hdr.Set("X-Forgejo-Event-Type", "issues")
+	if res, _ := h.svc.Receive(ctx, h.conn.ID, hdr, body); res != gitlink.Ignored {
+		t.Fatalf("unhandled type: %v", res)
+	}
+	if n := count(t, h.pool, `SELECT count(*) FROM git_events`); n != 2 {
+		t.Fatalf("events = %d, want 2 (rejected, ignored)", n)
+	}
+	if len(h.queue.take()) != 0 {
+		t.Fatal("jobs queued for rejected or ignored events")
+	}
+	if c, _ := h.svc.Get(ctx, h.users.Admin, h.conn.ID); c.LastEventAt == nil {
+		t.Fatal("last event time not set")
+	}
+}
+
+func TestForgedDeliveryDoesNotBlockTheRealOne(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	body, _ := json.Marshal(push(repo1, "main", "abc"))
+	forged := http.Header{"X-Forgejo-Delivery": {"real-id"}, "X-Forgejo-Event-Type": {"push"}, "X-Hub-Signature-256": {signed("guess", body)}}
+	if res, _ := h.svc.Receive(ctx, h.conn.ID, forged, body); res != gitlink.Rejected {
+		t.Fatalf("forged: %v", res)
+	}
+	genuine := forged.Clone()
+	genuine.Set("X-Hub-Signature-256", signed(h.secret, body))
+	if res, err := h.svc.Receive(ctx, h.conn.ID, genuine, body); err != nil || res != gitlink.Accepted {
+		t.Fatalf("real: %v, %v", res, err)
+	}
+}
+
+func TestReceiveDuplicate(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	body, _ := json.Marshal(push(repo1, "main", "abc"))
+	hdr := http.Header{"X-Forgejo-Delivery": {"same"}, "X-Forgejo-Event-Type": {"push"}, "X-Hub-Signature-256": {signed(h.secret, body)}}
+	for i, want := range []gitlink.ReceiveResult{gitlink.Accepted, gitlink.Duplicate} {
+		if res, err := h.svc.Receive(ctx, h.conn.ID, hdr, body); err != nil || res != want {
+			t.Fatalf("delivery %d: %v, %v", i, res, err)
+		}
+	}
+	if n := count(t, h.pool, `SELECT count(*) FROM git_events`); n != 1 {
+		t.Fatalf("events = %d", n)
+	}
+	if len(h.queue.take()) != 1 {
+		t.Fatal("want one job")
+	}
+}
+
+func TestPushLinksIssues(t *testing.T) {
+	h := newHookEnv(t)
+	eng := h.issue(t, "ENG")
+	api := h.issue(t, "API")
+	h.send(t, "push", push(repo1, "eng-1-fix", "c3",
+		commitOf("c1", "Fix ENG-1\n\nbody"), commitOf("c2", "Retry the api-1 call"), commitOf("c3", "Tidy")))
+	wantLinks(t, h.links(t, "issue_id", eng.ID), "branch eng-1-fix:branch", "commit c1:commit")
+	wantLinks(t, h.links(t, "issue_id", api.ID))
+	wantLinks(t, h.eventStatuses(t), "processed")
+}
+
+func TestNewBranchPushLinksOnlyCommitsThatMention(t *testing.T) {
+	h := newHookEnv(t)
+	i := h.issue(t, "ENG")
+	h.send(t, "push", push(repo1, "main", "old2", commitOf("old1", "Start ENG-1"), commitOf("old2", "Unrelated")))
+	// A new branch carries older commits from main: none of them is linked
+	// again, and only its own commit with the key is.
+	h.send(t, "push", push(repo1, "eng-1-work", "new2", commitOf("old1", "Start ENG-1"), commitOf("old2", "Unrelated"),
+		commitOf("new1", "Work"), commitOf("new2", "More ENG-1")))
+	wantLinks(t, h.links(t, "issue_id", i.ID), "branch eng-1-work:branch", "commit new2:commit", "commit old1:commit")
+}
+
+func TestPullRequestLinks(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	i := h.issue(t, "ENG")
+	other := h.issue(t, "ENG")
+	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	h.send(t, "pull_request", pullRequest(repo1, 7, prOpts{title: "Do it", head: "eng-1-x", updated: t0}))
+	wantLinks(t, h.links(t, "issue_id", i.ID), "pr #7:pr_branch")
+
+	h.send(t, "pull_request", pullRequest(repo1, 7, prOpts{action: "edited", title: "Do ENG-2", head: "eng-1-x", updated: t0.Add(time.Minute)}))
+	wantLinks(t, h.links(t, "issue_id", other.ID), "pr #7:pr_title")
+	h.send(t, "pull_request", pullRequest(repo1, 7, prOpts{action: "edited", title: "Do it", head: "eng-1-x", updated: t0.Add(2 * time.Minute)}))
+	wantLinks(t, h.links(t, "issue_id", other.ID))
+
+	var commentID, milestoneID uuid.UUID
+	if err := h.pool.QueryRow(ctx, `INSERT INTO comments (issue_id, author_id, body, created_at, updated_at)
+		VALUES ($1, $2, 'c', now(), now()) RETURNING id`, other.ID, h.users.Admin.ID).Scan(&commentID); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.pool.QueryRow(ctx, `INSERT INTO milestones (project_id, name, sort_order, created_at, updated_at)
+		VALUES ($1, 'm', 1, now(), now()) RETURNING id`, other.ProjectID).Scan(&milestoneID); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf("See http://yalkos.test/issue/ENG-2#comment-%s for http://yalkos.test/p/ENG/milestones/%s", commentID, milestoneID)
+	h.send(t, "pull_request", pullRequest(repo1, 7, prOpts{action: "edited", title: "Do it", body: body, head: "eng-1-x", updated: t0.Add(3 * time.Minute)}))
+	wantLinks(t, h.links(t, "comment_id", commentID), "pr #7:pr_body")
+	wantLinks(t, h.links(t, "milestone_id", milestoneID), "pr #7:pr_body")
+	wantLinks(t, h.links(t, "issue_id", other.ID))
+	wantLinks(t, h.links(t, "issue_id", i.ID), "pr #7:pr_branch")
+}
+
+func TestStalePullRequestEventChangesNothing(t *testing.T) {
+	h := newHookEnv(t)
+	i := h.issue(t, "ENG")
+	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	h.send(t, "pull_request", pullRequest(repo1, 7, prOpts{action: "closed", merged: true, title: "ENG-1", head: "x", updated: t0.Add(time.Hour)}))
+	h.send(t, "pull_request", pullRequest(repo1, 7, prOpts{action: "edited", title: "Other", head: "x", updated: t0}))
+	if n := count(t, h.pool, `SELECT count(*) FROM git_pull_requests WHERE state = 'merged' AND title = 'ENG-1'`); n != 1 {
+		t.Fatal("stale event changed the pull request")
+	}
+	wantLinks(t, h.links(t, "issue_id", i.ID), "pr #7:pr_title")
+}
+
+func TestOldKeyResolves(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	i := h.issue(t, "ENG")
+	p, err := h.projects.Get(ctx, "ENG")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "CORE"
+	if _, err := h.projects.Update(ctx, h.users.Admin, p.ID, projectKeyPatch(key)); err != nil {
+		t.Fatal(err)
+	}
+	h.send(t, "push", push(repo1, "main", "c1", commitOf("c1", "Fix ENG-1")))
+	wantLinks(t, h.links(t, "issue_id", i.ID), "commit c1:commit")
+}
+
+func TestConnectionsDoNotShareRepositories(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	i := h.issue(t, "ENG")
+	c2, secret2 := h.connection(t, "second")
+	h.send(t, "push", push(repo1, "eng-1-a", "c1"))
+	h.sendTo(t, c2.ID, secret2, "push", push(repo1, "eng-1-b", "c1"))
+	if n := count(t, h.pool, `SELECT count(*) FROM git_repositories`); n != 2 {
+		t.Fatalf("repositories = %d, want one per connection", n)
+	}
+	if err := h.svc.Delete(ctx, h.users.Admin, c2.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantLinks(t, h.links(t, "issue_id", i.ID), "branch eng-1-a:branch")
+}
+
+func TestBadPayloadFailsOnlyItsEvent(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	i := h.issue(t, "ENG")
+	body := []byte(`{"ref": `)
+	hdr := http.Header{"X-Forgejo-Delivery": {"bad"}, "X-Forgejo-Event-Type": {"push"}, "X-Hub-Signature-256": {signed(h.secret, body)}}
+	if res, err := h.svc.Receive(ctx, h.conn.ID, hdr, body); err != nil || res != gitlink.Accepted {
+		t.Fatalf("broken JSON: %v, %v", res, err)
+	}
+	h.applyQueued(t)
+	h.send(t, "pull_request", pullRequest(repo1, 7, prOpts{action: "assigned", title: "ENG-1", head: "x"}))
+	h.send(t, "push", push(repo1, "eng-1-ok", "c1"))
+	got := h.eventStatuses(t)
+	if len(got) != 3 || got[0][:7] != "failed " || got[1] != "ignored" || got[2] != "processed" {
+		t.Fatalf("statuses = %q", got)
+	}
+	wantLinks(t, h.links(t, "issue_id", i.ID), "branch eng-1-ok:branch")
+}
+
+func TestBranchDeleteAndCreate(t *testing.T) {
+	h := newHookEnv(t)
+	i := h.issue(t, "ENG")
+	h.send(t, "create", refEvent(repo1, "eng-1-new"))
+	wantLinks(t, h.links(t, "issue_id", i.ID), "branch eng-1-new:branch")
+	h.send(t, "delete", refEvent(repo1, "eng-1-new"))
+	if n := count(t, h.pool, `SELECT count(*) FROM git_branches WHERE deleted_at IS NOT NULL`); n != 1 {
+		t.Fatal("branch not marked deleted")
+	}
+}
+
+func TestCIRunKeepsNewest(t *testing.T) {
+	h := newHookEnv(t)
+	run := func(action string, updated time.Time) map[string]any {
+		return map[string]any{"action": action, "run": map[string]any{
+			"id": 5, "repository": repo1, "workflow_id": "ci.yml", "commit_sha": "c1",
+			"html_url": "https://forgejo.test/acme/app/actions/runs/1", "updated": updated,
+		}}
+	}
+	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	h.send(t, "action_run_success", run("success", t0.Add(time.Minute)))
+	h.send(t, "action_run_failure", run("failure", t0))
+	if n := count(t, h.pool, `SELECT count(*) FROM git_ci_runs WHERE status = 'passed'`); n != 1 {
+		t.Fatal("older run report replaced the newer one")
+	}
+}
+
+func TestReprocess(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	body := []byte(`{"ref": `)
+	hdr := http.Header{"X-Forgejo-Delivery": {"bad"}, "X-Forgejo-Event-Type": {"push"}, "X-Hub-Signature-256": {signed(h.secret, body)}}
+	if _, err := h.svc.Receive(ctx, h.conn.ID, hdr, body); err != nil {
+		t.Fatal(err)
+	}
+	h.applyQueued(t)
+	var id uuid.UUID
+	if err := h.pool.QueryRow(ctx, `SELECT id FROM git_events`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.svc.Reprocess(ctx, h.users.Member, id); !errors.Is(err, kit.ErrForbidden) {
+		t.Fatalf("member: %v", err)
+	}
+	if err := h.svc.Reprocess(ctx, h.users.Admin, id); err != nil {
+		t.Fatal(err)
+	}
+	if ids := h.queue.take(); len(ids) != 1 || ids[0] != id {
+		t.Fatalf("queued = %v", ids)
+	}
+	if n := count(t, h.pool, `SELECT count(*) FROM git_events WHERE status = 'pending' AND error IS NULL`); n != 1 {
+		t.Fatal("event not pending again")
+	}
+	h.send(t, "push", push(repo1, "main", "c1"))
+	var done uuid.UUID
+	if err := h.pool.QueryRow(ctx, `SELECT id FROM git_events WHERE status = 'processed'`).Scan(&done); err != nil {
+		t.Fatal(err)
+	}
+	wantInput(t, h.svc.Reprocess(ctx, h.users.Admin, done), "id", kit.ReasonNotAllowed)
+	var nf kit.NotFoundError
+	if err := h.svc.Reprocess(ctx, h.users.Admin, uuid.New()); !errors.As(err, &nf) {
+		t.Fatalf("unknown event: %v", err)
+	}
+}
+
+func TestCleanupKeepsSevenDays(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	for _, age := range []string{"8 days", "6 days"} {
+		if _, err := h.pool.Exec(ctx, `INSERT INTO git_events (connection_id, event, status, received_at)
+			VALUES ($1, 'push', 'processed', now() - $2::interval)`, h.conn.ID, age); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.pool.Exec(ctx, `INSERT INTO git_events (connection_id, event, status, received_at)
+		VALUES ($1, 'push', 'pending', now() - interval '9 days')`, h.conn.ID); err != nil {
+		t.Fatal(err)
+	}
+	n, err := h.svc.Cleanup(ctx, time.Now())
+	if err != nil || n != 1 {
+		t.Fatalf("Cleanup = %d, %v", n, err)
+	}
+	if left := count(t, h.pool, `SELECT count(*) FROM git_events`); left != 2 {
+		t.Fatalf("left = %d", left)
+	}
+}
+
+func projectKeyPatch(key string) project.UpdateInput { return project.UpdateInput{Key: &key} }

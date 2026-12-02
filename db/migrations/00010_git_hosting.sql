@@ -34,6 +34,7 @@ CREATE TABLE git_branches (
     repository_id uuid        NOT NULL REFERENCES git_repositories (id) ON DELETE CASCADE,
     name          text        NOT NULL,
     head_sha      text        NOT NULL,
+    url           text        NOT NULL,
     deleted_at    timestamptz,
     updated_at    timestamptz NOT NULL,
     UNIQUE (repository_id, name)
@@ -103,7 +104,8 @@ CREATE INDEX git_links_pull_request ON git_links (pull_request_id) WHERE pull_re
 
 -- Every incoming request of a known connection: the inbox of the worker and
 -- the event log of the settings page. A rejected request keeps no delivery id
--- (it is not signed, so it must not block the genuine delivery) and no payload.
+-- (it is not signed, so it must not block the genuine delivery) and no payload;
+-- the payload is the raw body, parsed by the worker.
 CREATE TABLE git_events (
     id            uuid        PRIMARY KEY DEFAULT uuidv7(),
     connection_id uuid        NOT NULL REFERENCES git_connections (id) ON DELETE CASCADE,
@@ -112,7 +114,7 @@ CREATE TABLE git_events (
     repository    text,
     status        text        NOT NULL CHECK (status IN ('pending', 'processed', 'ignored', 'rejected', 'failed')),
     error         text,
-    payload       jsonb,
+    payload       bytea,
     received_at   timestamptz NOT NULL,
     processed_at  timestamptz,
     UNIQUE (connection_id, delivery_id)
