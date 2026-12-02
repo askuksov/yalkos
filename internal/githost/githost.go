@@ -1,0 +1,122 @@
+// Package githost turns webhooks of git hostings into one normalized event.
+// Each provider (a subpackage) verifies signatures and parses payloads; the
+// rest of Yalkos only sees Event.
+package githost
+
+import (
+	"errors"
+	"net/http"
+	"sync"
+	"time"
+)
+
+// Kind is what happened in the repository.
+type Kind int
+
+// Event kinds.
+const (
+	KindPush Kind = iota + 1
+	KindBranchCreate
+	KindBranchDelete
+	KindPullRequest
+	KindCIRun
+)
+
+// Repo identifies a repository; ExternalID is the hosting's own id, so a
+// rename keeps it.
+type Repo struct{ ExternalID, FullName, URL string }
+
+// Commit is one commit of a push.
+type Commit struct {
+	SHA, Message, URL, Author string
+	At                        time.Time
+}
+
+// PRState is the state of a pull request.
+type PRState string
+
+// Pull request states.
+const (
+	PROpen   PRState = "open"
+	PRDraft  PRState = "draft"
+	PRMerged PRState = "merged"
+	PRClosed PRState = "closed"
+)
+
+// PullRequest is the state of a pull request after the event.
+type PullRequest struct {
+	Number                                int
+	Title, Body, HeadBranch, HeadSHA, URL string
+	State                                 PRState
+	UpdatedAt                             time.Time
+}
+
+// CIStatus is the status of a CI run.
+type CIStatus string
+
+// CI statuses.
+const (
+	CIQueued   CIStatus = "queued"
+	CIRunning  CIStatus = "running"
+	CIPassed   CIStatus = "passed"
+	CIFailed   CIStatus = "failed"
+	CICanceled CIStatus = "canceled"
+	CISkipped  CIStatus = "skipped"
+)
+
+// CIRun is a run of a CI workflow on a commit.
+type CIRun struct {
+	ExternalID, Name, CommitSHA, URL string
+	Status                           CIStatus
+	UpdatedAt                        time.Time
+}
+
+// Event is a parsed webhook. Branch and HeadSHA are set for pushes and branch
+// events; Commits for pushes; PR for pull requests; Run for CI runs.
+type Event struct {
+	Kind            Kind
+	Repo            Repo
+	Branch, HeadSHA string
+	Commits         []Commit
+	PR              *PullRequest
+	Run             *CIRun
+}
+
+// ErrIgnored marks a well-formed event Yalkos has nothing to do with (a tag,
+// a pull request label change).
+var ErrIgnored = errors.New("event not handled")
+
+// Provider reads the webhooks of one kind of hosting.
+type Provider interface {
+	// Verify checks the signature of body against secret.
+	Verify(secret string, h http.Header, body []byte) bool
+	// DeliveryID is the hosting's id of the delivery ("" when absent).
+	DeliveryID(h http.Header) string
+	// EventType is the hosting's name of the event.
+	EventType(h http.Header) string
+	// Handles reports whether Parse understands the event type.
+	Handles(eventType string) bool
+	// Parse reads a payload; ErrIgnored for events without effect.
+	Parse(eventType string, body []byte) (Event, error)
+}
+
+var (
+	mu        sync.RWMutex
+	providers = map[string]Provider{}
+)
+
+// Register makes a provider available under name; a provider package calls
+// it from init.
+func Register(name string, p Provider) {
+	mu.Lock()
+	defer mu.Unlock()
+	providers[name] = p
+}
+
+// Lookup returns the provider registered under name.
+func Lookup(name string) (Provider, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	p, ok := providers[name]
+	return p, ok
+}

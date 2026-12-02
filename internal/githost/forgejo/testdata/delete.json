@@ -1,0 +1,1 @@
+{"ref": "yal-6-links", "ref_type": "branch", "pusher_type": "user", "repository": {"id": 42, "name": "app", "full_name": "acme/app", "html_url": "https://forgejo.test/acme/app", "url": "https://forgejo.test/api/v1/repos/acme/app", "owner": {"id": 1, "login": "acme", "username": "acme"}}, "sender": {"id": 2, "login": "ann"}}
