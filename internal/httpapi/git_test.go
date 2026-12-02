@@ -16,14 +16,24 @@ import (
 )
 
 type fakeGit struct {
-	res  gitlink.ReceiveResult
-	err  error
-	got  []byte
-	conn uuid.UUID
-	hdr  http.Header
+	res     gitlink.ReceiveResult
+	err     error
+	got     []byte
+	conn    uuid.UUID
+	hdr     http.Header
+	unknown bool
+	gate    chan struct{}
+	entered chan struct{}
 }
 
+func (f *fakeGit) Accepting(context.Context, uuid.UUID) (bool, error) { return !f.unknown, nil }
+
 func (f *fakeGit) Receive(_ context.Context, conn uuid.UUID, h http.Header, body []byte) (gitlink.ReceiveResult, error) {
+	if f.gate != nil {
+		f.entered <- struct{}{}
+		<-f.gate
+		return f.res, f.err
+	}
 	f.conn, f.hdr, f.got = conn, h, body
 	return f.res, f.err
 }
@@ -109,5 +119,53 @@ func TestGitHookLimitedIs429(t *testing.T) {
 	gitRouter(&fakeGit{res: gitlink.Limited}).ServeHTTP(rec, req)
 	if rec.Code != http.StatusTooManyRequests || strings.TrimSpace(rec.Body.String()) != `{"status":"limited"}` {
 		t.Fatalf("limited: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// countingReader reports how much of the body was read.
+type countingReader struct{ n int }
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	c.n += len(p)
+	return len(p), nil
+}
+
+// The body of a request to an unknown or disabled connection is not read.
+func TestGitHookUnknownConnectionSkipsTheBody(t *testing.T) {
+	body := &countingReader{}
+	req := httptest.NewRequest(http.MethodPost, "/api/git/"+uuid.New().String(), io.LimitReader(body, 5<<20))
+	rec := httptest.NewRecorder()
+	gitRouter(&fakeGit{unknown: true}).ServeHTTP(rec, req)
+	if rec.Code != 404 || body.n != 0 {
+		t.Fatalf("status %d, read %d bytes", rec.Code, body.n)
+	}
+}
+
+// Only a few bodies are held at once; more requests are answered 503.
+func TestGitHookCapsBodiesInFlight(t *testing.T) {
+	f := &fakeGit{res: gitlink.Accepted, gate: make(chan struct{}), entered: make(chan struct{}, 64)}
+	h := gitRouter(f)
+	id := uuid.New().String()
+	done := make(chan int, maxGitInFlight)
+	for range maxGitInFlight {
+		go func() {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/git/"+id, strings.NewReader("{}")))
+			done <- rec.Code
+		}()
+	}
+	for range maxGitInFlight {
+		<-f.entered
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/git/"+id, strings.NewReader("{}")))
+	if rec.Code != http.StatusServiceUnavailable || strings.TrimSpace(rec.Body.String()) != `{"status":"busy"}` {
+		t.Fatalf("over the cap: %d %s", rec.Code, rec.Body.String())
+	}
+	close(f.gate)
+	for range maxGitInFlight {
+		if code := <-done; code != 202 {
+			t.Fatalf("in flight: %d", code)
+		}
 	}
 }

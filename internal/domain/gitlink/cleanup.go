@@ -27,11 +27,17 @@ func (s *Service) Cleanup(ctx context.Context, now time.Time) (int64, error) {
 	return n, nil
 }
 
-// RunCleanup runs Cleanup now and then every interval until ctx ends.
+// RunCleanup fails interrupted events and deletes old ones now and then every
+// interval until ctx ends.
 func (s *Service) RunCleanup(ctx context.Context, every time.Duration, logger *slog.Logger) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
+		if n, err := s.RecoverInterrupted(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("git event recovery failed", "error", err)
+		} else if n > 0 {
+			logger.Warn("interrupted git events failed", "count", n)
+		}
 		if n, err := s.Cleanup(ctx, s.opts.Now()); err != nil && ctx.Err() == nil {
 			logger.Error("git event cleanup failed", "error", err)
 		} else if n > 0 {

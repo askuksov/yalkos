@@ -175,3 +175,6 @@ WHERE connection_id = @connection_id ORDER BY received_at DESC, id DESC LIMIT @m
 
 -- name: GetGitEvent :one
 SELECT id, received_at, event, repository, status, error FROM git_events WHERE id = $1;
+
+-- name: GitConnectionEnabled :one
+SELECT enabled FROM git_connections WHERE id = $1;

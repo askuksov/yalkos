@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -504,5 +505,75 @@ func TestRejectedRequestsHaveTheirOwnBudget(t *testing.T) {
 	}
 	if n := count(t, pool, `SELECT count(*) FROM git_events WHERE status = 'pending'`); n != 3 {
 		t.Fatalf("pending rows = %d, want 3", n)
+	}
+}
+
+// A run cut short (timeout, stop) still marks its event failed, so it can be
+// processed again instead of staying pending.
+func TestCanceledRunMarksTheEventFailed(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	body, _ := json.Marshal(push(repo1, "main", "c1"))
+	hdr := http.Header{"X-Forgejo-Delivery": {"d"}, "X-Forgejo-Event-Type": {"push"}, "X-Hub-Signature-256": {signed(h.secret, body)}}
+	if _, err := h.svc.Receive(ctx, h.conn.ID, hdr, body); err != nil {
+		t.Fatal(err)
+	}
+	ids := h.queue.take()
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_ = h.svc.ApplyNow(canceled, ids[0])
+	got := h.eventStatuses(t)
+	if len(got) != 1 || !strings.HasPrefix(got[0], "failed ") {
+		t.Fatalf("statuses = %q", got)
+	}
+}
+
+// A pending event whose job is gone (crash, discarded job) is failed as
+// interrupted; one with a live job is left alone.
+func TestRecoverInterrupted(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	var lost, queued uuid.UUID
+	for _, id := range []*uuid.UUID{&lost, &queued} {
+		if err := h.pool.QueryRow(ctx, `INSERT INTO git_events (connection_id, event, status, payload, received_at)
+			VALUES ($1, 'push', 'pending', '{}', now()) RETURNING id`, h.conn.ID).Scan(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.pool.Exec(ctx, `INSERT INTO river_job (args, kind, max_attempts, queue, state)
+		VALUES (jsonb_build_object('eventId', $1::text), 'git_event', 1, 'git', 'available')`, queued); err != nil {
+		t.Fatal(err)
+	}
+	n, err := h.svc.RecoverInterrupted(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("RecoverInterrupted = %d, %v", n, err)
+	}
+	var st, msg string
+	if err := h.pool.QueryRow(ctx, `SELECT status, coalesce(error, '') FROM git_events WHERE id = $1`, lost).Scan(&st, &msg); err != nil || st != "failed" || msg == "" {
+		t.Fatalf("lost event = %s %q %v", st, msg, err)
+	}
+	if err := h.pool.QueryRow(ctx, `SELECT status FROM git_events WHERE id = $1`, queued).Scan(&st); err != nil || st != "pending" {
+		t.Fatalf("queued event = %s %v", st, err)
+	}
+	if err := h.svc.Reprocess(ctx, h.users.Admin, lost); err != nil {
+		t.Fatalf("Reprocess after recovery: %v", err)
+	}
+}
+
+func TestAccepting(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	if ok, err := h.svc.Accepting(ctx, h.conn.ID); err != nil || !ok {
+		t.Fatalf("enabled: %v %v", ok, err)
+	}
+	if ok, _ := h.svc.Accepting(ctx, uuid.New()); ok {
+		t.Fatal("unknown connection accepted")
+	}
+	off := false
+	if _, err := h.svc.Update(ctx, h.users.Admin, h.conn.ID, gitlink.Patch{Enabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := h.svc.Accepting(ctx, h.conn.ID); ok {
+		t.Fatal("disabled connection accepted")
 	}
 }

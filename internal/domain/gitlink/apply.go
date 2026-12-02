@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -14,6 +15,9 @@ import (
 )
 
 const (
+	// recordTimeout bounds recording a failure after the run's context ended.
+	recordTimeout = 10 * time.Second
+
 	maxTitle  = 500
 	maxText   = 2000
 	maxSHALen = 64
@@ -28,7 +32,11 @@ func (s *Service) process(ctx context.Context, id uuid.UUID) error {
 	}
 	msg := cleanText(err.Error(), maxErrorText)
 	now := s.opts.Now()
-	if ferr := s.q.FinishGitEvent(ctx, q.FinishGitEventParams{ID: id, Status: statusFailed, Error: &msg, Now: &now}); ferr != nil {
+	// The run's context may be past its deadline or canceled by a stop: the
+	// failure is still recorded, or the event would stay pending.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer cancel()
+	if ferr := s.q.FinishGitEvent(rctx, q.FinishGitEventParams{ID: id, Status: statusFailed, Error: &msg, Now: &now}); ferr != nil {
 		return fmt.Errorf("mark git event failed: %w (after %v)", ferr, err)
 	}
 	return nil
