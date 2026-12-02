@@ -1,0 +1,193 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { member, owner, signedInAs } from '../test/fixtures'
+import { renderAt } from '../test/render'
+import { callsOf, mocked, serve } from '../test/serve'
+
+vi.mock('../api/client', async (orig) => {
+  const actual = await orig<typeof import('../api/client')>()
+  return { ...actual, request: vi.fn() }
+})
+
+beforeEach(() => {
+  mocked.mockReset()
+})
+
+/** Local-time ISO timestamp, so the expected text does not depend on the time zone. */
+const at = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).toISOString()
+
+const secret = `yal_wh_${'s'.repeat(40)}`
+const url = 'http://localhost:3000/api/git/c1'
+
+function connection(over: Record<string, unknown> = {}) {
+  return {
+    id: 'c1', name: 'Forgejo', provider: 'FORGEJO', enabled: true, webhookUrl: url, createdAt: at(1, 9, 0),
+    lastEventAt: at(3, 21, 15) as string | null,
+    repositories: [{ id: 'r1', fullName: 'acme/app', url: 'https://forgejo.test/acme/app', lastEventAt: at(3, 21, 15) }],
+    events: [] as unknown[],
+    ...over,
+  }
+}
+
+function event(over: Record<string, unknown> = {}) {
+  return { id: 'e1', receivedAt: at(3, 21, 15), event: 'push', repository: 'acme/app', status: 'PROCESSED', error: null, ...over }
+}
+
+function handlers(extra: Record<string, (vars: Record<string, unknown> | undefined) => unknown> = {}, viewer = owner) {
+  return { ...signedInAs(viewer), ...extra }
+}
+
+describe('integrations list', () => {
+  it('lists connections with provider, repositories and last event', async () => {
+    serve(handlers({ GitConnections: () => ({ gitConnections: [connection(), connection({ id: 'c2', name: 'Other', repositories: [], lastEventAt: null })] }) }))
+    renderAt('/settings/integrations')
+    const rows = await screen.findAllByRole('row')
+    expect(rows).toHaveLength(3)
+    expect(within(rows[1]).getByRole('link', { name: 'Forgejo' })).toHaveAttribute('href', '/settings/integrations/c1')
+    expect(rows[1]).toHaveTextContent('ForgejoForgejo12026-12-03 21:15')
+    expect(rows[2]).toHaveTextContent('Other')
+    expect(within(rows[2]).getByText('No events yet')).toBeInTheDocument()
+  })
+
+  it('creates a connection and shows the secret once', async () => {
+    const user = userEvent.setup()
+    serve(handlers({
+      GitConnections: () => ({ gitConnections: [] }),
+      CreateGitConnection: () => ({ createGitConnection: { connection: connection({ repositories: [], lastEventAt: null }), secret } }),
+      GitConnection: () => ({ gitConnection: connection() }),
+    }))
+    renderAt('/settings/integrations')
+    expect(await screen.findByText('No connections yet.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'New connection' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New connection' })
+    await user.type(within(dialog).getByLabelText('Name'), '  Forgejo ')
+    expect(within(dialog).getByLabelText('Provider')).toHaveValue('FORGEJO')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(callsOf('CreateGitConnection')).toEqual([{ input: { name: 'Forgejo', provider: 'FORGEJO' } }]))
+    expect(await within(dialog).findByText(secret)).toBeInTheDocument()
+    expect(within(dialog).getByText(url)).toBeInTheDocument()
+    expect(within(dialog).getByText('Copy the secret now. It is shown only once.')).toBeInTheDocument()
+    expect(within(dialog).getByText(/Settings → Webhooks → Add webhook → Forgejo/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/settings\/integrations\/c1$/))
+    expect(await screen.findByRole('heading', { name: 'Forgejo' })).toBeInTheDocument()
+    expect(screen.queryByText(secret)).not.toBeInTheDocument()
+  })
+
+  it('shows the error of a failed create', async () => {
+    const user = userEvent.setup()
+    const { GraphQLRequestError } = await import('../api/client')
+    serve(handlers({
+      GitConnections: () => ({ gitConnections: [] }),
+      CreateGitConnection: () => {
+        throw new GraphQLRequestError('INVALID_INPUT', 'name: is too long', { field: 'name', reason: 'too_long', params: { max: 100 } })
+      },
+    }))
+    renderAt('/settings/integrations')
+    await user.click(await screen.findByRole('button', { name: 'New connection' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New connection' })
+    await user.type(within(dialog).getByLabelText('Name'), 'x')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument()
+    expect(within(dialog).queryByText(secret)).not.toBeInTheDocument()
+  })
+})
+
+describe('integration page', () => {
+  it('regenerates the secret after confirm and shows it once', async () => {
+    const user = userEvent.setup()
+    serve(handlers({
+      GitConnection: () => ({ gitConnection: connection() }),
+      RotateGitConnectionSecret: () => ({ rotateGitConnectionSecret: secret }),
+    }))
+    renderAt('/settings/integrations/c1')
+    expect(await screen.findByText(url)).toBeInTheDocument()
+    expect(screen.queryByText(secret)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Regenerate secret' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Regenerate the secret?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(callsOf('RotateGitConnectionSecret')).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Regenerate secret' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Regenerate the secret?' })).getByRole('button', { name: 'Regenerate' }))
+    expect(await screen.findByText(secret)).toBeInTheDocument()
+    expect(callsOf('RotateGitConnectionSecret')).toEqual([{ id: 'c1' }])
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.queryByText(secret)).not.toBeInTheDocument()
+  })
+
+  it('lists repositories and events and reprocesses a failed one', async () => {
+    const user = userEvent.setup()
+    serve(handlers({
+      GitConnection: () => ({
+        gitConnection: connection({
+          events: [
+            event({ id: 'e2', status: 'FAILED', error: 'decode payload: unexpected end of JSON input', receivedAt: at(3, 21, 20) }),
+            event({ id: 'e3', status: 'REJECTED', repository: null, event: 'push' }),
+            event(),
+          ],
+        }),
+      }),
+      ReprocessGitEvent: () => ({ reprocessGitEvent: event({ id: 'e2', status: 'PENDING' }) }),
+    }))
+    renderAt('/settings/integrations/c1')
+    const repos = await screen.findByRole('table', { name: 'Repositories' })
+    expect(within(repos).getByRole('link', { name: 'acme/app' })).toHaveAttribute('href', 'https://forgejo.test/acme/app')
+    const log = screen.getByRole('table', { name: 'Event log' })
+    const rows = within(log).getAllByRole('row')
+    expect(rows[1]).toHaveTextContent('2026-12-03 21:20acme/apppushFailed')
+    expect(rows[2]).toHaveTextContent('Rejected')
+    expect(within(rows[3]).queryByRole('button', { name: 'Reprocess' })).not.toBeInTheDocument()
+    await user.click(within(rows[1]).getByRole('button', { name: 'Show details' }))
+    expect(within(log).getByText('decode payload: unexpected end of JSON input')).toBeInTheDocument()
+    await user.click(within(rows[1]).getByRole('button', { name: 'Reprocess' }))
+    await waitFor(() => expect(callsOf('ReprocessGitEvent')).toEqual([{ id: 'e2' }]))
+    await waitFor(() => expect(callsOf('GitConnection').length).toBeGreaterThan(1))
+  })
+
+  it('toggles enabled and saves', async () => {
+    const user = userEvent.setup()
+    serve(handlers({
+      GitConnection: () => ({ gitConnection: connection() }),
+      UpdateGitConnection: () => ({ updateGitConnection: connection({ enabled: false }) }),
+    }))
+    renderAt('/settings/integrations/c1')
+    const enabled = await screen.findByRole('checkbox', { name: 'Enabled' })
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+    await user.click(enabled)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(callsOf('UpdateGitConnection')).toEqual([{ id: 'c1', input: { enabled: false } }]))
+  })
+
+  it('deletes after confirm', async () => {
+    const user = userEvent.setup()
+    serve(handlers({
+      GitConnection: () => ({ gitConnection: connection() }),
+      GitConnections: () => ({ gitConnections: [] }),
+      DeleteGitConnection: () => ({ deleteGitConnection: true }),
+    }))
+    renderAt('/settings/integrations/c1')
+    await user.click(await screen.findByRole('button', { name: 'Delete connection' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Delete connection' })
+    expect(within(dialog).getByText('Delete this connection? Its repositories and all their links are deleted too.')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(callsOf('DeleteGitConnection')).toEqual([{ id: 'c1' }]))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/settings\/integrations$/))
+  })
+
+  it('hides the sidebar link and the pages for members', async () => {
+    serve(handlers({ GitConnections: () => ({ gitConnections: [] }), GitConnection: () => ({ gitConnection: connection() }) }, member))
+    renderAt('/settings/integrations')
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'API keys' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Integrations' })).not.toBeInTheDocument()
+    expect(callsOf('GitConnections')).toHaveLength(0)
+  })
+
+  it('shows the sidebar link to owners', async () => {
+    serve(handlers({ GitConnections: () => ({ gitConnections: [] }) }))
+    renderAt('/settings/integrations')
+    expect(await screen.findByRole('link', { name: 'Integrations' })).toHaveAttribute('href', '/settings/integrations')
+  })
+})

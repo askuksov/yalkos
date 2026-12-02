@@ -1,0 +1,85 @@
+{
+  "title": "Integrations",
+  "description": "Connect a git hosting: branches, commits and pull requests that mention an issue, a milestone or a comment show up on it.",
+  "new": "New connection",
+  "empty": "No connections yet.",
+  "list": {
+    "name": "Name",
+    "provider": "Provider",
+    "repositories": "Repositories",
+    "lastEvent": "Last event",
+    "noEvents": "No events yet"
+  },
+  "provider": {
+    "FORGEJO": "Forgejo"
+  },
+  "form": {
+    "name": "Name",
+    "provider": "Provider",
+    "create": "Create",
+    "enabled": "Enabled",
+    "save": "Save"
+  },
+  "saved": "Saved",
+  "once": "Copy the secret now. It is shown only once.",
+  "webhookUrl": "Webhook URL",
+  "secret": "Secret",
+  "copyUrl": "Copy webhook URL",
+  "copySecret": "Copy secret",
+  "setup": {
+    "title": "How to connect",
+    "step1": "In Forgejo open the repository or organization, then Settings → Webhooks → Add webhook → Forgejo.",
+    "step2": "Target URL: {{url}}. HTTP method: POST. POST content type: application/json.",
+    "step3": "Secret: the secret shown when the connection was created or the secret was regenerated.",
+    "step4": "Trigger on: Custom events → Create, Delete, Push, Pull request, Pull request synchronized, and Action run.",
+    "step5": "Leave the branch filter empty, keep Active on, and add the webhook.",
+    "step6": "If Yalkos runs on a private address, allow it in Forgejo's app.ini: [webhook] ALLOWED_HOST_LIST.",
+    "step7": "Optional, links from Forgejo back to Yalkos: Settings → Units → Issues → Use external issue tracker, URL format {{base}}/issue/{index}, style Alphanumeric."
+  },
+  "secretSection": {
+    "title": "Secret",
+    "hint": "The secret is shown only when the connection is created or the secret is regenerated.",
+    "rotate": "Regenerate secret",
+    "rotateTitle": "Regenerate the secret?",
+    "rotateBody": "Events signed with the old secret will be rejected. Paste the new secret into the webhook settings of the hosting.",
+    "rotateConfirm": "Regenerate",
+    "rotated": "Secret regenerated"
+  },
+  "repositories": {
+    "title": "Repositories",
+    "empty": "No repository has sent events yet.",
+    "name": "Repository",
+    "lastEvent": "Last event"
+  },
+  "events": {
+    "title": "Event log",
+    "refresh": "Refresh",
+    "empty": "No events yet.",
+    "time": "Time",
+    "repository": "Repository",
+    "event": "Event",
+    "result": "Result",
+    "error": "Error",
+    "noError": "None",
+    "id": "Event ID",
+    "none": "—",
+    "showDetails": "Show details",
+    "hideDetails": "Hide details",
+    "reprocess": "Reprocess",
+    "reprocessed": "Queued again"
+  },
+  "status": {
+    "PENDING": "Pending",
+    "PROCESSED": "Processed",
+    "IGNORED": "Ignored",
+    "REJECTED": "Rejected",
+    "FAILED": "Failed"
+  },
+  "delete": {
+    "button": "Delete connection",
+    "title": "Delete connection",
+    "body": "Delete this connection? Its repositories and all their links are deleted too.",
+    "confirm": "Delete",
+    "deleted": "Connection deleted"
+  }
+}

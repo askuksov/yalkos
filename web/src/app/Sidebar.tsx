@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, CircleUser, Compass, KeyRound, LogOut, Plus, Search, Tags, Users, Webhook } from 'lucide-react'
+import { Cable, ChevronDown, ChevronRight, CircleUser, Compass, KeyRound, LogOut, Plus, Search, Tags, Users, Webhook } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
@@ -111,6 +111,12 @@ export function Sidebar() {
           <NavLink to="/settings/webhooks" className={s.navLink}>
             <Webhook size={15} aria-hidden />
             <span className={s.navLabel}>{t('nav.webhooks')}</span>
+          </NavLink>
+        )}
+        {isAdmin && (
+          <NavLink to="/settings/integrations" className={s.navLink}>
+            <Cable size={15} aria-hidden />
+            <span className={s.navLabel}>{t('nav.integrations')}</span>
           </NavLink>
         )}
       </nav>
