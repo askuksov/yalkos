@@ -1,0 +1,73 @@
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+.icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--fg-muted);
+}
+.icon[data-state='OPEN'] {
+  color: var(--accent);
+}
+.icon[data-state='MERGED'] {
+  color: var(--accent);
+}
+.icon[data-state='CLOSED'] {
+  color: var(--danger);
+}
+.name {
+  overflow: hidden;
+  min-inline-size: 0;
+  color: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.meta,
+.repo {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: var(--font-size-small);
+}
+.repo {
+  margin-inline-start: auto;
+}
+.ci {
+  display: inline-flex;
+  flex: none;
+  color: var(--fg-muted);
+}
+.ci [data-status='PASSED'] {
+  color: var(--accent);
+}
+.ci [data-status='FAILED'] {
+  color: var(--danger);
+}
+.ci [data-status] {
+  display: inline-flex;
+}
+.mentioned {
+  margin: var(--space-1) 0 0;
+  color: var(--fg-muted);
+  font-size: var(--font-size-small);
+}

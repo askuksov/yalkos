@@ -255,6 +255,12 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+/* A comment opened by its link is outlined for a moment. */
+.comment[data-highlight='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  transition: outline-color 0.4s;
+}
 .commentHead {
   display: flex;
   align-items: center;

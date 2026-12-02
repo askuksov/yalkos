@@ -1,25 +1,44 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Trash2 } from 'lucide-react'
+import { Link2, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { errorMessage, request } from '../../api/client'
 import { useIsAdmin, useViewer } from '../../api/hooks'
+import { copyText } from '../../lib/clipboard'
 import { formatDateTime } from '../../lib/date'
+import { commentLink } from './commentLink'
 import { Avatar } from '../../ui/Avatar'
 import { Button } from '../../ui/Button'
 import { Dialog } from '../../ui/Dialog'
 import { useToast } from '../../ui/useToast'
+import { MentionedIn } from '../development/MentionedIn'
 import { MarkdownEditor } from '../markdown/MarkdownEditor'
 import s from './issue-page.module.css'
 import { Markdown } from './Markdown'
 import { DeleteCommentMutation, UpdateCommentMutation } from './operations'
 
-type CommentNode = { id: string; body: string; createdAt: string; editedAt?: string | null; author: { id: string; name: string } }
+type CommentNode = {
+  id: string
+  body: string
+  createdAt: string
+  editedAt?: string | null
+  author: { id: string; name: string }
+  development?: { id: string; kind: string; number?: number | null; sha?: string | null; branch?: string | null; url: string }[]
+}
 
-/** A comment: author, time, "(edited)", Markdown; the author edits, the author or Owner/Admin delete. */
-export function CommentItem({ issueId, comment: c, readOnly }: { issueId: string; comment: CommentNode; readOnly: boolean }) {
-  const { t } = useTranslation('issue')
+/**
+ * A comment: author, time, "(edited)", Markdown and the git objects that
+ * mention it; the author edits, the author or Owner/Admin delete, everybody
+ * copies its link.
+ */
+export function CommentItem({ issueId, identifier, comment: c, readOnly }: {
+  issueId: string
+  identifier: string
+  comment: CommentNode
+  readOnly: boolean
+}) {
+  const { t } = useTranslation(['issue', 'common'])
   const qc = useQueryClient()
   const toast = useToast()
   const viewer = useViewer().data
@@ -46,7 +65,7 @@ export function CommentItem({ issueId, comment: c, readOnly }: { issueId: string
   })
   const mine = viewer?.id === c.author.id
   return (
-    <li className={s.comment}>
+    <li id={`comment-${c.id}`} className={s.comment}>
       <div className={s.commentHead}>
         <Avatar id={c.author.id} name={c.author.name} size={18} decorative />
         <span className={s.commentAuthor}>{c.author.name}</span>
@@ -55,6 +74,18 @@ export function CommentItem({ issueId, comment: c, readOnly }: { issueId: string
         </time>
         {c.editedAt && <span className={s.muted}>{t('comments.edited')}</span>}
         <span className={s.grow} />
+        <button
+          type="button"
+          className={s.iconButton}
+          aria-label={t('comments.copyLink')}
+          onClick={() => {
+            void copyText(commentLink(identifier, c.id)).then((ok) =>
+              toast.show(ok ? t('common:status.copied') : t('common:status.copyFailed'), ok ? undefined : { kind: 'error' }),
+            )
+          }}
+        >
+          <Link2 size={12} aria-hidden />
+        </button>
         {!readOnly && mine && !editing && (
           <button
             type="button"
@@ -104,7 +135,10 @@ export function CommentItem({ issueId, comment: c, readOnly }: { issueId: string
           </div>
         </div>
       ) : (
-        <Markdown source={c.body} />
+        <>
+          <Markdown source={c.body} />
+          <MentionedIn items={c.development ?? []} />
+        </>
       )}
       <Dialog open={deleting} onClose={() => setDeleting(false)} title={t('comments.deleteTitle')}>
         <p>{t('comments.deleteBody')}</p>

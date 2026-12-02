@@ -8,6 +8,7 @@ export const IssuePageQuery = graphql(`
       creator { id name }
       project { id key name archivedAt states { id name type color position isDefault } }
       children(first: 1) { totalCount }
+      development { ...GitItemFields }
     }
   }
 `)
@@ -25,7 +26,7 @@ export const IssueTimelineQuery = graphql(`
       timeline(last: 50, before: $before) {
         nodes {
           __typename
-          ... on Comment { id body createdAt editedAt author { id name } }
+          ... on Comment { id body createdAt editedAt author { id name } development { id kind number sha branch url } }
           ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }
         }
         pageInfo { hasPreviousPage startCursor }

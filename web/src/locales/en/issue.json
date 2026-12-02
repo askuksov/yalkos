@@ -125,7 +125,9 @@
     "cancel": "Cancel",
     "deleteTitle": "Delete this comment?",
     "deleteBody": "The comment is removed for good.",
-    "deleteSubmit": "Delete"
+    "deleteSubmit": "Delete",
+    "mentionedIn": "Mentioned in",
+    "copyLink": "Copy link to comment"
   },
   "attachments": {
     "title": "Attachments",
@@ -143,6 +145,24 @@
       "b": "{{n}} B",
       "kb": "{{n}} KB",
       "mb": "{{n}} MB"
+    }
+  },
+  "development": {
+    "title": "Development",
+    "showAll": "Show all {{count}}",
+    "state": {
+      "OPEN": "Open",
+      "DRAFT": "Draft",
+      "MERGED": "Merged",
+      "CLOSED": "Closed"
+    },
+    "ci": {
+      "QUEUED": "CI queued",
+      "RUNNING": "CI running",
+      "PASSED": "CI passed",
+      "FAILED": "CI failed",
+      "CANCELED": "CI canceled",
+      "SKIPPED": "CI skipped"
     }
   }
 }

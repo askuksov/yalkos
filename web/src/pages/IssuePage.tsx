@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type DragEvent, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useNavigate, useParams } from 'react-router'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 
 import { NotFound } from '../app/ProjectRoute'
 import { useTitle } from '../app/useTitle'
@@ -14,6 +14,7 @@ import { IssueTitle } from '../features/issue-page/IssueTitle'
 import s from '../features/issue-page/issue-page.module.css'
 import { MoveIssueDialog } from '../features/issue-page/MoveIssueDialog'
 import { IssuePageQuery } from '../features/issue-page/operations'
+import { Development } from '../features/development/Development'
 import { SubIssues } from '../features/issue-page/SubIssues'
 import { Timeline } from '../features/issue-page/Timeline'
 import { useAttach } from '../features/issue-page/useAttach'
@@ -65,11 +66,18 @@ function visibleBox(el: HTMLElement): Frame {
 
 function IssueView({ issue }: { issue: PageIssue }) {
   const top = useRef<HTMLDivElement>(null)
-  // The shell's scroll area is shared with the list: start the issue at the top.
+  // The shell's scroll area is shared with the list: start the issue at the
+  // top, unless the link points at a comment (the timeline scrolls to it).
+  // Only a new issue resets the scroll, not a change of the hash.
+  const { hash } = useLocation()
+  const scrolledFor = useRef('')
   useEffect(() => {
+    if (scrolledFor.current === issue.id) return
+    scrolledFor.current = issue.id
+    if (hash.startsWith('#comment-')) return
     const main = top.current?.closest('main')
     if (main) main.scrollTop = 0
-  }, [issue.id])
+  }, [issue.id, hash])
   const { t } = useTranslation(['issue', 'common'])
   const qc = useQueryClient()
   const toast = useToast()
@@ -168,6 +176,7 @@ function IssueView({ issue }: { issue: PageIssue }) {
           <IssueDescription issue={issue} readOnly={readOnly} editing={editing} setEditing={setEditing} />
           <Attachments issueId={issue.id} readOnly={readOnly} />
           <SubIssues issue={issue} readOnly={readOnly} />
+          <Development items={issue.development} titleId="development-title" />
           <Timeline issue={issue} readOnly={readOnly} />
         </div>
         <IssueProperties issue={issue} readOnly={readOnly} open={prop} setOpen={setProp} onMove={() => setMoving(true)} />

@@ -92,6 +92,7 @@ export function pageIssue(n: number, over: Record<string, unknown> = {}) {
     creator: { id: owner.id, name: owner.name },
     project: { id: 'p1', key: 'YLK', name: 'Yalkos', archivedAt: null as string | null, states },
     children: { totalCount: 0 },
+    development: [] as unknown[],
     ...over,
   }
 }
@@ -147,5 +148,5 @@ export function event(id: string, changes: [string, unknown, unknown][], { actio
 }
 
 export function comment(id: string, body: string, { at = '2026-10-30T12:05:00Z', author = owner as { id: string; name: string }, editedAt = null as string | null } = {}) {
-  return { __typename: 'Comment', id, body, createdAt: at, editedAt, author: { id: author.id, name: author.name } }
+  return { __typename: 'Comment', id, body, createdAt: at, editedAt, author: { id: author.id, name: author.name }, development: [] as unknown[] }
 }

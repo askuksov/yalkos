@@ -44,6 +44,7 @@ type Documents = {
     "\n  query PaletteSearch($filter: IssueFilter, $first: Int) {\n    issues(filter: $filter, first: $first, orderBy: { field: UPDATED_AT, direction: DESC }) {\n      nodes { id identifier title project { id key } state { name type color } }\n    }\n  }\n": typeof types.PaletteSearchDocument,
     "\n  query PaletteChildCount($id: String!) {\n    issue(id: $id) { id children(first: 1) { totalCount } milestone { id } }\n  }\n": typeof types.PaletteChildCountDocument,
     "\n  query PaletteMilestones {\n    projects(first: 100) { nodes { id key isMember milestones(includeDone: false) { id name } } }\n  }\n": typeof types.PaletteMilestonesDocument,
+    "\n  fragment GitItemFields on GitItem {\n    id\n    kind\n    repository\n    repositoryUrl\n    title\n    branch\n    sha\n    number\n    state\n    url\n    at\n    ci { status url }\n  }\n": typeof types.GitItemFieldsFragmentDoc,
     "\n  query GitConnections {\n    gitConnections {\n      id\n      name\n      provider\n      enabled\n      lastEventAt\n      repositories {\n        id\n      }\n    }\n  }\n": typeof types.GitConnectionsDocument,
     "\n  query GitConnection($id: ID!) {\n    gitConnection(id: $id) {\n      id\n      name\n      provider\n      enabled\n      webhookUrl\n      createdAt\n      lastEventAt\n      repositories {\n        id\n        fullName\n        url\n        lastEventAt\n      }\n      events(first: 50) {\n        id\n        receivedAt\n        event\n        repository\n        status\n        error\n      }\n    }\n  }\n": typeof types.GitConnectionDocument,
     "\n  mutation CreateGitConnection($input: CreateGitConnectionInput!) {\n    createGitConnection(input: $input) {\n      connection {\n        id\n        webhookUrl\n      }\n      secret\n    }\n  }\n": typeof types.CreateGitConnectionDocument,
@@ -51,9 +52,9 @@ type Documents = {
     "\n  mutation RotateGitConnectionSecret($id: ID!) {\n    rotateGitConnectionSecret(id: $id)\n  }\n": typeof types.RotateGitConnectionSecretDocument,
     "\n  mutation DeleteGitConnection($id: ID!) {\n    deleteGitConnection(id: $id)\n  }\n": typeof types.DeleteGitConnectionDocument,
     "\n  mutation ReprocessGitEvent($id: ID!) {\n    reprocessGitEvent(id: $id) {\n      id\n      status\n    }\n  }\n": typeof types.ReprocessGitEventDocument,
-    "\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n    }\n  }\n": typeof types.IssuePageDocument,
+    "\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n      development { ...GitItemFields }\n    }\n  }\n": typeof types.IssuePageDocument,
     "\n  mutation MoveIssue($id: ID!, $projectId: ID!) {\n    moveIssue(id: $id, projectId: $projectId) { id identifier }\n  }\n": typeof types.MoveIssueDocument,
-    "\n  query IssueTimeline($id: String!, $before: String) {\n    issue(id: $id) {\n      id\n      timeline(last: 50, before: $before) {\n        nodes {\n          __typename\n          ... on Comment { id body createdAt editedAt author { id name } }\n          ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }\n        }\n        pageInfo { hasPreviousPage startCursor }\n      }\n    }\n  }\n": typeof types.IssueTimelineDocument,
+    "\n  query IssueTimeline($id: String!, $before: String) {\n    issue(id: $id) {\n      id\n      timeline(last: 50, before: $before) {\n        nodes {\n          __typename\n          ... on Comment { id body createdAt editedAt author { id name } development { id kind number sha branch url } }\n          ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }\n        }\n        pageInfo { hasPreviousPage startCursor }\n      }\n    }\n  }\n": typeof types.IssueTimelineDocument,
     "\n  query IssueAttachments($id: String!) {\n    issue(id: $id) {\n      id\n      attachments { id name size contentType url inline usedInText createdAt uploader { id name } }\n    }\n  }\n": typeof types.IssueAttachmentsDocument,
     "\n  mutation CreateComment($issueId: ID!, $body: String!, $attachmentIds: [ID!]) {\n    createComment(issueId: $issueId, body: $body, attachmentIds: $attachmentIds) { id body }\n  }\n": typeof types.CreateCommentDocument,
     "\n  mutation UpdateComment($id: ID!, $body: String!) {\n    updateComment(id: $id, body: $body) { id body editedAt }\n  }\n": typeof types.UpdateCommentDocument,
@@ -78,7 +79,7 @@ type Documents = {
     "\n  query Limits {\n    limits { maxUploadMb }\n  }\n": typeof types.LimitsDocument,
     "\n  fragment MilestoneFields on Milestone {\n    id name targetDate status statusAutomatic overdue\n    progress { completed total }\n    lead { id name }\n    project { id key }\n  }\n": typeof types.MilestoneFieldsFragmentDoc,
     "\n  query Milestones($projectId: String!) {\n    project(id: $projectId) { id milestones { ...MilestoneFields } }\n  }\n": typeof types.MilestonesDocument,
-    "\n  query MilestonePage($id: ID!) {\n    milestone(id: $id) { ...MilestoneFields description createdBy { id } }\n  }\n": typeof types.MilestonePageDocument,
+    "\n  query MilestonePage($id: ID!) {\n    milestone(id: $id) { ...MilestoneFields description createdBy { id } development { ...GitItemFields } }\n  }\n": typeof types.MilestonePageDocument,
     "\n  mutation CreateMilestone($projectId: ID!, $input: CreateMilestoneInput!) {\n    createMilestone(projectId: $projectId, input: $input) { id }\n  }\n": typeof types.CreateMilestoneDocument,
     "\n  mutation UpdateMilestone($id: ID!, $input: UpdateMilestoneInput!) {\n    updateMilestone(id: $id, input: $input) { ...MilestoneFields description }\n  }\n": typeof types.UpdateMilestoneDocument,
     "\n  mutation ReorderMilestones($projectId: ID!, $milestoneIds: [ID!]!) {\n    reorderMilestones(projectId: $projectId, milestoneIds: $milestoneIds) { id }\n  }\n": typeof types.ReorderMilestonesDocument,
@@ -128,6 +129,7 @@ const documents: Documents = {
     "\n  query PaletteSearch($filter: IssueFilter, $first: Int) {\n    issues(filter: $filter, first: $first, orderBy: { field: UPDATED_AT, direction: DESC }) {\n      nodes { id identifier title project { id key } state { name type color } }\n    }\n  }\n": types.PaletteSearchDocument,
     "\n  query PaletteChildCount($id: String!) {\n    issue(id: $id) { id children(first: 1) { totalCount } milestone { id } }\n  }\n": types.PaletteChildCountDocument,
     "\n  query PaletteMilestones {\n    projects(first: 100) { nodes { id key isMember milestones(includeDone: false) { id name } } }\n  }\n": types.PaletteMilestonesDocument,
+    "\n  fragment GitItemFields on GitItem {\n    id\n    kind\n    repository\n    repositoryUrl\n    title\n    branch\n    sha\n    number\n    state\n    url\n    at\n    ci { status url }\n  }\n": types.GitItemFieldsFragmentDoc,
     "\n  query GitConnections {\n    gitConnections {\n      id\n      name\n      provider\n      enabled\n      lastEventAt\n      repositories {\n        id\n      }\n    }\n  }\n": types.GitConnectionsDocument,
     "\n  query GitConnection($id: ID!) {\n    gitConnection(id: $id) {\n      id\n      name\n      provider\n      enabled\n      webhookUrl\n      createdAt\n      lastEventAt\n      repositories {\n        id\n        fullName\n        url\n        lastEventAt\n      }\n      events(first: 50) {\n        id\n        receivedAt\n        event\n        repository\n        status\n        error\n      }\n    }\n  }\n": types.GitConnectionDocument,
     "\n  mutation CreateGitConnection($input: CreateGitConnectionInput!) {\n    createGitConnection(input: $input) {\n      connection {\n        id\n        webhookUrl\n      }\n      secret\n    }\n  }\n": types.CreateGitConnectionDocument,
@@ -135,9 +137,9 @@ const documents: Documents = {
     "\n  mutation RotateGitConnectionSecret($id: ID!) {\n    rotateGitConnectionSecret(id: $id)\n  }\n": types.RotateGitConnectionSecretDocument,
     "\n  mutation DeleteGitConnection($id: ID!) {\n    deleteGitConnection(id: $id)\n  }\n": types.DeleteGitConnectionDocument,
     "\n  mutation ReprocessGitEvent($id: ID!) {\n    reprocessGitEvent(id: $id) {\n      id\n      status\n    }\n  }\n": types.ReprocessGitEventDocument,
-    "\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n    }\n  }\n": types.IssuePageDocument,
+    "\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n      development { ...GitItemFields }\n    }\n  }\n": types.IssuePageDocument,
     "\n  mutation MoveIssue($id: ID!, $projectId: ID!) {\n    moveIssue(id: $id, projectId: $projectId) { id identifier }\n  }\n": types.MoveIssueDocument,
-    "\n  query IssueTimeline($id: String!, $before: String) {\n    issue(id: $id) {\n      id\n      timeline(last: 50, before: $before) {\n        nodes {\n          __typename\n          ... on Comment { id body createdAt editedAt author { id name } }\n          ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }\n        }\n        pageInfo { hasPreviousPage startCursor }\n      }\n    }\n  }\n": types.IssueTimelineDocument,
+    "\n  query IssueTimeline($id: String!, $before: String) {\n    issue(id: $id) {\n      id\n      timeline(last: 50, before: $before) {\n        nodes {\n          __typename\n          ... on Comment { id body createdAt editedAt author { id name } development { id kind number sha branch url } }\n          ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }\n        }\n        pageInfo { hasPreviousPage startCursor }\n      }\n    }\n  }\n": types.IssueTimelineDocument,
     "\n  query IssueAttachments($id: String!) {\n    issue(id: $id) {\n      id\n      attachments { id name size contentType url inline usedInText createdAt uploader { id name } }\n    }\n  }\n": types.IssueAttachmentsDocument,
     "\n  mutation CreateComment($issueId: ID!, $body: String!, $attachmentIds: [ID!]) {\n    createComment(issueId: $issueId, body: $body, attachmentIds: $attachmentIds) { id body }\n  }\n": types.CreateCommentDocument,
     "\n  mutation UpdateComment($id: ID!, $body: String!) {\n    updateComment(id: $id, body: $body) { id body editedAt }\n  }\n": types.UpdateCommentDocument,
@@ -162,7 +164,7 @@ const documents: Documents = {
     "\n  query Limits {\n    limits { maxUploadMb }\n  }\n": types.LimitsDocument,
     "\n  fragment MilestoneFields on Milestone {\n    id name targetDate status statusAutomatic overdue\n    progress { completed total }\n    lead { id name }\n    project { id key }\n  }\n": types.MilestoneFieldsFragmentDoc,
     "\n  query Milestones($projectId: String!) {\n    project(id: $projectId) { id milestones { ...MilestoneFields } }\n  }\n": types.MilestonesDocument,
-    "\n  query MilestonePage($id: ID!) {\n    milestone(id: $id) { ...MilestoneFields description createdBy { id } }\n  }\n": types.MilestonePageDocument,
+    "\n  query MilestonePage($id: ID!) {\n    milestone(id: $id) { ...MilestoneFields description createdBy { id } development { ...GitItemFields } }\n  }\n": types.MilestonePageDocument,
     "\n  mutation CreateMilestone($projectId: ID!, $input: CreateMilestoneInput!) {\n    createMilestone(projectId: $projectId, input: $input) { id }\n  }\n": types.CreateMilestoneDocument,
     "\n  mutation UpdateMilestone($id: ID!, $input: UpdateMilestoneInput!) {\n    updateMilestone(id: $id, input: $input) { ...MilestoneFields description }\n  }\n": types.UpdateMilestoneDocument,
     "\n  mutation ReorderMilestones($projectId: ID!, $milestoneIds: [ID!]!) {\n    reorderMilestones(projectId: $projectId, milestoneIds: $milestoneIds) { id }\n  }\n": types.ReorderMilestonesDocument,
@@ -319,6 +321,10 @@ export function graphql(source: "\n  query PaletteMilestones {\n    projects(fir
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
+export function graphql(source: "\n  fragment GitItemFields on GitItem {\n    id\n    kind\n    repository\n    repositoryUrl\n    title\n    branch\n    sha\n    number\n    state\n    url\n    at\n    ci { status url }\n  }\n"): (typeof documents)["\n  fragment GitItemFields on GitItem {\n    id\n    kind\n    repository\n    repositoryUrl\n    title\n    branch\n    sha\n    number\n    state\n    url\n    at\n    ci { status url }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
 export function graphql(source: "\n  query GitConnections {\n    gitConnections {\n      id\n      name\n      provider\n      enabled\n      lastEventAt\n      repositories {\n        id\n      }\n    }\n  }\n"): (typeof documents)["\n  query GitConnections {\n    gitConnections {\n      id\n      name\n      provider\n      enabled\n      lastEventAt\n      repositories {\n        id\n      }\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -347,7 +353,7 @@ export function graphql(source: "\n  mutation ReprocessGitEvent($id: ID!) {\n   
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n    }\n  }\n"): (typeof documents)["\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n    }\n  }\n"];
+export function graphql(source: "\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n      development { ...GitItemFields }\n    }\n  }\n"): (typeof documents)["\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n      development { ...GitItemFields }\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -355,7 +361,7 @@ export function graphql(source: "\n  mutation MoveIssue($id: ID!, $projectId: ID
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query IssueTimeline($id: String!, $before: String) {\n    issue(id: $id) {\n      id\n      timeline(last: 50, before: $before) {\n        nodes {\n          __typename\n          ... on Comment { id body createdAt editedAt author { id name } }\n          ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }\n        }\n        pageInfo { hasPreviousPage startCursor }\n      }\n    }\n  }\n"): (typeof documents)["\n  query IssueTimeline($id: String!, $before: String) {\n    issue(id: $id) {\n      id\n      timeline(last: 50, before: $before) {\n        nodes {\n          __typename\n          ... on Comment { id body createdAt editedAt author { id name } }\n          ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }\n        }\n        pageInfo { hasPreviousPage startCursor }\n      }\n    }\n  }\n"];
+export function graphql(source: "\n  query IssueTimeline($id: String!, $before: String) {\n    issue(id: $id) {\n      id\n      timeline(last: 50, before: $before) {\n        nodes {\n          __typename\n          ... on Comment { id body createdAt editedAt author { id name } development { id kind number sha branch url } }\n          ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }\n        }\n        pageInfo { hasPreviousPage startCursor }\n      }\n    }\n  }\n"): (typeof documents)["\n  query IssueTimeline($id: String!, $before: String) {\n    issue(id: $id) {\n      id\n      timeline(last: 50, before: $before) {\n        nodes {\n          __typename\n          ... on Comment { id body createdAt editedAt author { id name } development { id kind number sha branch url } }\n          ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }\n        }\n        pageInfo { hasPreviousPage startCursor }\n      }\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -455,7 +461,7 @@ export function graphql(source: "\n  query Milestones($projectId: String!) {\n  
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query MilestonePage($id: ID!) {\n    milestone(id: $id) { ...MilestoneFields description createdBy { id } }\n  }\n"): (typeof documents)["\n  query MilestonePage($id: ID!) {\n    milestone(id: $id) { ...MilestoneFields description createdBy { id } }\n  }\n"];
+export function graphql(source: "\n  query MilestonePage($id: ID!) {\n    milestone(id: $id) { ...MilestoneFields description createdBy { id } development { ...GitItemFields } }\n  }\n"): (typeof documents)["\n  query MilestonePage($id: ID!) {\n    milestone(id: $id) { ...MilestoneFields description createdBy { id } development { ...GitItemFields } }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
