@@ -1,0 +1,191 @@
+package forgejo_test
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/askuksov/yalkos/internal/githost"
+	_ "github.com/askuksov/yalkos/internal/githost/forgejo"
+)
+
+func provider(t *testing.T) githost.Provider {
+	t.Helper()
+	p, ok := githost.Lookup("forgejo")
+	if !ok {
+		t.Fatal("forgejo provider not registered")
+	}
+	return p
+}
+
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func sign(secret string, body []byte) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write(body)
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+func parse(t *testing.T, eventType, file string) githost.Event {
+	t.Helper()
+	ev, err := provider(t).Parse(eventType, fixture(t, file))
+	if err != nil {
+		t.Fatalf("Parse %s: %v", file, err)
+	}
+	return ev
+}
+
+var wantRepo = githost.Repo{ExternalID: "42", FullName: "acme/app", URL: "https://forgejo.test/acme/app"}
+
+func TestVerify(t *testing.T) {
+	p := provider(t)
+	body := []byte(`{"a":1}`)
+	good := sign("s3cret", body)
+	cases := map[string]struct {
+		header http.Header
+		want   bool
+	}{
+		"right secret":   {http.Header{"X-Hub-Signature-256": {"sha256=" + good}}, true},
+		"wrong secret":   {http.Header{"X-Hub-Signature-256": {"sha256=" + sign("other", body)}}, false},
+		"missing header": {http.Header{}, false},
+		"sha1 only":      {http.Header{"X-Hub-Signature": {"sha1=" + good[:40]}}, false},
+		"no prefix":      {http.Header{"X-Hub-Signature-256": {good}}, false},
+		"odd hex":        {http.Header{"X-Hub-Signature-256": {"sha256=" + good[:63]}}, false},
+		"not hex":        {http.Header{"X-Hub-Signature-256": {"sha256=zz" + good[2:]}}, false},
+	}
+	for name, c := range cases {
+		if got := p.Verify("s3cret", c.header, body); got != c.want {
+			t.Errorf("%s: Verify = %v, want %v", name, got, c.want)
+		}
+	}
+	if p.Verify("", http.Header{"X-Hub-Signature-256": {"sha256=" + sign("", body)}}, body) {
+		t.Error("empty secret verified")
+	}
+}
+
+func TestHeaders(t *testing.T) {
+	p := provider(t)
+	h := http.Header{"X-Forgejo-Delivery": {"d-1"}, "X-Forgejo-Event": {"pull_request"}, "X-Forgejo-Event-Type": {"pull_request_sync"}}
+	if p.DeliveryID(h) != "d-1" || p.EventType(h) != "pull_request_sync" {
+		t.Fatalf("DeliveryID = %q, EventType = %q", p.DeliveryID(h), p.EventType(h))
+	}
+	if got := p.EventType(http.Header{"X-Forgejo-Event": {"push"}}); got != "push" {
+		t.Fatalf("EventType fallback = %q", got)
+	}
+	for _, e := range []string{"push", "create", "delete", "pull_request", "pull_request_sync", "action_run_success", "action_run_failure", "action_run_recover"} {
+		if !p.Handles(e) {
+			t.Errorf("Handles(%q) = false", e)
+		}
+	}
+	for _, e := range []string{"issues", "pull_request_comment", "release", ""} {
+		if p.Handles(e) {
+			t.Errorf("Handles(%q) = true", e)
+		}
+	}
+}
+
+func TestParsePush(t *testing.T) {
+	ev := parse(t, "push", "push.json")
+	if ev.Kind != githost.KindPush || ev.Repo != wantRepo || ev.Branch != "yal-6-links" || ev.HeadSHA != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" {
+		t.Fatalf("event = %+v", ev)
+	}
+	if len(ev.Commits) != 2 {
+		t.Fatalf("commits = %d", len(ev.Commits))
+	}
+	c := ev.Commits[0]
+	at := time.Date(2026, 12, 3, 19, 10, 0, 0, time.UTC)
+	if c.SHA != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" || c.Message != "Parse mentions YAL-6\n\nLonger body\n" ||
+		c.URL != "https://forgejo.test/acme/app/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" || c.Author != "Ann Dev" || !c.At.Equal(at) {
+		t.Fatalf("commit = %+v", c)
+	}
+}
+
+func TestParseBranchCreateDelete(t *testing.T) {
+	ev := parse(t, "create", "create.json")
+	if ev.Kind != githost.KindBranchCreate || ev.Branch != "yal-6-links" || ev.HeadSHA != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" || ev.Repo != wantRepo {
+		t.Fatalf("create = %+v", ev)
+	}
+	ev = parse(t, "delete", "delete.json")
+	if ev.Kind != githost.KindBranchDelete || ev.Branch != "yal-6-links" || ev.Repo != wantRepo {
+		t.Fatalf("delete = %+v", ev)
+	}
+	ev = parse(t, "push", "push_delete.json")
+	if ev.Kind != githost.KindBranchDelete || ev.Branch != "old" {
+		t.Fatalf("push with zero after = %+v", ev)
+	}
+}
+
+func TestParseTagIgnored(t *testing.T) {
+	p := provider(t)
+	for e, f := range map[string]string{"push": "push_tag.json", "create": "create_tag.json"} {
+		if _, err := p.Parse(e, fixture(t, f)); !errors.Is(err, githost.ErrIgnored) {
+			t.Errorf("%s: err = %v, want ErrIgnored", f, err)
+		}
+	}
+}
+
+func TestParsePullRequest(t *testing.T) {
+	for file, want := range map[string]githost.PRState{
+		"pr_opened.json": githost.PROpen, "pr_edited.json": githost.PROpen, "pr_synchronized.json": githost.PROpen,
+		"pr_draft.json": githost.PRDraft, "pr_merged.json": githost.PRMerged, "pr_closed.json": githost.PRClosed,
+	} {
+		ev := parse(t, "pull_request", file)
+		pr := ev.PR
+		if ev.Kind != githost.KindPullRequest || ev.Repo != wantRepo || pr == nil || pr.State != want {
+			t.Fatalf("%s: event = %+v, pr = %+v", file, ev, pr)
+		}
+		if pr.Number != 7 || pr.Title != "Link commits to issues" || pr.Body != "Closes YAL-6" || pr.HeadBranch != "yal-6-links" ||
+			pr.HeadSHA != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" || pr.URL != "https://forgejo.test/acme/app/pulls/7" ||
+			!pr.UpdatedAt.Equal(time.Date(2026, 12, 3, 19, 20, 0, 0, time.UTC)) {
+			t.Fatalf("%s: pr = %+v", file, pr)
+		}
+	}
+	if _, err := provider(t).Parse("pull_request", fixture(t, "pr_assigned.json")); !errors.Is(err, githost.ErrIgnored) {
+		t.Fatalf("assigned: err = %v, want ErrIgnored", err)
+	}
+	if ev := parse(t, "pull_request_sync", "pr_synchronized.json"); ev.PR == nil || ev.PR.State != githost.PROpen {
+		t.Fatalf("pull_request_sync = %+v", ev)
+	}
+}
+
+func TestParseCIRun(t *testing.T) {
+	for typ, want := range map[string]githost.CIStatus{
+		"action_run_failure": githost.CIFailed, "action_run_success": githost.CIPassed, "action_run_recover": githost.CIPassed,
+	} {
+		ev := parse(t, typ, typ+".json")
+		r := ev.Run
+		if ev.Kind != githost.KindCIRun || ev.Repo != wantRepo || r == nil || r.Status != want {
+			t.Fatalf("%s: event = %+v, run = %+v", typ, ev, r)
+		}
+		if r.ExternalID != "55" || r.Name != "ci.yml" || r.CommitSHA != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ||
+			r.URL != "https://forgejo.test/acme/app/actions/runs/12" || !r.UpdatedAt.Equal(time.Date(2026, 12, 3, 19, 15, 0, 0, time.UTC)) {
+			t.Fatalf("%s: run = %+v", typ, r)
+		}
+	}
+}
+
+func TestParseBrokenJSON(t *testing.T) {
+	p := provider(t)
+	for _, e := range []string{"push", "create", "delete", "pull_request", "action_run_success"} {
+		_, err := p.Parse(e, []byte(`{"ref": `))
+		if err == nil || errors.Is(err, githost.ErrIgnored) {
+			t.Errorf("%s: err = %v, want a parse error", e, err)
+		}
+	}
+	if _, err := p.Parse("push", []byte(`{"ref": "refs/heads/x"}`)); err == nil {
+		t.Error("push without repository accepted")
+	}
+}

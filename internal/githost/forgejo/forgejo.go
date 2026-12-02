@@ -1,0 +1,256 @@
+// Package forgejo reads Forgejo (and Gitea) webhooks.
+package forgejo
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/askuksov/yalkos/internal/githost"
+)
+
+func init() { githost.Register("forgejo", Provider{}) }
+
+// Provider implements githost.Provider for Forgejo.
+type Provider struct{}
+
+const zeroSHA = "0000000000000000000000000000000000000000"
+
+var handled = map[string]bool{
+	"push": true, "create": true, "delete": true, "pull_request": true, "pull_request_sync": true,
+	"action_run_success": true, "action_run_failure": true, "action_run_recover": true,
+}
+
+// Verify checks X-Hub-Signature-256 ("sha256=" + hex HMAC-SHA256 of the body).
+func (Provider) Verify(secret string, h http.Header, body []byte) bool {
+	if secret == "" {
+		return false
+	}
+	sig, ok := strings.CutPrefix(h.Get("X-Hub-Signature-256"), "sha256=")
+	if !ok {
+		return false
+	}
+	got, err := hex.DecodeString(sig)
+	if err != nil {
+		return false
+	}
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write(body)
+	return hmac.Equal(got, m.Sum(nil))
+}
+
+// DeliveryID returns X-Forgejo-Delivery.
+func (Provider) DeliveryID(h http.Header) string { return h.Get("X-Forgejo-Delivery") }
+
+// EventType returns X-Forgejo-Event-Type (the precise name, such as
+// pull_request_sync), falling back to X-Forgejo-Event.
+func (Provider) EventType(h http.Header) string {
+	if t := h.Get("X-Forgejo-Event-Type"); t != "" {
+		return t
+	}
+	return h.Get("X-Forgejo-Event")
+}
+
+// Handles reports the event types Parse reads.
+func (Provider) Handles(eventType string) bool { return handled[eventType] }
+
+type repository struct {
+	ID       int64  `json:"id"`
+	FullName string `json:"full_name"`
+	HTMLURL  string `json:"html_url"`
+}
+
+func (r *repository) repo() (githost.Repo, error) {
+	if r == nil || r.ID == 0 || r.FullName == "" {
+		return githost.Repo{}, errors.New("payload has no repository")
+	}
+	return githost.Repo{ExternalID: strconv.FormatInt(r.ID, 10), FullName: r.FullName, URL: r.HTMLURL}, nil
+}
+
+type commit struct {
+	ID        string    `json:"id"`
+	Message   string    `json:"message"`
+	URL       string    `json:"url"`
+	Timestamp time.Time `json:"timestamp"`
+	Author    *struct {
+		Name     string `json:"name"`
+		UserName string `json:"username"`
+	} `json:"author"`
+}
+
+type pushPayload struct {
+	Ref     string      `json:"ref"`
+	After   string      `json:"after"`
+	Commits []commit    `json:"commits"`
+	Repo    *repository `json:"repository"`
+}
+
+type refPayload struct {
+	Sha     string      `json:"sha"`
+	Ref     string      `json:"ref"`
+	RefType string      `json:"ref_type"`
+	Repo    *repository `json:"repository"`
+}
+
+type prPayload struct {
+	Action      string `json:"action"`
+	PullRequest *struct {
+		Number  int        `json:"number"`
+		Title   string     `json:"title"`
+		Body    string     `json:"body"`
+		Draft   bool       `json:"draft"`
+		HTMLURL string     `json:"html_url"`
+		Merged  bool       `json:"merged"`
+		Updated *time.Time `json:"updated_at"`
+		Head    *struct {
+			Ref string `json:"ref"`
+			Sha string `json:"sha"`
+		} `json:"head"`
+	} `json:"pull_request"`
+	Repo *repository `json:"repository"`
+}
+
+type actionPayload struct {
+	Action string `json:"action"`
+	Run    *struct {
+		ID         int64       `json:"id"`
+		Repo       *repository `json:"repository"`
+		WorkflowID string      `json:"workflow_id"`
+		CommitSHA  string      `json:"commit_sha"`
+		HTMLURL    string      `json:"html_url"`
+		Updated    time.Time   `json:"updated"`
+	} `json:"run"`
+}
+
+// Parse reads a payload of a handled event type.
+func (Provider) Parse(eventType string, body []byte) (githost.Event, error) {
+	switch eventType {
+	case "push":
+		return parsePush(body)
+	case "create", "delete":
+		return parseRef(eventType, body)
+	case "pull_request", "pull_request_sync":
+		return parsePR(body)
+	case "action_run_success", "action_run_failure", "action_run_recover":
+		return parseRun(eventType, body)
+	}
+	return githost.Event{}, githost.ErrIgnored
+}
+
+func decode(body []byte, v any) error {
+	if err := json.Unmarshal(body, v); err != nil {
+		return fmt.Errorf("decode payload: %w", err)
+	}
+	return nil
+}
+
+func parsePush(body []byte) (githost.Event, error) {
+	var p pushPayload
+	if err := decode(body, &p); err != nil {
+		return githost.Event{}, err
+	}
+	repo, err := p.Repo.repo()
+	if err != nil {
+		return githost.Event{}, err
+	}
+	branch, ok := strings.CutPrefix(p.Ref, "refs/heads/")
+	if !ok {
+		return githost.Event{}, githost.ErrIgnored // tags and other refs
+	}
+	if p.After == zeroSHA {
+		return githost.Event{Kind: githost.KindBranchDelete, Repo: repo, Branch: branch}, nil
+	}
+	ev := githost.Event{Kind: githost.KindPush, Repo: repo, Branch: branch, HeadSHA: p.After}
+	for _, c := range p.Commits {
+		author := ""
+		if c.Author != nil {
+			author = c.Author.Name
+			if author == "" {
+				author = c.Author.UserName
+			}
+		}
+		ev.Commits = append(ev.Commits, githost.Commit{SHA: c.ID, Message: c.Message, URL: c.URL, Author: author, At: c.Timestamp})
+	}
+	return ev, nil
+}
+
+func parseRef(eventType string, body []byte) (githost.Event, error) {
+	var p refPayload
+	if err := decode(body, &p); err != nil {
+		return githost.Event{}, err
+	}
+	repo, err := p.Repo.repo()
+	if err != nil {
+		return githost.Event{}, err
+	}
+	if p.RefType != "branch" || p.Ref == "" {
+		return githost.Event{}, githost.ErrIgnored
+	}
+	if eventType == "delete" {
+		return githost.Event{Kind: githost.KindBranchDelete, Repo: repo, Branch: p.Ref}, nil
+	}
+	return githost.Event{Kind: githost.KindBranchCreate, Repo: repo, Branch: p.Ref, HeadSHA: p.Sha}, nil
+}
+
+func parsePR(body []byte) (githost.Event, error) {
+	var p prPayload
+	if err := decode(body, &p); err != nil {
+		return githost.Event{}, err
+	}
+	repo, err := p.Repo.repo()
+	if err != nil {
+		return githost.Event{}, err
+	}
+	pr := p.PullRequest
+	if pr == nil || pr.Head == nil || pr.Updated == nil {
+		return githost.Event{}, errors.New("payload has no pull request")
+	}
+	var state githost.PRState
+	switch p.Action {
+	case "opened", "edited", "reopened", "synchronized":
+		state = githost.PROpen
+		if pr.Draft {
+			state = githost.PRDraft
+		}
+	case "closed":
+		state = githost.PRClosed
+		if pr.Merged {
+			state = githost.PRMerged
+		}
+	default:
+		return githost.Event{}, githost.ErrIgnored
+	}
+	return githost.Event{Kind: githost.KindPullRequest, Repo: repo, PR: &githost.PullRequest{
+		Number: pr.Number, Title: pr.Title, Body: pr.Body, HeadBranch: pr.Head.Ref, HeadSHA: pr.Head.Sha,
+		URL: pr.HTMLURL, State: state, UpdatedAt: *pr.Updated,
+	}}, nil
+}
+
+func parseRun(eventType string, body []byte) (githost.Event, error) {
+	var p actionPayload
+	if err := decode(body, &p); err != nil {
+		return githost.Event{}, err
+	}
+	if p.Run == nil {
+		return githost.Event{}, errors.New("payload has no run")
+	}
+	repo, err := p.Run.Repo.repo()
+	if err != nil {
+		return githost.Event{}, err
+	}
+	status := githost.CIPassed // success and recover
+	if eventType == "action_run_failure" {
+		status = githost.CIFailed
+	}
+	return githost.Event{Kind: githost.KindCIRun, Repo: repo, Run: &githost.CIRun{
+		ExternalID: strconv.FormatInt(p.Run.ID, 10), Name: p.Run.WorkflowID, CommitSHA: p.Run.CommitSHA,
+		URL: p.Run.HTMLURL, Status: status, UpdatedAt: p.Run.Updated,
+	}}, nil
+}
