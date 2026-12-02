@@ -15,6 +15,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/kit"
+	"github.com/askuksov/yalkos/internal/ratelimit"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
 
@@ -25,18 +26,25 @@ type Inserter interface {
 
 // Options configure the service. Now is the clock (time.Now when nil);
 // BaseURL is the public URL of the app; Queue runs the processing of received
-// events (needed by Receive and Reprocess).
+// events (needed by Receive and Reprocess). EventsPerHour caps the verified
+// events a connection may send (3600 when 0); RejectedPerHour caps how many
+// requests with a wrong signature reach its event log (60 when 0). The two
+// budgets are apart, so forged requests cannot use up the genuine one.
 type Options struct {
-	Now     func() time.Time
-	BaseURL string
-	Queue   Inserter
+	Now             func() time.Time
+	BaseURL         string
+	Queue           Inserter
+	EventsPerHour   int
+	RejectedPerHour int
 }
 
 // Service holds git connections and their links.
 type Service struct {
-	pool *pgxpool.Pool
-	q    *q.Queries
-	opts Options
+	pool     *pgxpool.Pool
+	q        *q.Queries
+	opts     Options
+	events   *ratelimit.Limiter
+	rejected *ratelimit.Limiter
 }
 
 // New builds the service.
@@ -45,7 +53,16 @@ func New(pool *pgxpool.Pool, o Options) *Service {
 		o.Now = time.Now
 	}
 	o.BaseURL = strings.TrimSuffix(o.BaseURL, "/")
-	return &Service{pool: pool, q: q.New(pool), opts: o}
+	if o.EventsPerHour <= 0 {
+		o.EventsPerHour = 3600
+	}
+	if o.RejectedPerHour <= 0 {
+		o.RejectedPerHour = 60
+	}
+	return &Service{
+		pool: pool, q: q.New(pool), opts: o,
+		events: ratelimit.New(o.EventsPerHour, o.Now), rejected: ratelimit.New(o.RejectedPerHour, o.Now),
+	}
 }
 
 // SetQueue sets the job queue after construction (the queue's worker needs the

@@ -6,20 +6,15 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/askuksov/yalkos/internal/domain/gitlink"
-	"github.com/askuksov/yalkos/internal/ratelimit"
 )
 
-const (
-	// maxGitBody caps webhook bodies from git hostings (10 MiB).
-	maxGitBody = 10 << 20
-	// gitPerHour is the number of webhook requests a connection may send per hour.
-	gitPerHour = 3600
-)
+// maxGitBody caps webhook bodies from git hostings (10 MiB). The hourly
+// budget of a connection is kept by the receiver, after the signature check.
+const maxGitBody = 10 << 20
 
 // GitReceiver takes webhooks of git hostings.
 type GitReceiver interface {
@@ -30,7 +25,7 @@ func gitStatus(w http.ResponseWriter, code int, status string) {
 	writeJSON(w, code, map[string]string{"status": status})
 }
 
-// connFromPath is the connection id of a webhook request, for the limiter.
+// connFromPath is the connection id of a webhook request.
 func connFromPath(r *http.Request) (uuid.UUID, bool) {
 	id, err := uuid.Parse(r.PathValue("id"))
 	return id, err == nil
@@ -39,7 +34,6 @@ func connFromPath(r *http.Request) (uuid.UUID, bool) {
 // gitHook serves POST /api/git/{id}. It needs no login: the signature checked
 // by the receiver is the authentication.
 func gitHook(g GitReceiver, logger *slog.Logger) http.Handler {
-	limited := ratelimit.Middleware(ratelimit.New(gitPerHour, time.Now), connFromPath)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", http.MethodPost)
@@ -51,39 +45,39 @@ func gitHook(g GitReceiver, logger *slog.Logger) http.Handler {
 			gitStatus(w, http.StatusNotFound, "not_found")
 			return
 		}
-		limited(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.ContentLength > maxGitBody {
-				gitStatus(w, http.StatusRequestEntityTooLarge, "too_large")
-				return
-			}
-			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGitBody))
-			var tooBig *http.MaxBytesError
-			if errors.As(err, &tooBig) {
-				gitStatus(w, http.StatusRequestEntityTooLarge, "too_large")
-				return
-			}
-			if err != nil {
-				gitStatus(w, http.StatusBadRequest, "bad_request")
-				return
-			}
-			res, err := g.Receive(r.Context(), id, r.Header, body)
-			if err != nil {
-				logger.Error("git webhook failed", slog.String("connection", id.String()), slog.String("error", err.Error()))
-				gitStatus(w, http.StatusInternalServerError, "error")
-				return
-			}
-			switch res {
-			case gitlink.Accepted:
-				gitStatus(w, http.StatusAccepted, "accepted")
-			case gitlink.Duplicate:
-				gitStatus(w, http.StatusAccepted, "duplicate")
-			case gitlink.Ignored:
-				gitStatus(w, http.StatusAccepted, "ignored")
-			case gitlink.Rejected:
-				gitStatus(w, http.StatusUnauthorized, "rejected")
-			default:
-				gitStatus(w, http.StatusNotFound, "not_found")
-			}
-		})).ServeHTTP(w, r)
+		if r.ContentLength > maxGitBody {
+			gitStatus(w, http.StatusRequestEntityTooLarge, "too_large")
+			return
+		}
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGitBody))
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			gitStatus(w, http.StatusRequestEntityTooLarge, "too_large")
+			return
+		}
+		if err != nil {
+			gitStatus(w, http.StatusBadRequest, "bad_request")
+			return
+		}
+		res, err := g.Receive(r.Context(), id, r.Header, body)
+		if err != nil {
+			logger.Error("git webhook failed", slog.String("connection", id.String()), slog.String("error", err.Error()))
+			gitStatus(w, http.StatusInternalServerError, "error")
+			return
+		}
+		switch res {
+		case gitlink.Accepted:
+			gitStatus(w, http.StatusAccepted, "accepted")
+		case gitlink.Duplicate:
+			gitStatus(w, http.StatusAccepted, "duplicate")
+		case gitlink.Ignored:
+			gitStatus(w, http.StatusAccepted, "ignored")
+		case gitlink.Rejected:
+			gitStatus(w, http.StatusUnauthorized, "rejected")
+		case gitlink.Limited:
+			gitStatus(w, http.StatusTooManyRequests, "limited")
+		default:
+			gitStatus(w, http.StatusNotFound, "not_found")
+		}
 	})
 }

@@ -32,6 +32,8 @@ const (
 	Rejected
 	// Unknown: no such connection, or it is disabled; nothing stored.
 	Unknown
+	// Limited: a verified event over the connection's hourly budget; nothing stored.
+	Limited
 )
 
 const (
@@ -84,13 +86,24 @@ func (s *Service) Receive(ctx context.Context, connID uuid.UUID, h http.Header, 
 			return nil
 		}
 		now := s.opts.Now()
+		eventType := cleanText(p.EventType(h), maxEventName)
+		ev := q.InsertGitEventParams{ConnectionID: c.ID, Event: eventType, ReceivedAt: now}
+		verified := p.Verify(c.Secret, h, body)
+		// Separate budgets: forged requests cannot use up the genuine one, and
+		// only a few of them are logged.
+		switch {
+		case !verified && !s.rejected.Take(c.ID).Allowed:
+			res = Rejected
+			return nil
+		case verified && !s.events.Take(c.ID).Allowed:
+			res = Limited
+			return nil
+		}
 		if err := db.TouchGitConnection(ctx, q.TouchGitConnectionParams{ID: c.ID, Now: &now}); err != nil {
 			return fmt.Errorf("touch git connection: %w", err)
 		}
-		eventType := cleanText(p.EventType(h), maxEventName)
-		ev := q.InsertGitEventParams{ConnectionID: c.ID, Event: eventType, ReceivedAt: now}
 		switch {
-		case !p.Verify(c.Secret, h, body):
+		case !verified:
 			// No delivery id: an unsigned request must not block the genuine delivery.
 			ev.Status, res = statusRejected, Rejected
 		case !p.Handles(eventType):
