@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/page"
@@ -33,6 +35,8 @@ const (
 	// maxAttachments caps the files get_issue lists; the real count is
 	// reported next to them when there are more.
 	maxAttachments = 50
+	// maxDevelopment caps the linked git objects of get_issue.
+	maxDevelopment = 50
 )
 
 type searchIn struct {
@@ -275,6 +279,18 @@ type attachmentOut struct {
 	URL  string `json:"url"`
 }
 
+// developmentOut is a linked pull request, branch or commit. Ref is "#7",
+// the branch name or the short SHA; State is set for pull requests, CI for
+// pull requests and commits with CI runs.
+type developmentOut struct {
+	Kind  string `json:"kind"`
+	Ref   string `json:"ref"`
+	Title string `json:"title"`
+	State string `json:"state,omitempty"`
+	CI    string `json:"ci,omitempty"`
+	URL   string `json:"url"`
+}
+
 type commentOut struct {
 	ID        string `json:"id"`
 	Author    string `json:"author"`
@@ -285,32 +301,34 @@ type commentOut struct {
 }
 
 type issueOut struct {
-	Identifier           string          `json:"identifier"`
-	URL                  string          `json:"url"`
-	Title                string          `json:"title"`
-	Description          string          `json:"description,omitempty"`
-	DescriptionTruncated bool            `json:"descriptionTruncated,omitempty"`
-	Project              projectRef      `json:"project"`
-	State                string          `json:"state"`
-	StateType            string          `json:"stateType"`
-	Priority             string          `json:"priority"`
-	Type                 string          `json:"type,omitempty"`
-	Labels               []string        `json:"labels,omitempty"`
-	Assignee             *personOut      `json:"assignee,omitempty"`
-	Creator              *personOut      `json:"creator,omitempty"`
-	Milestone            string          `json:"milestone,omitempty"`
-	Parent               *parentOut      `json:"parent,omitempty"`
-	SubIssues            *subIssuesOut   `json:"subIssues,omitempty"`
-	DueDate              string          `json:"dueDate,omitempty"`
-	CreatedAt            string          `json:"createdAt"`
-	UpdatedAt            string          `json:"updatedAt"`
-	CompletedAt          string          `json:"completedAt,omitempty"`
-	CanceledAt           string          `json:"canceledAt,omitempty"`
-	Attachments          []attachmentOut `json:"attachments,omitempty"`
-	AttachmentsTotal     int             `json:"attachmentsTotal,omitempty"`
-	AttachmentsTruncated bool            `json:"attachmentsTruncated,omitempty"`
-	CommentCount         int             `json:"commentCount"`
-	Comments             []commentOut    `json:"comments,omitempty"`
+	Identifier           string           `json:"identifier"`
+	URL                  string           `json:"url"`
+	Title                string           `json:"title"`
+	Description          string           `json:"description,omitempty"`
+	DescriptionTruncated bool             `json:"descriptionTruncated,omitempty"`
+	Project              projectRef       `json:"project"`
+	State                string           `json:"state"`
+	StateType            string           `json:"stateType"`
+	Priority             string           `json:"priority"`
+	Type                 string           `json:"type,omitempty"`
+	Labels               []string         `json:"labels,omitempty"`
+	Assignee             *personOut       `json:"assignee,omitempty"`
+	Creator              *personOut       `json:"creator,omitempty"`
+	Milestone            string           `json:"milestone,omitempty"`
+	Parent               *parentOut       `json:"parent,omitempty"`
+	SubIssues            *subIssuesOut    `json:"subIssues,omitempty"`
+	DueDate              string           `json:"dueDate,omitempty"`
+	CreatedAt            string           `json:"createdAt"`
+	UpdatedAt            string           `json:"updatedAt"`
+	CompletedAt          string           `json:"completedAt,omitempty"`
+	CanceledAt           string           `json:"canceledAt,omitempty"`
+	Attachments          []attachmentOut  `json:"attachments,omitempty"`
+	AttachmentsTotal     int              `json:"attachmentsTotal,omitempty"`
+	AttachmentsTruncated bool             `json:"attachmentsTruncated,omitempty"`
+	Development          []developmentOut `json:"development,omitempty"`
+	DevelopmentTruncated bool             `json:"developmentTruncated,omitempty"`
+	CommentCount         int              `json:"commentCount"`
+	Comments             []commentOut     `json:"comments,omitempty"`
 }
 
 type projectRef struct {
@@ -417,6 +435,21 @@ func (c *call) getIssue(ctx context.Context, ref string) (issueOut, error) {
 		out.Attachments = append(out.Attachments, attachmentOut{Name: a.Name, Size: a.Size, URL: c.link(attachment.URL(a))})
 	}
 
+	if c.d.Git != nil {
+		dev, err := c.d.Git.DevelopmentForIssues(ctx, []uuid.UUID{i.ID})
+		if err != nil {
+			return issueOut{}, err
+		}
+		items := dev[i.ID]
+		if len(items) > maxDevelopment {
+			out.DevelopmentTruncated = true
+			items = items[:maxDevelopment]
+		}
+		for _, it := range items {
+			out.Development = append(out.Development, developmentItemOut(it))
+		}
+	}
+
 	counts, err := c.d.Comments.Counts(ctx, []uuid.UUID{i.ID})
 	if err != nil {
 		return issueOut{}, err
@@ -429,6 +462,22 @@ func (c *call) getIssue(ctx context.Context, ref string) (issueOut, error) {
 	}
 	out.Comments = c.comments(cs.Items, maxIssueCommentBody)
 	return out, nil
+}
+
+func developmentItemOut(it gitlink.Item) developmentOut {
+	out := developmentOut{Kind: string(it.Kind), Title: it.Title, URL: it.URL}
+	switch it.Kind {
+	case gitlink.ItemPullRequest:
+		out.Ref, out.State = fmt.Sprintf("#%d", it.Number), string(it.State)
+	case gitlink.ItemBranch:
+		out.Ref = it.Branch
+	default:
+		out.Ref = it.SHA[:min(7, len(it.SHA))]
+	}
+	if it.CI != nil {
+		out.CI = string(it.CI.Status)
+	}
+	return out
 }
 
 func registerReadTools(srv *mcp.Server, d *Deps) {
@@ -477,7 +526,7 @@ func registerReadTools(srv *mcp.Server, d *Deps) {
 
 	addTool(srv, d, &mcp.Tool{
 		Name: "get_issue", Title: "Get issue", Annotations: readOnly("Get issue"),
-		Description: "Get one issue by identifier (YLK-12): all fields, the description, sub-issues, files (up to 50; attachmentsTotal and attachmentsTruncated appear when there are more) and the latest comments. Use list_comments for older comments.",
+		Description: "Get one issue by identifier (YLK-12): all fields, the description, sub-issues, files (up to 50; attachmentsTotal and attachmentsTruncated appear when there are more), linked pull requests, branches and commits (up to 50) and the latest comments. Use list_comments for older comments.",
 	}, func(ctx context.Context, c *call, in issueIn) (any, error) {
 		return c.getIssue(ctx, in.Issue)
 	})

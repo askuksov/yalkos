@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/askuksov/yalkos/internal/domain/attachment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/webhook/linearpayload"
 )
@@ -45,6 +46,29 @@ func (r *Resolver) issueOut(i issue.Issue) *Issue {
 		out.SubIssueSortOrder = &so
 	}
 	return out
+}
+
+// gitSourceType is the attachment source type of git objects; one provider so far.
+const gitSourceType = "forgejo"
+
+// gitAttachmentOut maps a linked pull request or commit: subtitle is the pull
+// request state or the short SHA.
+func gitAttachmentOut(src attachment.Attachment, it gitlink.Item) *Attachment {
+	st := gitSourceType
+	meta := map[string]any{"kind": string(it.Kind), "repository": it.Repository}
+	var sub string
+	if it.Kind == gitlink.ItemPullRequest {
+		sub = string(it.State)
+		meta["number"], meta["state"] = it.Number, string(it.State)
+	} else {
+		sub = it.SHA[:min(7, len(it.SHA))]
+		meta["sha"] = it.SHA
+	}
+	item := it
+	return &Attachment{
+		ID: it.ID.String(), Title: it.Title, URL: it.URL, Subtitle: &sub, SourceType: &st,
+		Metadata: JSONObject{V: meta}, CreatedAt: it.At, UpdatedAt: it.At, Src: src, Git: &item,
+	}
 }
 
 // attachmentOut maps an uploaded file.

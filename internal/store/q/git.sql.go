@@ -201,6 +201,33 @@ func (q *Queries) GetGitConnectionForUpdate(ctx context.Context, id uuid.UUID) (
 	return i, err
 }
 
+const getGitEvent = `-- name: GetGitEvent :one
+SELECT id, received_at, event, repository, status, error FROM git_events WHERE id = $1
+`
+
+type GetGitEventRow struct {
+	ID         uuid.UUID
+	ReceivedAt time.Time
+	Event      string
+	Repository *string
+	Status     string
+	Error      *string
+}
+
+func (q *Queries) GetGitEvent(ctx context.Context, id uuid.UUID) (GetGitEventRow, error) {
+	row := q.db.QueryRow(ctx, getGitEvent, id)
+	var i GetGitEventRow
+	err := row.Scan(
+		&i.ID,
+		&i.ReceivedAt,
+		&i.Event,
+		&i.Repository,
+		&i.Status,
+		&i.Error,
+	)
+	return i, err
+}
+
 const getGitEventForApply = `-- name: GetGitEventForApply :one
 SELECT e.id, e.connection_id, e.event, e.status, e.payload, c.provider
 FROM git_events e JOIN git_connections c ON c.id = e.connection_id

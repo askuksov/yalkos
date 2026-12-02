@@ -172,3 +172,6 @@ WHERE connection_id = $1 ORDER BY full_name, id;
 -- name: ListGitEvents :many
 SELECT id, received_at, event, repository, status, error FROM git_events
 WHERE connection_id = @connection_id ORDER BY received_at DESC, id DESC LIMIT @max_rows;
+
+-- name: GetGitEvent :one
+SELECT id, received_at, event, repository, status, error FROM git_events WHERE id = $1;

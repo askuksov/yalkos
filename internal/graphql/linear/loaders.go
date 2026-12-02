@@ -11,6 +11,7 @@ import (
 	"github.com/askuksov/yalkos/internal/authn"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/label"
@@ -37,6 +38,8 @@ type loaders struct {
 	// By issue id: its sorted label ids and its files.
 	issueLabels      *dataloadgen.Loader[uuid.UUID, []uuid.UUID]
 	issueAttachments *dataloadgen.Loader[uuid.UUID, []attachment.Attachment]
+	// By issue id: its linked branches, commits and pull requests.
+	issueDevelopment *dataloadgen.Loader[uuid.UUID, []gitlink.Item]
 
 	// Whole lists for relation filters, read once per request.
 	allUsers    memo[[]account.User]
@@ -81,6 +84,12 @@ func newLoaders(d Deps) *loaders {
 		}, func(i issue.Issue) uuid.UUID { return i.ID }), opt),
 		issueLabels:      dataloadgen.NewLoader(grouped(d.Issues.LabelIDs), opt),
 		issueAttachments: dataloadgen.NewLoader(grouped(d.Attachments.ByIssues), opt),
+		issueDevelopment: dataloadgen.NewLoader(grouped(func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]gitlink.Item, error) {
+			if d.Git == nil {
+				return nil, nil
+			}
+			return d.Git.DevelopmentForIssues(ctx, ids)
+		}), opt),
 		milestones: dataloadgen.NewLoader(byID("Milestone", func(ctx context.Context, ids []uuid.UUID) ([]milestone.Milestone, error) {
 			return d.Milestones.ByIDs(ctx, ids)
 		}, func(m milestone.Milestone) uuid.UUID { return m.ID }), opt),

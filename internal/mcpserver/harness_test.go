@@ -22,6 +22,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
 	"github.com/askuksov/yalkos/internal/domain/milestone"
@@ -88,6 +89,7 @@ func serveEnv(t *testing.T, pool *pgxpool.Pool, users testfx.Users, logger *slog
 		Accounts: accounts, Projects: projects, Issues: issues,
 		Milestones: milestone.New(pool, projects, time.Now), Labels: label.New(pool, time.Now),
 		Comments: comment.New(pool, issues, attachments, time.Now), Attachments: attachments,
+		Git:     gitlink.New(pool, gitlink.Options{BaseURL: testBase}),
 		BaseURL: base, Logger: logger,
 	}
 	srv := httptest.NewServer(Guard(base, authn.Middleware(accounts, base, quiet), NewHandler(deps)))

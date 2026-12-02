@@ -11,6 +11,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/milestone"
@@ -50,6 +51,10 @@ type loaders struct {
 	attachmentsUsed *dataloadgen.Loader[uuid.UUID, map[uuid.UUID]bool]
 	// By webhook id and page size: its newest deliveries.
 	webhookDeliveries *dataloadgen.Loader[deliveriesKey, []webhook.Delivery]
+	// By issue, milestone or comment id: the linked git objects.
+	issueDevelopment     *dataloadgen.Loader[uuid.UUID, []gitlink.Item]
+	milestoneDevelopment *dataloadgen.Loader[uuid.UUID, []gitlink.Item]
+	commentDevelopment   *dataloadgen.Loader[uuid.UUID, []gitlink.Item]
 
 	// One page of sub-issues per parent and of history entries per issue, for
 	// the page arguments (and order) of the selection.
@@ -197,13 +202,16 @@ func newLoaders(d Deps) *loaders {
 		projectOpenMilestones: dataloadgen.NewLoader(grouped(func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]milestone.Milestone, error) {
 			return d.Milestones.ByProjects(ctx, ids, false)
 		}), opt),
-		milestoneProgress: dataloadgen.NewLoader(mapped(d.Milestones.Progress), opt),
-		issueLabels:       dataloadgen.NewLoader(grouped(d.Issues.LabelIDs), opt),
-		labels:            &lazyLabels{load: loadLabelIndex(d.Labels)},
-		commentCounts:     dataloadgen.NewLoader(mapped(d.Comments.Counts), opt),
-		issueAttachments:  dataloadgen.NewLoader(grouped(d.Attachments.ByIssues), opt),
-		attachmentsUsed:   dataloadgen.NewLoader(shared(d.Attachments.UsedInText), opt),
-		webhookDeliveries: dataloadgen.NewLoader(webhookDeliveries(d), opt),
+		milestoneProgress:    dataloadgen.NewLoader(mapped(d.Milestones.Progress), opt),
+		issueLabels:          dataloadgen.NewLoader(grouped(d.Issues.LabelIDs), opt),
+		labels:               &lazyLabels{load: loadLabelIndex(d.Labels)},
+		commentCounts:        dataloadgen.NewLoader(mapped(d.Comments.Counts), opt),
+		issueAttachments:     dataloadgen.NewLoader(grouped(d.Attachments.ByIssues), opt),
+		issueDevelopment:     dataloadgen.NewLoader(grouped(development(d.Git, (*gitlink.Service).DevelopmentForIssues)), opt),
+		milestoneDevelopment: dataloadgen.NewLoader(grouped(development(d.Git, (*gitlink.Service).DevelopmentForMilestones)), opt),
+		commentDevelopment:   dataloadgen.NewLoader(grouped(development(d.Git, (*gitlink.Service).DevelopmentForComments)), opt),
+		attachmentsUsed:      dataloadgen.NewLoader(shared(d.Attachments.UsedInText), opt),
+		webhookDeliveries:    dataloadgen.NewLoader(webhookDeliveries(d), opt),
 		children: dataloadgen.NewLoader(pagedBatch(
 			func(k childrenKey) uuid.UUID { return k.parent },
 			func(k childrenKey) childrenGroup { return k.childrenGroup },
@@ -273,6 +281,16 @@ func mapped[T any](fetch func(context.Context, []uuid.UUID) (map[uuid.UUID]T, er
 
 // grouped adapts a fetch returning lists per key; a key without rows gets an
 // empty list.
+// development binds a gitlink read to the service; without one nothing is linked.
+func development(g *gitlink.Service, read func(*gitlink.Service, context.Context, []uuid.UUID) (map[uuid.UUID][]gitlink.Item, error)) func(context.Context, []uuid.UUID) (map[uuid.UUID][]gitlink.Item, error) {
+	return func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]gitlink.Item, error) {
+		if g == nil {
+			return nil, nil
+		}
+		return read(g, ctx, ids)
+	}
+}
+
 func grouped[T any](fetch func(context.Context, []uuid.UUID) (map[uuid.UUID][]T, error)) func(context.Context, []uuid.UUID) ([][]T, []error) {
 	return func(ctx context.Context, keys []uuid.UUID) ([][]T, []error) {
 		values := make([][]T, len(keys))

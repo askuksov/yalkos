@@ -10,6 +10,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/label"
@@ -29,6 +30,8 @@ type Deps struct {
 	Comments    *comment.Service
 	Attachments *attachment.Service
 	Webhooks    *webhook.Service
+	// Git lists the pull requests and commits linked to issues (nil = none).
+	Git *gitlink.Service
 	// BaseURL is the public URL used in links.
 	BaseURL *url.URL
 	Logger  *slog.Logger

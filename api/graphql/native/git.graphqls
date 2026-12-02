@@ -1,0 +1,119 @@
+# Git hostings: connections (admins) and the branches, commits and pull
+# requests linked to issues, milestones and comments.
+
+enum GitProvider { FORGEJO }
+enum GitItemKind { PULL_REQUEST BRANCH COMMIT }
+enum GitPullRequestState { OPEN DRAFT MERGED CLOSED }
+enum GitCIStatus { QUEUED RUNNING PASSED FAILED CANCELED SKIPPED }
+enum GitEventStatus { PENDING PROCESSED IGNORED REJECTED FAILED }
+
+"The newest report of one CI workflow."
+type GitCIRun {
+  name: String!
+  status: GitCIStatus!
+  url: String!
+}
+
+"CI of a commit: the worst status of its workflows and the link to that run."
+type GitCI {
+  status: GitCIStatus!
+  url: String!
+  runs: [GitCIRun!]!
+}
+
+"A branch, commit or pull request that mentions an issue, milestone or comment."
+type GitItem {
+  id: ID!
+  kind: GitItemKind!
+  repository: String!
+  repositoryUrl: String!
+  "Pull request title, branch name or the first line of the commit message."
+  title: String!
+  "Head branch of a pull request, or the branch itself."
+  branch: String
+  "Commit SHA, or the head commit of a pull request."
+  sha: String
+  "Pull requests only."
+  number: Int
+  "Pull requests only."
+  state: GitPullRequestState
+  url: String!
+  at: Time!
+  "Commits and pull requests that have CI runs."
+  ci: GitCI
+}
+
+type GitRepository {
+  id: ID!
+  fullName: String!
+  url: String!
+  lastEventAt: Time
+}
+
+type GitEvent {
+  id: ID!
+  receivedAt: Time!
+  event: String!
+  repository: String
+  status: GitEventStatus!
+  error: String
+}
+
+type GitConnection {
+  id: ID!
+  name: String!
+  provider: GitProvider!
+  enabled: Boolean!
+  "Where the hosting sends the events."
+  webhookUrl: String!
+  createdAt: Time!
+  lastEventAt: Time
+  repositories: [GitRepository!]!
+  "Newest first, at most 100."
+  events(first: Int = 50): [GitEvent!]!
+}
+
+"A new connection with its secret, shown only here."
+type GitConnectionCreated {
+  connection: GitConnection!
+  secret: String!
+}
+
+input CreateGitConnectionInput {
+  name: String!
+  provider: GitProvider!
+}
+
+input UpdateGitConnectionInput {
+  name: String
+  enabled: Boolean
+}
+
+extend type Issue {
+  development: [GitItem!]!
+}
+
+extend type Milestone {
+  development: [GitItem!]!
+}
+
+extend type Comment {
+  development: [GitItem!]!
+}
+
+extend type Query {
+  "Owners and Admins."
+  gitConnections: [GitConnection!]!
+  "Owners and Admins."
+  gitConnection(id: ID!): GitConnection!
+}
+
+extend type Mutation {
+  createGitConnection(input: CreateGitConnectionInput!): GitConnectionCreated!
+  updateGitConnection(id: ID!, input: UpdateGitConnectionInput!): GitConnection!
+  "Returns the new secret, shown only here."
+  rotateGitConnectionSecret(id: ID!): String!
+  deleteGitConnection(id: ID!): Boolean!
+  "Queues a failed event again."
+  reprocessGitEvent(id: ID!): GitEvent!
+}
