@@ -30,6 +30,7 @@ type Config = graphql.Config[ResolverRoot, DirectiveRoot, ComplexityRoot]
 type ResolverRoot interface {
 	Attachment() AttachmentResolver
 	Comment() CommentResolver
+	GitConnection() GitConnectionResolver
 	HistoryEntry() HistoryEntryResolver
 	Issue() IssueResolver
 	IssueConnection() IssueConnectionResolver
@@ -68,13 +69,14 @@ type ComplexityRoot struct {
 	}
 
 	Comment struct {
-		Author    func(childComplexity int) int
-		Body      func(childComplexity int) int
-		CreatedAt func(childComplexity int) int
-		EditedAt  func(childComplexity int) int
-		ID        func(childComplexity int) int
-		Issue     func(childComplexity int) int
-		UpdatedAt func(childComplexity int) int
+		Author      func(childComplexity int) int
+		Body        func(childComplexity int) int
+		CreatedAt   func(childComplexity int) int
+		Development func(childComplexity int) int
+		EditedAt    func(childComplexity int) int
+		ID          func(childComplexity int) int
+		Issue       func(childComplexity int) int
+		UpdatedAt   func(childComplexity int) int
 	}
 
 	CommentConnection struct {
@@ -102,6 +104,66 @@ type ComplexityRoot struct {
 		Field func(childComplexity int) int
 		From  func(childComplexity int) int
 		To    func(childComplexity int) int
+	}
+
+	GitCI struct {
+		Runs   func(childComplexity int) int
+		Status func(childComplexity int) int
+		URL    func(childComplexity int) int
+	}
+
+	GitCIRun struct {
+		Name   func(childComplexity int) int
+		Status func(childComplexity int) int
+		URL    func(childComplexity int) int
+	}
+
+	GitConnection struct {
+		CreatedAt    func(childComplexity int) int
+		Enabled      func(childComplexity int) int
+		Events       func(childComplexity int, first *int) int
+		ID           func(childComplexity int) int
+		LastEventAt  func(childComplexity int) int
+		Name         func(childComplexity int) int
+		Provider     func(childComplexity int) int
+		Repositories func(childComplexity int) int
+		WebhookURL   func(childComplexity int) int
+	}
+
+	GitConnectionCreated struct {
+		Connection func(childComplexity int) int
+		Secret     func(childComplexity int) int
+	}
+
+	GitEvent struct {
+		Error      func(childComplexity int) int
+		Event      func(childComplexity int) int
+		ID         func(childComplexity int) int
+		ReceivedAt func(childComplexity int) int
+		Repository func(childComplexity int) int
+		Status     func(childComplexity int) int
+	}
+
+	GitItem struct {
+		At            func(childComplexity int) int
+		Branch        func(childComplexity int) int
+		Ci            func(childComplexity int) int
+		ID            func(childComplexity int) int
+		Kind          func(childComplexity int) int
+		Number        func(childComplexity int) int
+		Repository    func(childComplexity int) int
+		RepositoryURL func(childComplexity int) int
+		Sha           func(childComplexity int) int
+		State         func(childComplexity int) int
+		Title         func(childComplexity int) int
+		URL           func(childComplexity int) int
+	}
+
+	GitRepository struct {
+		FullName    func(childComplexity int) int
+		ID          func(childComplexity int) int
+		LastEventAt func(childComplexity int) int
+		URL         func(childComplexity int) int
 	}
 
 	HistoryConnection struct {
@@ -148,6 +210,7 @@ type ComplexityRoot struct {
 		CreatedAt        func(childComplexity int) int
 		Creator          func(childComplexity int) int
 		Description      func(childComplexity int) int
+		Development      func(childComplexity int) int
 		DueDate          func(childComplexity int) int
 		History          func(childComplexity int, first *int, after *string, last *int, before *string) int
 		ID               func(childComplexity int) int
@@ -204,6 +267,7 @@ type ComplexityRoot struct {
 		CreatedAt       func(childComplexity int) int
 		CreatedBy       func(childComplexity int) int
 		Description     func(childComplexity int) int
+		Development     func(childComplexity int) int
 		ID              func(childComplexity int) int
 		Issues          func(childComplexity int, filter *IssueFilter, orderBy *IssueOrder, first *int, after *string, last *int, before *string) int
 		Lead            func(childComplexity int) int
@@ -218,49 +282,54 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
-		AcceptInvite        func(childComplexity int, input AcceptInviteInput) int
-		AddProjectMember    func(childComplexity int, projectID string, userID string) int
-		ArchiveProject      func(childComplexity int, id string) int
-		ChangePassword      func(childComplexity int, current string, next string) int
-		CreateAPIKey        func(childComplexity int, name string) int
-		CreateComment       func(childComplexity int, issueID string, body string, attachmentIds []string) int
-		CreateInvite        func(childComplexity int, role Role, expiresInDays *int) int
-		CreateIssue         func(childComplexity int, input CreateIssueInput) int
-		CreateLabel         func(childComplexity int, input CreateLabelInput) int
-		CreateMilestone     func(childComplexity int, projectID string, input CreateMilestoneInput) int
-		CreateProject       func(childComplexity int, input CreateProjectInput) int
-		CreateState         func(childComplexity int, projectID string, input CreateStateInput) int
-		CreateWebhook       func(childComplexity int, input CreateWebhookInput) int
-		DeleteAttachment    func(childComplexity int, id string) int
-		DeleteComment       func(childComplexity int, id string) int
-		DeleteIssue         func(childComplexity int, id string) int
-		DeleteLabel         func(childComplexity int, id string) int
-		DeleteMilestone     func(childComplexity int, id string) int
-		DeleteProject       func(childComplexity int, id string, confirmKey string) int
-		DeleteState         func(childComplexity int, id string, moveIssuesTo *string) int
-		DeleteWebhook       func(childComplexity int, id string) int
-		Login               func(childComplexity int, email string, password string) int
-		Logout              func(childComplexity int) int
-		MoveIssue           func(childComplexity int, id string, projectID string, stateID *string) int
-		RemoveProjectMember func(childComplexity int, projectID string, userID string) int
-		ReorderMilestones   func(childComplexity int, projectID string, milestoneIds []string) int
-		ReorderStates       func(childComplexity int, projectID string, stateIds []string) int
-		RevokeAPIKey        func(childComplexity int, id string) int
-		RevokeInvite        func(childComplexity int, id string) int
-		RotateWebhookSecret func(childComplexity int, id string) int
-		SetDefaultType      func(childComplexity int, labelID *string) int
-		SetMemberDisabled   func(childComplexity int, userID string, disabled bool) int
-		Setup               func(childComplexity int, input SetupInput) int
-		TestWebhook         func(childComplexity int, id string) int
-		UnarchiveProject    func(childComplexity int, id string) int
-		UpdateComment       func(childComplexity int, id string, body string) int
-		UpdateIssue         func(childComplexity int, id string, input UpdateIssueInput) int
-		UpdateLabel         func(childComplexity int, id string, input UpdateLabelInput) int
-		UpdateMemberRole    func(childComplexity int, userID string, role Role) int
-		UpdateMilestone     func(childComplexity int, id string, input UpdateMilestoneInput) int
-		UpdateProject       func(childComplexity int, id string, input UpdateProjectInput) int
-		UpdateState         func(childComplexity int, id string, input UpdateStateInput) int
-		UpdateWebhook       func(childComplexity int, id string, input UpdateWebhookInput) int
+		AcceptInvite              func(childComplexity int, input AcceptInviteInput) int
+		AddProjectMember          func(childComplexity int, projectID string, userID string) int
+		ArchiveProject            func(childComplexity int, id string) int
+		ChangePassword            func(childComplexity int, current string, next string) int
+		CreateAPIKey              func(childComplexity int, name string) int
+		CreateComment             func(childComplexity int, issueID string, body string, attachmentIds []string) int
+		CreateGitConnection       func(childComplexity int, input CreateGitConnectionInput) int
+		CreateInvite              func(childComplexity int, role Role, expiresInDays *int) int
+		CreateIssue               func(childComplexity int, input CreateIssueInput) int
+		CreateLabel               func(childComplexity int, input CreateLabelInput) int
+		CreateMilestone           func(childComplexity int, projectID string, input CreateMilestoneInput) int
+		CreateProject             func(childComplexity int, input CreateProjectInput) int
+		CreateState               func(childComplexity int, projectID string, input CreateStateInput) int
+		CreateWebhook             func(childComplexity int, input CreateWebhookInput) int
+		DeleteAttachment          func(childComplexity int, id string) int
+		DeleteComment             func(childComplexity int, id string) int
+		DeleteGitConnection       func(childComplexity int, id string) int
+		DeleteIssue               func(childComplexity int, id string) int
+		DeleteLabel               func(childComplexity int, id string) int
+		DeleteMilestone           func(childComplexity int, id string) int
+		DeleteProject             func(childComplexity int, id string, confirmKey string) int
+		DeleteState               func(childComplexity int, id string, moveIssuesTo *string) int
+		DeleteWebhook             func(childComplexity int, id string) int
+		Login                     func(childComplexity int, email string, password string) int
+		Logout                    func(childComplexity int) int
+		MoveIssue                 func(childComplexity int, id string, projectID string, stateID *string) int
+		RemoveProjectMember       func(childComplexity int, projectID string, userID string) int
+		ReorderMilestones         func(childComplexity int, projectID string, milestoneIds []string) int
+		ReorderStates             func(childComplexity int, projectID string, stateIds []string) int
+		ReprocessGitEvent         func(childComplexity int, id string) int
+		RevokeAPIKey              func(childComplexity int, id string) int
+		RevokeInvite              func(childComplexity int, id string) int
+		RotateGitConnectionSecret func(childComplexity int, id string) int
+		RotateWebhookSecret       func(childComplexity int, id string) int
+		SetDefaultType            func(childComplexity int, labelID *string) int
+		SetMemberDisabled         func(childComplexity int, userID string, disabled bool) int
+		Setup                     func(childComplexity int, input SetupInput) int
+		TestWebhook               func(childComplexity int, id string) int
+		UnarchiveProject          func(childComplexity int, id string) int
+		UpdateComment             func(childComplexity int, id string, body string) int
+		UpdateGitConnection       func(childComplexity int, id string, input UpdateGitConnectionInput) int
+		UpdateIssue               func(childComplexity int, id string, input UpdateIssueInput) int
+		UpdateLabel               func(childComplexity int, id string, input UpdateLabelInput) int
+		UpdateMemberRole          func(childComplexity int, userID string, role Role) int
+		UpdateMilestone           func(childComplexity int, id string, input UpdateMilestoneInput) int
+		UpdateProject             func(childComplexity int, id string, input UpdateProjectInput) int
+		UpdateState               func(childComplexity int, id string, input UpdateStateInput) int
+		UpdateWebhook             func(childComplexity int, id string, input UpdateWebhookInput) int
 	}
 
 	PageInfo struct {
@@ -303,21 +372,23 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
-		APIKeys       func(childComplexity int) int
-		Invites       func(childComplexity int) int
-		Issue         func(childComplexity int, id string) int
-		Issues        func(childComplexity int, filter *IssueFilter, orderBy *IssueOrder, first *int, after *string, last *int, before *string) int
-		LabelSettings func(childComplexity int) int
-		Labels        func(childComplexity int) int
-		Limits        func(childComplexity int) int
-		Members       func(childComplexity int) int
-		Milestone     func(childComplexity int, id string) int
-		Project       func(childComplexity int, id string) int
-		Projects      func(childComplexity int, includeArchived *bool, first *int, after *string, last *int, before *string) int
-		SetupStatus   func(childComplexity int) int
-		Viewer        func(childComplexity int) int
-		Webhook       func(childComplexity int, id string) int
-		Webhooks      func(childComplexity int) int
+		APIKeys        func(childComplexity int) int
+		GitConnection  func(childComplexity int, id string) int
+		GitConnections func(childComplexity int) int
+		Invites        func(childComplexity int) int
+		Issue          func(childComplexity int, id string) int
+		Issues         func(childComplexity int, filter *IssueFilter, orderBy *IssueOrder, first *int, after *string, last *int, before *string) int
+		LabelSettings  func(childComplexity int) int
+		Labels         func(childComplexity int) int
+		Limits         func(childComplexity int) int
+		Members        func(childComplexity int) int
+		Milestone      func(childComplexity int, id string) int
+		Project        func(childComplexity int, id string) int
+		Projects       func(childComplexity int, includeArchived *bool, first *int, after *string, last *int, before *string) int
+		SetupStatus    func(childComplexity int) int
+		Viewer         func(childComplexity int) int
+		Webhook        func(childComplexity int, id string) int
+		Webhooks       func(childComplexity int) int
 	}
 
 	SetupStatus struct {
@@ -399,6 +470,11 @@ type CommentResolver interface {
 	Author(ctx context.Context, obj *Comment) (*User, error)
 
 	Issue(ctx context.Context, obj *Comment) (*Issue, error)
+	Development(ctx context.Context, obj *Comment) ([]GitItem, error)
+}
+type GitConnectionResolver interface {
+	Repositories(ctx context.Context, obj *GitConnection) ([]GitRepository, error)
+	Events(ctx context.Context, obj *GitConnection, first *int) ([]GitEvent, error)
 }
 type HistoryEntryResolver interface {
 	Actor(ctx context.Context, obj *HistoryEntry) (*User, error)
@@ -418,6 +494,7 @@ type IssueResolver interface {
 	Comments(ctx context.Context, obj *Issue, first *int, after *string, last *int, before *string) (*CommentConnection, error)
 	CommentCount(ctx context.Context, obj *Issue) (int, error)
 	Timeline(ctx context.Context, obj *Issue, first *int, after *string, last *int, before *string) (*TimelineConnection, error)
+	Development(ctx context.Context, obj *Issue) ([]GitItem, error)
 	Labels(ctx context.Context, obj *Issue) ([]Label, error)
 	Type(ctx context.Context, obj *Issue) (*Label, error)
 	Milestone(ctx context.Context, obj *Issue) (*Milestone, error)
@@ -443,6 +520,7 @@ type MilestoneResolver interface {
 	CreatedBy(ctx context.Context, obj *Milestone) (*User, error)
 
 	Issues(ctx context.Context, obj *Milestone, filter *IssueFilter, orderBy *IssueOrder, first *int, after *string, last *int, before *string) (*IssueConnection, error)
+	Development(ctx context.Context, obj *Milestone) ([]GitItem, error)
 }
 type MutationResolver interface {
 	Setup(ctx context.Context, input SetupInput) (*User, error)
@@ -460,6 +538,11 @@ type MutationResolver interface {
 	CreateComment(ctx context.Context, issueID string, body string, attachmentIds []string) (*Comment, error)
 	UpdateComment(ctx context.Context, id string, body string) (*Comment, error)
 	DeleteComment(ctx context.Context, id string) (bool, error)
+	CreateGitConnection(ctx context.Context, input CreateGitConnectionInput) (*GitConnectionCreated, error)
+	UpdateGitConnection(ctx context.Context, id string, input UpdateGitConnectionInput) (*GitConnection, error)
+	RotateGitConnectionSecret(ctx context.Context, id string) (string, error)
+	DeleteGitConnection(ctx context.Context, id string) (bool, error)
+	ReprocessGitEvent(ctx context.Context, id string) (*GitEvent, error)
 	CreateIssue(ctx context.Context, input CreateIssueInput) (*Issue, error)
 	UpdateIssue(ctx context.Context, id string, input UpdateIssueInput) (*Issue, error)
 	MoveIssue(ctx context.Context, id string, projectID string, stateID *string) (*Issue, error)
@@ -502,6 +585,8 @@ type QueryResolver interface {
 	Invites(ctx context.Context) ([]Invite, error)
 	APIKeys(ctx context.Context) ([]APIKey, error)
 	Limits(ctx context.Context) (*Limits, error)
+	GitConnections(ctx context.Context) ([]GitConnection, error)
+	GitConnection(ctx context.Context, id string) (*GitConnection, error)
 	Issue(ctx context.Context, id string) (*Issue, error)
 	Issues(ctx context.Context, filter *IssueFilter, orderBy *IssueOrder, first *int, after *string, last *int, before *string) (*IssueConnection, error)
 	Labels(ctx context.Context) ([]Label, error)
@@ -645,6 +730,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Comment.CreatedAt(childComplexity), true
+	case "Comment.development":
+		if e.ComplexityRoot.Comment.Development == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Comment.Development(childComplexity), true
 	case "Comment.editedAt":
 		if e.ComplexityRoot.Comment.EditedAt == nil {
 			break
@@ -746,6 +837,252 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.FieldChange.To(childComplexity), true
+
+	case "GitCI.runs":
+		if e.ComplexityRoot.GitCI.Runs == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitCI.Runs(childComplexity), true
+	case "GitCI.status":
+		if e.ComplexityRoot.GitCI.Status == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitCI.Status(childComplexity), true
+	case "GitCI.url":
+		if e.ComplexityRoot.GitCI.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitCI.URL(childComplexity), true
+
+	case "GitCIRun.name":
+		if e.ComplexityRoot.GitCIRun.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitCIRun.Name(childComplexity), true
+	case "GitCIRun.status":
+		if e.ComplexityRoot.GitCIRun.Status == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitCIRun.Status(childComplexity), true
+	case "GitCIRun.url":
+		if e.ComplexityRoot.GitCIRun.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitCIRun.URL(childComplexity), true
+
+	case "GitConnection.createdAt":
+		if e.ComplexityRoot.GitConnection.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitConnection.CreatedAt(childComplexity), true
+	case "GitConnection.enabled":
+		if e.ComplexityRoot.GitConnection.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitConnection.Enabled(childComplexity), true
+	case "GitConnection.events":
+		if e.ComplexityRoot.GitConnection.Events == nil {
+			break
+		}
+
+		args, err := ec.field_GitConnection_events_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.GitConnection.Events(childComplexity, args["first"].(*int)), true
+	case "GitConnection.id":
+		if e.ComplexityRoot.GitConnection.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitConnection.ID(childComplexity), true
+	case "GitConnection.lastEventAt":
+		if e.ComplexityRoot.GitConnection.LastEventAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitConnection.LastEventAt(childComplexity), true
+	case "GitConnection.name":
+		if e.ComplexityRoot.GitConnection.Name == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitConnection.Name(childComplexity), true
+	case "GitConnection.provider":
+		if e.ComplexityRoot.GitConnection.Provider == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitConnection.Provider(childComplexity), true
+	case "GitConnection.repositories":
+		if e.ComplexityRoot.GitConnection.Repositories == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitConnection.Repositories(childComplexity), true
+	case "GitConnection.webhookUrl":
+		if e.ComplexityRoot.GitConnection.WebhookURL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitConnection.WebhookURL(childComplexity), true
+
+	case "GitConnectionCreated.connection":
+		if e.ComplexityRoot.GitConnectionCreated.Connection == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitConnectionCreated.Connection(childComplexity), true
+	case "GitConnectionCreated.secret":
+		if e.ComplexityRoot.GitConnectionCreated.Secret == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitConnectionCreated.Secret(childComplexity), true
+
+	case "GitEvent.error":
+		if e.ComplexityRoot.GitEvent.Error == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitEvent.Error(childComplexity), true
+	case "GitEvent.event":
+		if e.ComplexityRoot.GitEvent.Event == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitEvent.Event(childComplexity), true
+	case "GitEvent.id":
+		if e.ComplexityRoot.GitEvent.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitEvent.ID(childComplexity), true
+	case "GitEvent.receivedAt":
+		if e.ComplexityRoot.GitEvent.ReceivedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitEvent.ReceivedAt(childComplexity), true
+	case "GitEvent.repository":
+		if e.ComplexityRoot.GitEvent.Repository == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitEvent.Repository(childComplexity), true
+	case "GitEvent.status":
+		if e.ComplexityRoot.GitEvent.Status == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitEvent.Status(childComplexity), true
+
+	case "GitItem.at":
+		if e.ComplexityRoot.GitItem.At == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitItem.At(childComplexity), true
+	case "GitItem.branch":
+		if e.ComplexityRoot.GitItem.Branch == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitItem.Branch(childComplexity), true
+	case "GitItem.ci":
+		if e.ComplexityRoot.GitItem.Ci == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitItem.Ci(childComplexity), true
+	case "GitItem.id":
+		if e.ComplexityRoot.GitItem.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitItem.ID(childComplexity), true
+	case "GitItem.kind":
+		if e.ComplexityRoot.GitItem.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitItem.Kind(childComplexity), true
+	case "GitItem.number":
+		if e.ComplexityRoot.GitItem.Number == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitItem.Number(childComplexity), true
+	case "GitItem.repository":
+		if e.ComplexityRoot.GitItem.Repository == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitItem.Repository(childComplexity), true
+	case "GitItem.repositoryUrl":
+		if e.ComplexityRoot.GitItem.RepositoryURL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitItem.RepositoryURL(childComplexity), true
+	case "GitItem.sha":
+		if e.ComplexityRoot.GitItem.Sha == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitItem.Sha(childComplexity), true
+	case "GitItem.state":
+		if e.ComplexityRoot.GitItem.State == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitItem.State(childComplexity), true
+	case "GitItem.title":
+		if e.ComplexityRoot.GitItem.Title == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitItem.Title(childComplexity), true
+	case "GitItem.url":
+		if e.ComplexityRoot.GitItem.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitItem.URL(childComplexity), true
+
+	case "GitRepository.fullName":
+		if e.ComplexityRoot.GitRepository.FullName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitRepository.FullName(childComplexity), true
+	case "GitRepository.id":
+		if e.ComplexityRoot.GitRepository.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitRepository.ID(childComplexity), true
+	case "GitRepository.lastEventAt":
+		if e.ComplexityRoot.GitRepository.LastEventAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitRepository.LastEventAt(childComplexity), true
+	case "GitRepository.url":
+		if e.ComplexityRoot.GitRepository.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.GitRepository.URL(childComplexity), true
 
 	case "HistoryConnection.edges":
 		if e.ComplexityRoot.HistoryConnection.Edges == nil {
@@ -930,6 +1267,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Issue.Description(childComplexity), true
+	case "Issue.development":
+		if e.ComplexityRoot.Issue.Development == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Issue.Development(childComplexity), true
 	case "Issue.dueDate":
 		if e.ComplexityRoot.Issue.DueDate == nil {
 			break
@@ -1174,6 +1517,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Milestone.Description(childComplexity), true
+	case "Milestone.development":
+		if e.ComplexityRoot.Milestone.Development == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Milestone.Development(childComplexity), true
 	case "Milestone.id":
 		if e.ComplexityRoot.Milestone.ID == nil {
 			break
@@ -1312,6 +1661,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateComment(childComplexity, args["issueId"].(string), args["body"].(string), args["attachmentIds"].([]string)), true
+	case "Mutation.createGitConnection":
+		if e.ComplexityRoot.Mutation.CreateGitConnection == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createGitConnection_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateGitConnection(childComplexity, args["input"].(CreateGitConnectionInput)), true
 	case "Mutation.createInvite":
 		if e.ComplexityRoot.Mutation.CreateInvite == nil {
 			break
@@ -1411,6 +1771,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.DeleteComment(childComplexity, args["id"].(string)), true
+	case "Mutation.deleteGitConnection":
+		if e.ComplexityRoot.Mutation.DeleteGitConnection == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_deleteGitConnection_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.DeleteGitConnection(childComplexity, args["id"].(string)), true
 	case "Mutation.deleteIssue":
 		if e.ComplexityRoot.Mutation.DeleteIssue == nil {
 			break
@@ -1538,6 +1909,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ReorderStates(childComplexity, args["projectId"].(string), args["stateIds"].([]string)), true
+	case "Mutation.reprocessGitEvent":
+		if e.ComplexityRoot.Mutation.ReprocessGitEvent == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_reprocessGitEvent_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ReprocessGitEvent(childComplexity, args["id"].(string)), true
 	case "Mutation.revokeApiKey":
 		if e.ComplexityRoot.Mutation.RevokeAPIKey == nil {
 			break
@@ -1560,6 +1942,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RevokeInvite(childComplexity, args["id"].(string)), true
+	case "Mutation.rotateGitConnectionSecret":
+		if e.ComplexityRoot.Mutation.RotateGitConnectionSecret == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_rotateGitConnectionSecret_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RotateGitConnectionSecret(childComplexity, args["id"].(string)), true
 	case "Mutation.rotateWebhookSecret":
 		if e.ComplexityRoot.Mutation.RotateWebhookSecret == nil {
 			break
@@ -1637,6 +2030,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.UpdateComment(childComplexity, args["id"].(string), args["body"].(string)), true
+	case "Mutation.updateGitConnection":
+		if e.ComplexityRoot.Mutation.UpdateGitConnection == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_updateGitConnection_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.UpdateGitConnection(childComplexity, args["id"].(string), args["input"].(UpdateGitConnectionInput)), true
 	case "Mutation.updateIssue":
 		if e.ComplexityRoot.Mutation.UpdateIssue == nil {
 			break
@@ -1875,6 +2279,23 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.APIKeys(childComplexity), true
+	case "Query.gitConnection":
+		if e.ComplexityRoot.Query.GitConnection == nil {
+			break
+		}
+
+		args, err := ec.field_Query_gitConnection_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.GitConnection(childComplexity, args["id"].(string)), true
+	case "Query.gitConnections":
+		if e.ComplexityRoot.Query.GitConnections == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.GitConnections(childComplexity), true
 
 	case "Query.invites":
 		if e.ComplexityRoot.Query.Invites == nil {
@@ -2277,6 +2698,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 	inputUnmarshalers := func() *graphql.InputUnmarshalerIndex {
 		return graphql.NewInputUnmarshalerIndex(
 			graphql.NewInputUnmarshaler("AcceptInviteInput", ec.unmarshalInputAcceptInviteInput),
+			graphql.NewInputUnmarshaler("CreateGitConnectionInput", ec.unmarshalInputCreateGitConnectionInput),
 			graphql.NewInputUnmarshaler("CreateIssueInput", ec.unmarshalInputCreateIssueInput),
 			graphql.NewInputUnmarshaler("CreateLabelInput", ec.unmarshalInputCreateLabelInput),
 			graphql.NewInputUnmarshaler("CreateMilestoneInput", ec.unmarshalInputCreateMilestoneInput),
@@ -2292,6 +2714,7 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 			graphql.NewInputUnmarshaler("SetupInput", ec.unmarshalInputSetupInput),
 			graphql.NewInputUnmarshaler("StateTypeComparator", ec.unmarshalInputStateTypeComparator),
 			graphql.NewInputUnmarshaler("TypeComparator", ec.unmarshalInputTypeComparator),
+			graphql.NewInputUnmarshaler("UpdateGitConnectionInput", ec.unmarshalInputUpdateGitConnectionInput),
 			graphql.NewInputUnmarshaler("UpdateIssueInput", ec.unmarshalInputUpdateIssueInput),
 			graphql.NewInputUnmarshaler("UpdateLabelInput", ec.unmarshalInputUpdateLabelInput),
 			graphql.NewInputUnmarshaler("UpdateMilestoneInput", ec.unmarshalInputUpdateMilestoneInput),
@@ -2466,6 +2889,126 @@ extend type Mutation {
   updateComment(id: ID!, body: String!): Comment!
   "The author, Owner or Admin; the text is gone for good."
   deleteComment(id: ID!): Boolean!
+}
+`, BuiltIn: false},
+	{Name: "../../../api/graphql/native/git.graphqls", Input: `# Git hostings: connections (admins) and the branches, commits and pull
+# requests linked to issues, milestones and comments.
+
+enum GitProvider { FORGEJO }
+enum GitItemKind { PULL_REQUEST BRANCH COMMIT }
+enum GitPullRequestState { OPEN DRAFT MERGED CLOSED }
+enum GitCIStatus { QUEUED RUNNING PASSED FAILED CANCELED SKIPPED }
+enum GitEventStatus { PENDING PROCESSED IGNORED REJECTED FAILED }
+
+"The newest report of one CI workflow."
+type GitCIRun {
+  name: String!
+  status: GitCIStatus!
+  url: String!
+}
+
+"CI of a commit: the worst status of its workflows and the link to that run."
+type GitCI {
+  status: GitCIStatus!
+  url: String!
+  runs: [GitCIRun!]!
+}
+
+"A branch, commit or pull request that mentions an issue, milestone or comment."
+type GitItem {
+  id: ID!
+  kind: GitItemKind!
+  repository: String!
+  repositoryUrl: String!
+  "Pull request title, branch name or the first line of the commit message."
+  title: String!
+  "Head branch of a pull request, or the branch itself."
+  branch: String
+  "Commit SHA, or the head commit of a pull request."
+  sha: String
+  "Pull requests only."
+  number: Int
+  "Pull requests only."
+  state: GitPullRequestState
+  url: String!
+  at: Time!
+  "Commits and pull requests that have CI runs."
+  ci: GitCI
+}
+
+type GitRepository {
+  id: ID!
+  fullName: String!
+  url: String!
+  lastEventAt: Time
+}
+
+type GitEvent {
+  id: ID!
+  receivedAt: Time!
+  event: String!
+  repository: String
+  status: GitEventStatus!
+  error: String
+}
+
+type GitConnection {
+  id: ID!
+  name: String!
+  provider: GitProvider!
+  enabled: Boolean!
+  "Where the hosting sends the events."
+  webhookUrl: String!
+  createdAt: Time!
+  lastEventAt: Time
+  repositories: [GitRepository!]!
+  "Newest first, at most 100."
+  events(first: Int = 50): [GitEvent!]!
+}
+
+"A new connection with its secret, shown only here."
+type GitConnectionCreated {
+  connection: GitConnection!
+  secret: String!
+}
+
+input CreateGitConnectionInput {
+  name: String!
+  provider: GitProvider!
+}
+
+input UpdateGitConnectionInput {
+  name: String
+  enabled: Boolean
+}
+
+extend type Issue {
+  development: [GitItem!]!
+}
+
+extend type Milestone {
+  development: [GitItem!]!
+}
+
+extend type Comment {
+  development: [GitItem!]!
+}
+
+extend type Query {
+  "Owners and Admins."
+  gitConnections: [GitConnection!]!
+  "Owners and Admins."
+  gitConnection(id: ID!): GitConnection!
+}
+
+extend type Mutation {
+  createGitConnection(input: CreateGitConnectionInput!): GitConnectionCreated!
+  updateGitConnection(id: ID!, input: UpdateGitConnectionInput!): GitConnection!
+  "Returns the new secret, shown only here."
+  rotateGitConnectionSecret(id: ID!): String!
+  deleteGitConnection(id: ID!): Boolean!
+  "Queues a failed event again."
+  reprocessGitEvent(id: ID!): GitEvent!
 }
 `, BuiltIn: false},
 	{Name: "../../../api/graphql/native/issues.graphqls", Input: `# Issues, sub-issues, filters and change history.
@@ -3186,6 +3729,8 @@ func (ec *executionContext) childFields_Comment(ctx context.Context, field graph
 		return ec.fieldContext_Comment_editedAt(ctx, field)
 	case "issue":
 		return ec.fieldContext_Comment_issue(ctx, field)
+	case "development":
+		return ec.fieldContext_Comment_development(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Comment", field.Name)
 }
@@ -3242,6 +3787,126 @@ func (ec *executionContext) childFields_FieldChange(ctx context.Context, field g
 		return ec.fieldContext_FieldChange_to(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type FieldChange", field.Name)
+}
+
+func (ec *executionContext) childFields_GitCI(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "status":
+		return ec.fieldContext_GitCI_status(ctx, field)
+	case "url":
+		return ec.fieldContext_GitCI_url(ctx, field)
+	case "runs":
+		return ec.fieldContext_GitCI_runs(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type GitCI", field.Name)
+}
+
+func (ec *executionContext) childFields_GitCIRun(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "name":
+		return ec.fieldContext_GitCIRun_name(ctx, field)
+	case "status":
+		return ec.fieldContext_GitCIRun_status(ctx, field)
+	case "url":
+		return ec.fieldContext_GitCIRun_url(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type GitCIRun", field.Name)
+}
+
+func (ec *executionContext) childFields_GitConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_GitConnection_id(ctx, field)
+	case "name":
+		return ec.fieldContext_GitConnection_name(ctx, field)
+	case "provider":
+		return ec.fieldContext_GitConnection_provider(ctx, field)
+	case "enabled":
+		return ec.fieldContext_GitConnection_enabled(ctx, field)
+	case "webhookUrl":
+		return ec.fieldContext_GitConnection_webhookUrl(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_GitConnection_createdAt(ctx, field)
+	case "lastEventAt":
+		return ec.fieldContext_GitConnection_lastEventAt(ctx, field)
+	case "repositories":
+		return ec.fieldContext_GitConnection_repositories(ctx, field)
+	case "events":
+		return ec.fieldContext_GitConnection_events(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type GitConnection", field.Name)
+}
+
+func (ec *executionContext) childFields_GitConnectionCreated(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "connection":
+		return ec.fieldContext_GitConnectionCreated_connection(ctx, field)
+	case "secret":
+		return ec.fieldContext_GitConnectionCreated_secret(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type GitConnectionCreated", field.Name)
+}
+
+func (ec *executionContext) childFields_GitEvent(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_GitEvent_id(ctx, field)
+	case "receivedAt":
+		return ec.fieldContext_GitEvent_receivedAt(ctx, field)
+	case "event":
+		return ec.fieldContext_GitEvent_event(ctx, field)
+	case "repository":
+		return ec.fieldContext_GitEvent_repository(ctx, field)
+	case "status":
+		return ec.fieldContext_GitEvent_status(ctx, field)
+	case "error":
+		return ec.fieldContext_GitEvent_error(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type GitEvent", field.Name)
+}
+
+func (ec *executionContext) childFields_GitItem(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_GitItem_id(ctx, field)
+	case "kind":
+		return ec.fieldContext_GitItem_kind(ctx, field)
+	case "repository":
+		return ec.fieldContext_GitItem_repository(ctx, field)
+	case "repositoryUrl":
+		return ec.fieldContext_GitItem_repositoryUrl(ctx, field)
+	case "title":
+		return ec.fieldContext_GitItem_title(ctx, field)
+	case "branch":
+		return ec.fieldContext_GitItem_branch(ctx, field)
+	case "sha":
+		return ec.fieldContext_GitItem_sha(ctx, field)
+	case "number":
+		return ec.fieldContext_GitItem_number(ctx, field)
+	case "state":
+		return ec.fieldContext_GitItem_state(ctx, field)
+	case "url":
+		return ec.fieldContext_GitItem_url(ctx, field)
+	case "at":
+		return ec.fieldContext_GitItem_at(ctx, field)
+	case "ci":
+		return ec.fieldContext_GitItem_ci(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type GitItem", field.Name)
+}
+
+func (ec *executionContext) childFields_GitRepository(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_GitRepository_id(ctx, field)
+	case "fullName":
+		return ec.fieldContext_GitRepository_fullName(ctx, field)
+	case "url":
+		return ec.fieldContext_GitRepository_url(ctx, field)
+	case "lastEventAt":
+		return ec.fieldContext_GitRepository_lastEventAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type GitRepository", field.Name)
 }
 
 func (ec *executionContext) childFields_HistoryConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -3360,6 +4025,8 @@ func (ec *executionContext) childFields_Issue(ctx context.Context, field graphql
 		return ec.fieldContext_Issue_commentCount(ctx, field)
 	case "timeline":
 		return ec.fieldContext_Issue_timeline(ctx, field)
+	case "development":
+		return ec.fieldContext_Issue_development(ctx, field)
 	case "labels":
 		return ec.fieldContext_Issue_labels(ctx, field)
 	case "type":
@@ -3466,6 +4133,8 @@ func (ec *executionContext) childFields_Milestone(ctx context.Context, field gra
 		return ec.fieldContext_Milestone_updatedAt(ctx, field)
 	case "issues":
 		return ec.fieldContext_Milestone_issues(ctx, field)
+	case "development":
+		return ec.fieldContext_Milestone_development(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Milestone", field.Name)
 }
@@ -3793,6 +4462,20 @@ func (ec *executionContext) childFields___Type(ctx context.Context, field graphq
 // endregion ************************** internal!.gotpl ***************************
 
 // region    ***************************** args.gotpl *****************************
+
+func (ec *executionContext) field_GitConnection_events_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "first",
+		func(ctx context.Context, v any) (*int, error) {
+			return ec.unmarshalOInt2ᚖint(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["first"] = arg0
+	return args, nil
+}
 
 func (ec *executionContext) field_Issue_children_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
@@ -4124,6 +4807,20 @@ func (ec *executionContext) field_Mutation_createComment_args(ctx context.Contex
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_createGitConnection_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (CreateGitConnectionInput, error) {
+			return ec.unmarshalNCreateGitConnectionInput2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐCreateGitConnectionInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_createInvite_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -4261,6 +4958,20 @@ func (ec *executionContext) field_Mutation_deleteAttachment_args(ctx context.Con
 }
 
 func (ec *executionContext) field_Mutation_deleteComment_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_deleteGitConnection_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
@@ -4492,6 +5203,20 @@ func (ec *executionContext) field_Mutation_reorderStates_args(ctx context.Contex
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_reprocessGitEvent_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_revokeApiKey_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -4507,6 +5232,20 @@ func (ec *executionContext) field_Mutation_revokeApiKey_args(ctx context.Context
 }
 
 func (ec *executionContext) field_Mutation_revokeInvite_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_rotateGitConnectionSecret_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
@@ -4631,6 +5370,28 @@ func (ec *executionContext) field_Mutation_updateComment_args(ctx context.Contex
 		return nil, err
 	}
 	args["body"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_updateGitConnection_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "input",
+		func(ctx context.Context, v any) (UpdateGitConnectionInput, error) {
+			return ec.unmarshalNUpdateGitConnectionInput2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐUpdateGitConnectionInput(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["input"] = arg1
 	return args, nil
 }
 
@@ -4813,6 +5574,20 @@ func (ec *executionContext) field_Query___type_args(ctx context.Context, rawArgs
 		return nil, err
 	}
 	args["name"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_gitConnection_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
 	return args, nil
 }
 
@@ -5570,6 +6345,38 @@ func (ec *executionContext) fieldContext_Comment_issue(_ context.Context, field 
 	return fc, nil
 }
 
+func (ec *executionContext) _Comment_development(ctx context.Context, field graphql.CollectedField, obj *Comment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Comment_development(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Comment().Development(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []GitItem) graphql.Marshaler {
+			return ec.marshalNGitItem2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitItemᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Comment_development(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Comment",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitItem(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _CommentConnection_nodes(ctx context.Context, field graphql.CollectedField, obj *CommentConnection) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -5898,6 +6705,960 @@ func (ec *executionContext) _FieldChange_to(ctx context.Context, field graphql.C
 }
 func (ec *executionContext) fieldContext_FieldChange_to(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("FieldChange", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitCI_status(ctx context.Context, field graphql.CollectedField, obj *GitCi) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitCI_status(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Status, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v GitCIStatus) graphql.Marshaler {
+			return ec.marshalNGitCIStatus2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitCIStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitCI_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitCI", field, false, false, "GitCIStatus")
+}
+
+func (ec *executionContext) _GitCI_url(ctx context.Context, field graphql.CollectedField, obj *GitCi) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitCI_url(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitCI_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitCI", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitCI_runs(ctx context.Context, field graphql.CollectedField, obj *GitCi) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitCI_runs(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Runs, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []GitCIRun) graphql.Marshaler {
+			return ec.marshalNGitCIRun2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitCIRunᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitCI_runs(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "GitCI",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitCIRun(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _GitCIRun_name(ctx context.Context, field graphql.CollectedField, obj *GitCIRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitCIRun_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitCIRun_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitCIRun", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitCIRun_status(ctx context.Context, field graphql.CollectedField, obj *GitCIRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitCIRun_status(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Status, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v GitCIStatus) graphql.Marshaler {
+			return ec.marshalNGitCIStatus2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitCIStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitCIRun_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitCIRun", field, false, false, "GitCIStatus")
+}
+
+func (ec *executionContext) _GitCIRun_url(ctx context.Context, field graphql.CollectedField, obj *GitCIRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitCIRun_url(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitCIRun_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitCIRun", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitConnection_id(ctx context.Context, field graphql.CollectedField, obj *GitConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitConnection_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitConnection_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitConnection", field, false, false, "ID")
+}
+
+func (ec *executionContext) _GitConnection_name(ctx context.Context, field graphql.CollectedField, obj *GitConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitConnection_name(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Name, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitConnection_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitConnection", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitConnection_provider(ctx context.Context, field graphql.CollectedField, obj *GitConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitConnection_provider(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Provider, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v GitProvider) graphql.Marshaler {
+			return ec.marshalNGitProvider2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitProvider(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitConnection_provider(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitConnection", field, false, false, "GitProvider")
+}
+
+func (ec *executionContext) _GitConnection_enabled(ctx context.Context, field graphql.CollectedField, obj *GitConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitConnection_enabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Enabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitConnection_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitConnection", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _GitConnection_webhookUrl(ctx context.Context, field graphql.CollectedField, obj *GitConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitConnection_webhookUrl(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.WebhookURL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitConnection_webhookUrl(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitConnection", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitConnection_createdAt(ctx context.Context, field graphql.CollectedField, obj *GitConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitConnection_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitConnection_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitConnection", field, false, false, "Time")
+}
+
+func (ec *executionContext) _GitConnection_lastEventAt(ctx context.Context, field graphql.CollectedField, obj *GitConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitConnection_lastEventAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LastEventAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_GitConnection_lastEventAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitConnection", field, false, false, "Time")
+}
+
+func (ec *executionContext) _GitConnection_repositories(ctx context.Context, field graphql.CollectedField, obj *GitConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitConnection_repositories(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.GitConnection().Repositories(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []GitRepository) graphql.Marshaler {
+			return ec.marshalNGitRepository2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitRepositoryᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitConnection_repositories(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "GitConnection",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitRepository(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _GitConnection_events(ctx context.Context, field graphql.CollectedField, obj *GitConnection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitConnection_events(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.GitConnection().Events(ctx, obj, fc.Args["first"].(*int))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []GitEvent) graphql.Marshaler {
+			return ec.marshalNGitEvent2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitEventᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitConnection_events(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "GitConnection",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitEvent(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_GitConnection_events_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _GitConnectionCreated_connection(ctx context.Context, field graphql.CollectedField, obj *GitConnectionCreated) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitConnectionCreated_connection(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Connection, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *GitConnection) graphql.Marshaler {
+			return ec.marshalNGitConnection2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitConnectionCreated_connection(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "GitConnectionCreated",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitConnection(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _GitConnectionCreated_secret(ctx context.Context, field graphql.CollectedField, obj *GitConnectionCreated) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitConnectionCreated_secret(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Secret, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitConnectionCreated_secret(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitConnectionCreated", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitEvent_id(ctx context.Context, field graphql.CollectedField, obj *GitEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitEvent_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitEvent_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitEvent", field, false, false, "ID")
+}
+
+func (ec *executionContext) _GitEvent_receivedAt(ctx context.Context, field graphql.CollectedField, obj *GitEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitEvent_receivedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReceivedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitEvent_receivedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitEvent", field, false, false, "Time")
+}
+
+func (ec *executionContext) _GitEvent_event(ctx context.Context, field graphql.CollectedField, obj *GitEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitEvent_event(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Event, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitEvent_event(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitEvent", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitEvent_repository(ctx context.Context, field graphql.CollectedField, obj *GitEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitEvent_repository(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Repository, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_GitEvent_repository(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitEvent", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitEvent_status(ctx context.Context, field graphql.CollectedField, obj *GitEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitEvent_status(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Status, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v GitEventStatus) graphql.Marshaler {
+			return ec.marshalNGitEventStatus2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitEventStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitEvent_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitEvent", field, false, false, "GitEventStatus")
+}
+
+func (ec *executionContext) _GitEvent_error(ctx context.Context, field graphql.CollectedField, obj *GitEvent) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitEvent_error(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Error, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_GitEvent_error(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitEvent", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitItem_id(ctx context.Context, field graphql.CollectedField, obj *GitItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitItem_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitItem_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitItem", field, false, false, "ID")
+}
+
+func (ec *executionContext) _GitItem_kind(ctx context.Context, field graphql.CollectedField, obj *GitItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitItem_kind(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Kind, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v GitItemKind) graphql.Marshaler {
+			return ec.marshalNGitItemKind2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitItemKind(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitItem_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitItem", field, false, false, "GitItemKind")
+}
+
+func (ec *executionContext) _GitItem_repository(ctx context.Context, field graphql.CollectedField, obj *GitItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitItem_repository(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Repository, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitItem_repository(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitItem", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitItem_repositoryUrl(ctx context.Context, field graphql.CollectedField, obj *GitItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitItem_repositoryUrl(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RepositoryURL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitItem_repositoryUrl(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitItem", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitItem_title(ctx context.Context, field graphql.CollectedField, obj *GitItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitItem_title(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Title, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitItem_title(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitItem", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitItem_branch(ctx context.Context, field graphql.CollectedField, obj *GitItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitItem_branch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Branch, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_GitItem_branch(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitItem", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitItem_sha(ctx context.Context, field graphql.CollectedField, obj *GitItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitItem_sha(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Sha, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_GitItem_sha(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitItem", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitItem_number(ctx context.Context, field graphql.CollectedField, obj *GitItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitItem_number(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Number, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_GitItem_number(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitItem", field, false, false, "Int")
+}
+
+func (ec *executionContext) _GitItem_state(ctx context.Context, field graphql.CollectedField, obj *GitItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitItem_state(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.State, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *GitPullRequestState) graphql.Marshaler {
+			return ec.marshalOGitPullRequestState2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitPullRequestState(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_GitItem_state(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitItem", field, false, false, "GitPullRequestState")
+}
+
+func (ec *executionContext) _GitItem_url(ctx context.Context, field graphql.CollectedField, obj *GitItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitItem_url(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitItem_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitItem", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitItem_at(ctx context.Context, field graphql.CollectedField, obj *GitItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitItem_at(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.At, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitItem_at(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitItem", field, false, false, "Time")
+}
+
+func (ec *executionContext) _GitItem_ci(ctx context.Context, field graphql.CollectedField, obj *GitItem) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitItem_ci(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Ci, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *GitCi) graphql.Marshaler {
+			return ec.marshalOGitCI2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitCi(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_GitItem_ci(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "GitItem",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitCI(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _GitRepository_id(ctx context.Context, field graphql.CollectedField, obj *GitRepository) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitRepository_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitRepository_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitRepository", field, false, false, "ID")
+}
+
+func (ec *executionContext) _GitRepository_fullName(ctx context.Context, field graphql.CollectedField, obj *GitRepository) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitRepository_fullName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FullName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitRepository_fullName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitRepository", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitRepository_url(ctx context.Context, field graphql.CollectedField, obj *GitRepository) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitRepository_url(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_GitRepository_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitRepository", field, false, false, "String")
+}
+
+func (ec *executionContext) _GitRepository_lastEventAt(ctx context.Context, field graphql.CollectedField, obj *GitRepository) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_GitRepository_lastEventAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LastEventAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalOTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_GitRepository_lastEventAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("GitRepository", field, false, false, "Time")
 }
 
 func (ec *executionContext) _HistoryConnection_nodes(ctx context.Context, field graphql.CollectedField, obj *HistoryConnection) (ret graphql.Marshaler) {
@@ -7076,6 +8837,38 @@ func (ec *executionContext) fieldContext_Issue_timeline(ctx context.Context, fie
 	return fc, nil
 }
 
+func (ec *executionContext) _Issue_development(ctx context.Context, field graphql.CollectedField, obj *Issue) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Issue_development(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Issue().Development(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []GitItem) graphql.Marshaler {
+			return ec.marshalNGitItem2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitItemᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Issue_development(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Issue",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitItem(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Issue_labels(ctx context.Context, field graphql.CollectedField, obj *Issue) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -8037,6 +9830,38 @@ func (ec *executionContext) fieldContext_Milestone_issues(ctx context.Context, f
 	return fc, nil
 }
 
+func (ec *executionContext) _Milestone_development(ctx context.Context, field graphql.CollectedField, obj *Milestone) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Milestone_development(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Milestone().Development(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []GitItem) graphql.Marshaler {
+			return ec.marshalNGitItem2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitItemᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Milestone_development(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Milestone",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitItem(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_setup(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -8670,6 +10495,226 @@ func (ec *executionContext) fieldContext_Mutation_deleteComment(ctx context.Cont
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_deleteComment_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_createGitConnection(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createGitConnection(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateGitConnection(ctx, fc.Args["input"].(CreateGitConnectionInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *GitConnectionCreated) graphql.Marshaler {
+			return ec.marshalNGitConnectionCreated2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitConnectionCreated(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createGitConnection(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitConnectionCreated(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createGitConnection_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_updateGitConnection(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_updateGitConnection(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().UpdateGitConnection(ctx, fc.Args["id"].(string), fc.Args["input"].(UpdateGitConnectionInput))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *GitConnection) graphql.Marshaler {
+			return ec.marshalNGitConnection2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_updateGitConnection(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_updateGitConnection_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_rotateGitConnectionSecret(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_rotateGitConnectionSecret(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RotateGitConnectionSecret(ctx, fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_rotateGitConnectionSecret(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_rotateGitConnectionSecret_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_deleteGitConnection(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_deleteGitConnection(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().DeleteGitConnection(ctx, fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_deleteGitConnection(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_deleteGitConnection_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_reprocessGitEvent(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_reprocessGitEvent(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ReprocessGitEvent(ctx, fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *GitEvent) graphql.Marshaler {
+			return ec.marshalNGitEvent2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitEvent(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_reprocessGitEvent(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitEvent(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_reprocessGitEvent_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -10723,6 +12768,82 @@ func (ec *executionContext) fieldContext_Query_limits(_ context.Context, field g
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_Limits(ctx, field)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_gitConnections(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_gitConnections(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().GitConnections(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []GitConnection) graphql.Marshaler {
+			return ec.marshalNGitConnection2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitConnectionᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_gitConnections(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitConnection(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_gitConnection(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_gitConnection(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().GitConnection(ctx, fc.Args["id"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *GitConnection) graphql.Marshaler {
+			return ec.marshalNGitConnection2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitConnection(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_gitConnection(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_GitConnection(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_gitConnection_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -13377,6 +15498,55 @@ func UnmarshalAcceptInviteInput(ctx context.Context, raw any) (AcceptInviteInput
 	return out, err
 }
 
+func (ec *executionContext) unmarshalInputCreateGitConnectionInput(ctx context.Context, obj any) (CreateGitConnectionInput, error) {
+	var it CreateGitConnectionInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "provider"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalNString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = data
+		case "provider":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("provider"))
+			data, err := ec.unmarshalNGitProvider2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitProvider(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Provider = data
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalCreateGitConnectionInput unmarshals raw into the CreateGitConnectionInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalCreateGitConnectionInput(ctx context.Context, raw any) (CreateGitConnectionInput, error) {
+	var out CreateGitConnectionInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "CreateGitConnectionInput", raw, &out)
+	return out, err
+}
+
 func (ec *executionContext) unmarshalInputCreateIssueInput(ctx context.Context, obj any) (CreateIssueInput, error) {
 	var it CreateIssueInput
 	if obj == nil {
@@ -14491,6 +16661,55 @@ func UnmarshalTypeComparator(ctx context.Context, raw any) (TypeComparator, erro
 	return out, err
 }
 
+func (ec *executionContext) unmarshalInputUpdateGitConnectionInput(ctx context.Context, obj any) (UpdateGitConnectionInput, error) {
+	var it UpdateGitConnectionInput
+	if obj == nil {
+		return it, nil
+	}
+
+	asMap := map[string]any{}
+	for k, v := range obj.(map[string]any) {
+		asMap[k] = v
+	}
+
+	fieldsInOrder := [...]string{"name", "enabled"}
+	for _, k := range fieldsInOrder {
+		v, ok := asMap[k]
+		if !ok {
+			continue
+		}
+		switch k {
+		case "name":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("name"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Name = graphql.OmittableOf(data)
+		case "enabled":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("enabled"))
+			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Enabled = graphql.OmittableOf(data)
+		}
+	}
+	return it, nil
+}
+
+// UnmarshalUpdateGitConnectionInput unmarshals raw into the UpdateGitConnectionInput input type, using the
+// unmarshaler bound to ctx's request. Call it from a resolver to decode an input
+// object that was not passed as a field argument.
+//
+// ctx must come from a gqlgen request; outside one there is no unmarshaler to use
+// and the returned error says so.
+func UnmarshalUpdateGitConnectionInput(ctx context.Context, raw any) (UpdateGitConnectionInput, error) {
+	var out UpdateGitConnectionInput
+	err := graphql.UnmarshalNamedInputFromContext(ctx, "UpdateGitConnectionInput", raw, &out)
+	return out, err
+}
+
 func (ec *executionContext) unmarshalInputUpdateIssueInput(ctx context.Context, obj any) (UpdateIssueInput, error) {
 	var it UpdateIssueInput
 	if obj == nil {
@@ -15255,6 +17474,12 @@ func (ec *executionContext) _Comment(ctx context.Context, sel ast.SelectionSet, 
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Comment_issue(ctx, field, obj)
 				})
+		case "development":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Comment_development(ctx, field, obj)
+				})
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -15452,6 +17677,399 @@ func (ec *executionContext) _FieldChange(ctx context.Context, sel ast.SelectionS
 			}
 		case "to":
 			out.Values[i] = ec._FieldChange_to(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var gitCIImplementors = []string{"GitCI"}
+
+func (ec *executionContext) _GitCI(ctx context.Context, sel ast.SelectionSet, obj *GitCi) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, gitCIImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("GitCI")
+		case "status":
+			out.Values[i] = ec._GitCI_status(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "url":
+			out.Values[i] = ec._GitCI_url(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "runs":
+			out.Values[i] = ec._GitCI_runs(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var gitCIRunImplementors = []string{"GitCIRun"}
+
+func (ec *executionContext) _GitCIRun(ctx context.Context, sel ast.SelectionSet, obj *GitCIRun) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, gitCIRunImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("GitCIRun")
+		case "name":
+			out.Values[i] = ec._GitCIRun_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "status":
+			out.Values[i] = ec._GitCIRun_status(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "url":
+			out.Values[i] = ec._GitCIRun_url(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var gitConnectionImplementors = []string{"GitConnection"}
+
+func (ec *executionContext) _GitConnection(ctx context.Context, sel ast.SelectionSet, obj *GitConnection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, gitConnectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("GitConnection")
+		case "id":
+			out.Values[i] = ec._GitConnection_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "name":
+			out.Values[i] = ec._GitConnection_name(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "provider":
+			out.Values[i] = ec._GitConnection_provider(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "enabled":
+			out.Values[i] = ec._GitConnection_enabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "webhookUrl":
+			out.Values[i] = ec._GitConnection_webhookUrl(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "createdAt":
+			out.Values[i] = ec._GitConnection_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "lastEventAt":
+			out.Values[i] = ec._GitConnection_lastEventAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "repositories":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._GitConnection_repositories(ctx, field, obj)
+				})
+		case "events":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._GitConnection_events(ctx, field, obj)
+				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var gitConnectionCreatedImplementors = []string{"GitConnectionCreated"}
+
+func (ec *executionContext) _GitConnectionCreated(ctx context.Context, sel ast.SelectionSet, obj *GitConnectionCreated) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, gitConnectionCreatedImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("GitConnectionCreated")
+		case "connection":
+			out.Values[i] = ec._GitConnectionCreated_connection(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "secret":
+			out.Values[i] = ec._GitConnectionCreated_secret(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var gitEventImplementors = []string{"GitEvent"}
+
+func (ec *executionContext) _GitEvent(ctx context.Context, sel ast.SelectionSet, obj *GitEvent) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, gitEventImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("GitEvent")
+		case "id":
+			out.Values[i] = ec._GitEvent_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "receivedAt":
+			out.Values[i] = ec._GitEvent_receivedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "event":
+			out.Values[i] = ec._GitEvent_event(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "repository":
+			out.Values[i] = ec._GitEvent_repository(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "status":
+			out.Values[i] = ec._GitEvent_status(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "error":
+			out.Values[i] = ec._GitEvent_error(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var gitItemImplementors = []string{"GitItem"}
+
+func (ec *executionContext) _GitItem(ctx context.Context, sel ast.SelectionSet, obj *GitItem) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, gitItemImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("GitItem")
+		case "id":
+			out.Values[i] = ec._GitItem_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "kind":
+			out.Values[i] = ec._GitItem_kind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "repository":
+			out.Values[i] = ec._GitItem_repository(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "repositoryUrl":
+			out.Values[i] = ec._GitItem_repositoryUrl(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "title":
+			out.Values[i] = ec._GitItem_title(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "branch":
+			out.Values[i] = ec._GitItem_branch(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "sha":
+			out.Values[i] = ec._GitItem_sha(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "number":
+			out.Values[i] = ec._GitItem_number(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "state":
+			out.Values[i] = ec._GitItem_state(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "url":
+			out.Values[i] = ec._GitItem_url(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "at":
+			out.Values[i] = ec._GitItem_at(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "ci":
+			out.Values[i] = ec._GitItem_ci(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var gitRepositoryImplementors = []string{"GitRepository"}
+
+func (ec *executionContext) _GitRepository(ctx context.Context, sel ast.SelectionSet, obj *GitRepository) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, gitRepositoryImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("GitRepository")
+		case "id":
+			out.Values[i] = ec._GitRepository_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "fullName":
+			out.Values[i] = ec._GitRepository_fullName(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "url":
+			out.Values[i] = ec._GitRepository_url(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastEventAt":
+			out.Values[i] = ec._GitRepository_lastEventAt(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
@@ -15846,6 +18464,12 @@ func (ec *executionContext) _Issue(ctx context.Context, sel ast.SelectionSet, ob
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Issue_timeline(ctx, field, obj)
 				})
+		case "development":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Issue_development(ctx, field, obj)
+				})
 		case "labels":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
 				true, true,
@@ -16204,6 +18828,12 @@ func (ec *executionContext) _Milestone(ctx context.Context, sel ast.SelectionSet
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Milestone_issues(ctx, field, obj)
 				})
+		case "development":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Milestone_development(ctx, field, obj)
+				})
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -16341,6 +18971,41 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "deleteComment":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_deleteComment(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createGitConnection":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createGitConnection(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updateGitConnection":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_updateGitConnection(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "rotateGitConnectionSecret":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_rotateGitConnectionSecret(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "deleteGitConnection":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_deleteGitConnection(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reprocessGitEvent":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_reprocessGitEvent(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -16876,6 +19541,18 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_limits(ctx, field)
+				})
+		case "gitConnections":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_gitConnections(ctx, field)
+				})
+		case "gitConnection":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_gitConnection(ctx, field)
 				})
 		case "issue":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
@@ -17867,6 +20544,11 @@ func (ec *executionContext) marshalNCommentEdge2ᚕgithubᚗcomᚋaskuksovᚋyal
 	return ret
 }
 
+func (ec *executionContext) unmarshalNCreateGitConnectionInput2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐCreateGitConnectionInput(ctx context.Context, v any) (CreateGitConnectionInput, error) {
+	res, err := ec.unmarshalInputCreateGitConnectionInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNCreateIssueInput2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐCreateIssueInput(ctx context.Context, v any) (CreateIssueInput, error) {
 	res, err := ec.unmarshalInputCreateIssueInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -17945,6 +20627,170 @@ func (ec *executionContext) marshalNFloat2float64(ctx context.Context, sel ast.S
 		graphql.AddInvalidNullFromMarshaler(ctx, "Float!")
 	}
 	return graphql.WrapContextMarshaler(ctx, res)
+}
+
+func (ec *executionContext) marshalNGitCIRun2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitCIRun(ctx context.Context, sel ast.SelectionSet, v GitCIRun) graphql.Marshaler {
+	return ec._GitCIRun(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNGitCIRun2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitCIRunᚄ(ctx context.Context, sel ast.SelectionSet, v []GitCIRun) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNGitCIRun2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitCIRun(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) unmarshalNGitCIStatus2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitCIStatus(ctx context.Context, v any) (GitCIStatus, error) {
+	var res GitCIStatus
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNGitCIStatus2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitCIStatus(ctx context.Context, sel ast.SelectionSet, v GitCIStatus) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNGitConnection2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitConnection(ctx context.Context, sel ast.SelectionSet, v GitConnection) graphql.Marshaler {
+	return ec._GitConnection(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNGitConnection2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitConnectionᚄ(ctx context.Context, sel ast.SelectionSet, v []GitConnection) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNGitConnection2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitConnection(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNGitConnection2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitConnection(ctx context.Context, sel ast.SelectionSet, v *GitConnection) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "GitConnection!")
+		return graphql.Null
+	}
+	return ec._GitConnection(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNGitConnectionCreated2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitConnectionCreated(ctx context.Context, sel ast.SelectionSet, v *GitConnectionCreated) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "GitConnectionCreated!")
+		return graphql.Null
+	}
+	return ec._GitConnectionCreated(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNGitEvent2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitEvent(ctx context.Context, sel ast.SelectionSet, v GitEvent) graphql.Marshaler {
+	return ec._GitEvent(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNGitEvent2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitEventᚄ(ctx context.Context, sel ast.SelectionSet, v []GitEvent) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNGitEvent2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitEvent(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNGitEvent2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitEvent(ctx context.Context, sel ast.SelectionSet, v *GitEvent) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "GitEvent!")
+		return graphql.Null
+	}
+	return ec._GitEvent(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNGitEventStatus2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitEventStatus(ctx context.Context, v any) (GitEventStatus, error) {
+	var res GitEventStatus
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNGitEventStatus2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitEventStatus(ctx context.Context, sel ast.SelectionSet, v GitEventStatus) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNGitItem2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitItem(ctx context.Context, sel ast.SelectionSet, v GitItem) graphql.Marshaler {
+	return ec._GitItem(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNGitItem2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitItemᚄ(ctx context.Context, sel ast.SelectionSet, v []GitItem) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNGitItem2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitItem(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) unmarshalNGitItemKind2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitItemKind(ctx context.Context, v any) (GitItemKind, error) {
+	var res GitItemKind
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNGitItemKind2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitItemKind(ctx context.Context, sel ast.SelectionSet, v GitItemKind) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNGitProvider2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitProvider(ctx context.Context, v any) (GitProvider, error) {
+	var res GitProvider
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNGitProvider2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitProvider(ctx context.Context, sel ast.SelectionSet, v GitProvider) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) marshalNGitRepository2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitRepository(ctx context.Context, sel ast.SelectionSet, v GitRepository) graphql.Marshaler {
+	return ec._GitRepository(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNGitRepository2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitRepositoryᚄ(ctx context.Context, sel ast.SelectionSet, v []GitRepository) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNGitRepository2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitRepository(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) marshalNHistoryConnection2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐHistoryConnection(ctx context.Context, sel ast.SelectionSet, v *HistoryConnection) graphql.Marshaler {
@@ -18469,6 +21315,11 @@ func (ec *executionContext) marshalNTimelineItem2ᚕgithubᚗcomᚋaskuksovᚋya
 	return ret
 }
 
+func (ec *executionContext) unmarshalNUpdateGitConnectionInput2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐUpdateGitConnectionInput(ctx context.Context, v any) (UpdateGitConnectionInput, error) {
+	res, err := ec.unmarshalInputUpdateGitConnectionInput(ctx, v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
 func (ec *executionContext) unmarshalNUpdateIssueInput2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐUpdateIssueInput(ctx context.Context, v any) (UpdateIssueInput, error) {
 	res, err := ec.unmarshalInputUpdateIssueInput(ctx, v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -18844,6 +21695,29 @@ func (ec *executionContext) marshalOFloat2ᚖfloat64(ctx context.Context, sel as
 	_ = sel
 	res := graphql.MarshalFloatContext(*v)
 	return graphql.WrapContextMarshaler(ctx, res)
+}
+
+func (ec *executionContext) marshalOGitCI2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitCi(ctx context.Context, sel ast.SelectionSet, v *GitCi) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._GitCI(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOGitPullRequestState2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitPullRequestState(ctx context.Context, v any) (*GitPullRequestState, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(GitPullRequestState)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOGitPullRequestState2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐGitPullRequestState(ctx context.Context, sel ast.SelectionSet, v *GitPullRequestState) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
 }
 
 func (ec *executionContext) unmarshalOID2ᚕstringᚄ(ctx context.Context, v any) ([]string, error) {

@@ -103,6 +103,8 @@ models:
     extraFields:
       Src:
         type: github.com/askuksov/yalkos/internal/domain/attachment.Attachment
+      Git:
+        type: "*github.com/askuksov/yalkos/internal/domain/gitlink.Item"
     fields:
       creator:
         resolver: true

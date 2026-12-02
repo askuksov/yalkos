@@ -23,6 +23,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
 	"github.com/askuksov/yalkos/internal/domain/milestone"
@@ -89,6 +90,7 @@ func newEnvOn(t *testing.T, pool *pgxpool.Pool) *env {
 		Comments: comment.New(pool, issues, attachments, clock), Attachments: attachments,
 		// Test receivers listen on loopback, so private networks are allowed.
 		Webhooks: webhook.New(pool, webhook.Options{Now: clock, AllowPrivate: true}),
+		Git:      gitlink.New(pool, gitlink.Options{Now: clock, BaseURL: base}),
 		BaseURL:  baseURL, Logger: quiet, Now: clock,
 	}
 	srv := httptest.NewServer(authn.Middleware(accounts, baseURL, quiet)(linear.NewHandler(d)))

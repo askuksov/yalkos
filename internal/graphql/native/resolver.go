@@ -14,6 +14,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/label"
@@ -35,6 +36,7 @@ type Resolver struct {
 	Attachments *attachment.Service
 	Timeline    *timeline.Service
 	Webhooks    *webhook.Service
+	Git         *gitlink.Service
 	Logger      *slog.Logger
 }
 

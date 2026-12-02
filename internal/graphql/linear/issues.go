@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/askuksov/yalkos/internal/domain/attachment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/page"
@@ -148,9 +149,20 @@ func attachmentMatch(f *AttachmentFilter, a attachment.Attachment, now time.Time
 	return matchString(f.Title, a.Name), nil
 }
 
-// attachmentConn filters, orders and pages an issue's files in memory.
-func (r *Resolver) attachmentConn(files []attachment.Attachment, f *AttachmentFilter, by *PaginationOrderBy, a page.Args) (*AttachmentConnection, error) {
+// attachmentConn filters, orders and pages an issue's files and its linked
+// pull requests and commits in memory. A git object takes the place of a file
+// (title, time, issue) for filtering and paging.
+func (r *Resolver) attachmentConn(issueID uuid.UUID, files []attachment.Attachment, linked []gitlink.Item, f *AttachmentFilter, by *PaginationOrderBy, a page.Args) (*AttachmentConnection, error) {
 	now := r.d.now()
+	git := map[uuid.UUID]gitlink.Item{}
+	files = slices.Clone(files) // the loader's slice is shared
+	for _, it := range linked {
+		if it.Kind == gitlink.ItemBranch {
+			continue
+		}
+		git[it.ID] = it
+		files = append(files, attachment.Attachment{ID: it.ID, IssueID: &issueID, Name: it.Title, CreatedAt: it.At})
+	}
 	var kept []attachment.Attachment
 	for _, file := range files {
 		ok, err := attachmentMatch(f, file, now)
@@ -171,6 +183,9 @@ func (r *Resolver) attachmentConn(files []attachment.Attachment, f *AttachmentFi
 	out := &AttachmentConnection{PageInfo: info, Nodes: make([]Attachment, len(items)), Edges: make([]AttachmentEdge, len(items))}
 	for i, file := range items {
 		n := r.attachmentOut(file)
+		if it, ok := git[file.ID]; ok {
+			n = gitAttachmentOut(file, it)
+		}
 		out.Nodes[i] = *n
 		out.Edges[i] = AttachmentEdge{Node: n, Cursor: cursorOf(file.ID)}
 	}

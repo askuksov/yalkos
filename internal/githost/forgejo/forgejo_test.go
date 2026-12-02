@@ -202,3 +202,24 @@ func TestBranchURL(t *testing.T) {
 		}
 	}
 }
+
+// The event type header is not signed: a signed body sent under another
+// event type must not change its meaning.
+func TestHeaderMustMatchBody(t *testing.T) {
+	p := provider(t)
+	for _, c := range []struct{ eventType, file string }{
+		{"action_run_success", "action_run_failure.json"},
+		{"action_run_failure", "action_run_success.json"},
+		{"action_run_recover", "action_run_failure.json"},
+		{"delete", "create.json"},
+		{"create", "delete.json"},
+		{"push", "create.json"},
+		{"pull_request", "push.json"},
+		{"create", "push.json"},
+	} {
+		_, err := p.Parse(c.eventType, fixture(t, c.file))
+		if err == nil || errors.Is(err, githost.ErrIgnored) {
+			t.Errorf("%s as %s: err = %v, want a mismatch error", c.file, c.eventType, err)
+		}
+	}
+}

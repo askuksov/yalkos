@@ -42,6 +42,11 @@ type CommentEdge struct {
 	Cursor string   `json:"cursor"`
 }
 
+type CreateGitConnectionInput struct {
+	Name     string      `json:"name"`
+	Provider GitProvider `json:"provider"`
+}
+
 // projectId may be omitted when parentId is given.
 type CreateIssueInput struct {
 	ProjectID   graphql.Omittable[*string]  `json:"projectId,omitempty"`
@@ -127,6 +132,64 @@ type FieldChange struct {
 	Field string  `json:"field"`
 	From  *string `json:"from,omitempty"`
 	To    *string `json:"to,omitempty"`
+}
+
+// CI of a commit: the worst status of its workflows and the link to that run.
+type GitCi struct {
+	Status GitCIStatus `json:"status"`
+	URL    string      `json:"url"`
+	Runs   []GitCIRun  `json:"runs"`
+}
+
+// The newest report of one CI workflow.
+type GitCIRun struct {
+	Name   string      `json:"name"`
+	Status GitCIStatus `json:"status"`
+	URL    string      `json:"url"`
+}
+
+// A new connection with its secret, shown only here.
+type GitConnectionCreated struct {
+	Connection *GitConnection `json:"connection"`
+	Secret     string         `json:"secret"`
+}
+
+type GitEvent struct {
+	ID         string         `json:"id"`
+	ReceivedAt time.Time      `json:"receivedAt"`
+	Event      string         `json:"event"`
+	Repository *string        `json:"repository,omitempty"`
+	Status     GitEventStatus `json:"status"`
+	Error      *string        `json:"error,omitempty"`
+}
+
+// A branch, commit or pull request that mentions an issue, milestone or comment.
+type GitItem struct {
+	ID            string      `json:"id"`
+	Kind          GitItemKind `json:"kind"`
+	Repository    string      `json:"repository"`
+	RepositoryURL string      `json:"repositoryUrl"`
+	// Pull request title, branch name or the first line of the commit message.
+	Title string `json:"title"`
+	// Head branch of a pull request, or the branch itself.
+	Branch *string `json:"branch,omitempty"`
+	// Commit SHA, or the head commit of a pull request.
+	Sha *string `json:"sha,omitempty"`
+	// Pull requests only.
+	Number *int `json:"number,omitempty"`
+	// Pull requests only.
+	State *GitPullRequestState `json:"state,omitempty"`
+	URL   string               `json:"url"`
+	At    time.Time            `json:"at"`
+	// Commits and pull requests that have CI runs.
+	Ci *GitCi `json:"ci,omitempty"`
+}
+
+type GitRepository struct {
+	ID          string     `json:"id"`
+	FullName    string     `json:"fullName"`
+	URL         string     `json:"url"`
+	LastEventAt *time.Time `json:"lastEventAt,omitempty"`
 }
 
 type HistoryConnection struct {
@@ -277,6 +340,11 @@ type TypeComparator struct {
 	Null graphql.Omittable[*bool]    `json:"null,omitempty"`
 }
 
+type UpdateGitConnectionInput struct {
+	Name    graphql.Omittable[*string] `json:"name,omitempty"`
+	Enabled graphql.Omittable[*bool]   `json:"enabled,omitempty"`
+}
+
 // Omitted fields stay; explicit null clears assigneeId, dueDate, parentId.
 type UpdateIssueInput struct {
 	Title       graphql.Omittable[*string]  `json:"title,omitempty"`
@@ -358,6 +426,299 @@ type UserComparator struct {
 	Nin  graphql.Omittable[[]string] `json:"nin,omitempty"`
 	Null graphql.Omittable[*bool]    `json:"null,omitempty"`
 	IsMe graphql.Omittable[*bool]    `json:"isMe,omitempty"`
+}
+
+type GitCIStatus string
+
+const (
+	GitCIStatusQueued   GitCIStatus = "QUEUED"
+	GitCIStatusRunning  GitCIStatus = "RUNNING"
+	GitCIStatusPassed   GitCIStatus = "PASSED"
+	GitCIStatusFailed   GitCIStatus = "FAILED"
+	GitCIStatusCanceled GitCIStatus = "CANCELED"
+	GitCIStatusSkipped  GitCIStatus = "SKIPPED"
+)
+
+var AllGitCIStatus = []GitCIStatus{
+	GitCIStatusQueued,
+	GitCIStatusRunning,
+	GitCIStatusPassed,
+	GitCIStatusFailed,
+	GitCIStatusCanceled,
+	GitCIStatusSkipped,
+}
+
+func (e GitCIStatus) IsValid() bool {
+	switch e {
+	case GitCIStatusQueued, GitCIStatusRunning, GitCIStatusPassed, GitCIStatusFailed, GitCIStatusCanceled, GitCIStatusSkipped:
+		return true
+	}
+	return false
+}
+
+func (e GitCIStatus) String() string {
+	return string(e)
+}
+
+func (e *GitCIStatus) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = GitCIStatus(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid GitCIStatus", str)
+	}
+	return nil
+}
+
+func (e GitCIStatus) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *GitCIStatus) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e GitCIStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type GitEventStatus string
+
+const (
+	GitEventStatusPending   GitEventStatus = "PENDING"
+	GitEventStatusProcessed GitEventStatus = "PROCESSED"
+	GitEventStatusIgnored   GitEventStatus = "IGNORED"
+	GitEventStatusRejected  GitEventStatus = "REJECTED"
+	GitEventStatusFailed    GitEventStatus = "FAILED"
+)
+
+var AllGitEventStatus = []GitEventStatus{
+	GitEventStatusPending,
+	GitEventStatusProcessed,
+	GitEventStatusIgnored,
+	GitEventStatusRejected,
+	GitEventStatusFailed,
+}
+
+func (e GitEventStatus) IsValid() bool {
+	switch e {
+	case GitEventStatusPending, GitEventStatusProcessed, GitEventStatusIgnored, GitEventStatusRejected, GitEventStatusFailed:
+		return true
+	}
+	return false
+}
+
+func (e GitEventStatus) String() string {
+	return string(e)
+}
+
+func (e *GitEventStatus) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = GitEventStatus(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid GitEventStatus", str)
+	}
+	return nil
+}
+
+func (e GitEventStatus) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *GitEventStatus) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e GitEventStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type GitItemKind string
+
+const (
+	GitItemKindPullRequest GitItemKind = "PULL_REQUEST"
+	GitItemKindBranch      GitItemKind = "BRANCH"
+	GitItemKindCommit      GitItemKind = "COMMIT"
+)
+
+var AllGitItemKind = []GitItemKind{
+	GitItemKindPullRequest,
+	GitItemKindBranch,
+	GitItemKindCommit,
+}
+
+func (e GitItemKind) IsValid() bool {
+	switch e {
+	case GitItemKindPullRequest, GitItemKindBranch, GitItemKindCommit:
+		return true
+	}
+	return false
+}
+
+func (e GitItemKind) String() string {
+	return string(e)
+}
+
+func (e *GitItemKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = GitItemKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid GitItemKind", str)
+	}
+	return nil
+}
+
+func (e GitItemKind) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *GitItemKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e GitItemKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type GitProvider string
+
+const (
+	GitProviderForgejo GitProvider = "FORGEJO"
+)
+
+var AllGitProvider = []GitProvider{
+	GitProviderForgejo,
+}
+
+func (e GitProvider) IsValid() bool {
+	switch e {
+	case GitProviderForgejo:
+		return true
+	}
+	return false
+}
+
+func (e GitProvider) String() string {
+	return string(e)
+}
+
+func (e *GitProvider) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = GitProvider(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid GitProvider", str)
+	}
+	return nil
+}
+
+func (e GitProvider) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *GitProvider) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e GitProvider) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type GitPullRequestState string
+
+const (
+	GitPullRequestStateOpen   GitPullRequestState = "OPEN"
+	GitPullRequestStateDraft  GitPullRequestState = "DRAFT"
+	GitPullRequestStateMerged GitPullRequestState = "MERGED"
+	GitPullRequestStateClosed GitPullRequestState = "CLOSED"
+)
+
+var AllGitPullRequestState = []GitPullRequestState{
+	GitPullRequestStateOpen,
+	GitPullRequestStateDraft,
+	GitPullRequestStateMerged,
+	GitPullRequestStateClosed,
+}
+
+func (e GitPullRequestState) IsValid() bool {
+	switch e {
+	case GitPullRequestStateOpen, GitPullRequestStateDraft, GitPullRequestStateMerged, GitPullRequestStateClosed:
+		return true
+	}
+	return false
+}
+
+func (e GitPullRequestState) String() string {
+	return string(e)
+}
+
+func (e *GitPullRequestState) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = GitPullRequestState(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid GitPullRequestState", str)
+	}
+	return nil
+}
+
+func (e GitPullRequestState) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *GitPullRequestState) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e GitPullRequestState) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
 }
 
 type IssueOrderField string

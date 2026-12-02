@@ -11,6 +11,9 @@ import (
 
 // Creator is the resolver for the creator field.
 func (r *attachmentResolver) Creator(ctx context.Context, obj *Attachment) (*User, error) {
+	if obj.Git != nil {
+		return nil, nil // made by a git hosting, not by a user
+	}
 	return r.userRef(ctx, &obj.Src.UploaderID)
 }
 
@@ -86,11 +89,16 @@ func (r *issueResolver) Relations(ctx context.Context, obj *Issue, after *string
 
 // Attachments is the resolver for the attachments field.
 func (r *issueResolver) Attachments(ctx context.Context, obj *Issue, after *string, before *string, filter *AttachmentFilter, first *int, includeArchived *bool, last *int, orderBy *PaginationOrderBy) (*AttachmentConnection, error) {
-	files, err := loadersFrom(ctx).issueAttachments.Load(ctx, obj.Src.ID)
+	l := loadersFrom(ctx)
+	files, err := l.issueAttachments.Load(ctx, obj.Src.ID)
 	if err != nil {
 		return nil, err
 	}
-	return r.attachmentConn(files, filter, orderBy, pageArgs(first, after, last, before))
+	items, err := l.issueDevelopment.Load(ctx, obj.Src.ID)
+	if err != nil {
+		return nil, err
+	}
+	return r.attachmentConn(obj.Src.ID, files, items, filter, orderBy, pageArgs(first, after, last, before))
 }
 
 // LabelIds is the resolver for the labelIds field.

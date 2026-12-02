@@ -25,6 +25,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
 	"github.com/askuksov/yalkos/internal/domain/milestone"
@@ -91,7 +92,8 @@ func testDeps(t *testing.T, pool *pgxpool.Pool, accounts *account.Service) nativ
 		Accounts: accounts, Projects: projects, Issues: issues, Audit: audit.New(pool),
 		Milestones: milestone.New(pool, projects, time.Now), Labels: label.New(pool, time.Now),
 		Comments: comment.New(pool, issues, attachments, time.Now), Attachments: attachments,
-		Timeline: timeline.New(pool), Webhooks: webhooks, Logger: quiet,
+		Timeline: timeline.New(pool), Webhooks: webhooks, Git: gitlink.New(pool, gitlink.Options{BaseURL: "http://yalkos.test"}),
+		Logger: quiet,
 	}
 }
 

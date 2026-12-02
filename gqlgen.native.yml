@@ -47,3 +47,5 @@ models:
     model: github.com/askuksov/yalkos/internal/graphql/native.Webhook
   WebhookDelivery:
     model: github.com/askuksov/yalkos/internal/graphql/native.WebhookDelivery
+  GitConnection:
+    model: github.com/askuksov/yalkos/internal/graphql/native.GitConnection

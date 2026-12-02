@@ -40,6 +40,12 @@ const (
 	attachmentWeight = 10
 	// Typical number of webhooks of a workspace (at most 50).
 	webhookWeight = 20
+	// Typical number of linked git objects of one issue, milestone or comment,
+	// of git connections of a workspace (at most 50), and of the repositories
+	// of a connection.
+	gitItemWeight       = 5
+	gitConnectionWeight = 20
+	gitRepositoryWeight = 10
 )
 
 // pageSize is the number of items a connection may return.
@@ -99,6 +105,18 @@ func complexity() ComplexityRoot {
 		n := webhookDeliveriesDefault
 		if first != nil {
 			n = min(max(*first, 1), webhookDeliveriesDefault)
+		}
+		return listCost(child, n)
+	}
+	c.Issue.Development = func(child int) int { return listCost(child, gitItemWeight) }
+	c.Milestone.Development = func(child int) int { return listCost(child, gitItemWeight) }
+	c.Comment.Development = func(child int) int { return listCost(child, gitItemWeight) }
+	c.Query.GitConnections = func(child int) int { return listCost(child, gitConnectionWeight) }
+	c.GitConnection.Repositories = func(child int) int { return listCost(child, gitRepositoryWeight) }
+	c.GitConnection.Events = func(child int, first *int) int {
+		n := gitEventsDefault
+		if first != nil {
+			n = min(max(*first, 1), 100)
 		}
 		return listCost(child, n)
 	}

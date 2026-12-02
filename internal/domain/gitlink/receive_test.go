@@ -133,6 +133,10 @@ func refEvent(r repoJSON, branch string) map[string]any {
 	return map[string]any{"ref": branch, "ref_type": "branch", "sha": "abc", "repository": r}
 }
 
+func deleteEvent(r repoJSON, branch string) map[string]any {
+	return map[string]any{"ref": branch, "ref_type": "branch", "pusher_type": "user", "repository": r}
+}
+
 type prOpts struct {
 	action, title, body, head string
 	merged                    bool
@@ -387,7 +391,7 @@ func TestBranchDeleteAndCreate(t *testing.T) {
 	i := h.issue(t, "ENG")
 	h.send(t, "create", refEvent(repo1, "eng-1-new"))
 	wantLinks(t, h.links(t, "issue_id", i.ID), "branch eng-1-new:branch")
-	h.send(t, "delete", refEvent(repo1, "eng-1-new"))
+	h.send(t, "delete", deleteEvent(repo1, "eng-1-new"))
 	if n := count(t, h.pool, `SELECT count(*) FROM git_branches WHERE deleted_at IS NOT NULL`); n != 1 {
 		t.Fatal("branch not marked deleted")
 	}

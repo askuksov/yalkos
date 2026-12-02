@@ -12,6 +12,7 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
 	"github.com/askuksov/yalkos/internal/domain/milestone"
@@ -71,6 +72,7 @@ type Attachment struct {
 	CreatedAt           time.Time             `json:"createdAt"`
 	ID                  string                `json:"id"`
 	GroupBySource       bool                  `json:"groupBySource"`
+	Git                 *gitlink.Item         `json:"-"`
 	Src                 attachment.Attachment `json:"-"`
 }
 

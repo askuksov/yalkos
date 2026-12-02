@@ -14,6 +14,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
 	"github.com/askuksov/yalkos/internal/domain/milestone"
@@ -34,6 +35,8 @@ type Deps struct {
 	Labels      *label.Service
 	Comments    *comment.Service
 	Attachments *attachment.Service
+	// Git lists the pull requests, branches and commits linked to issues (nil = none).
+	Git *gitlink.Service
 	// BaseURL makes links in tool output absolute.
 	BaseURL *url.URL
 	Logger  *slog.Logger

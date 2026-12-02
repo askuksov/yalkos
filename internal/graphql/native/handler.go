@@ -14,6 +14,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
 	"github.com/askuksov/yalkos/internal/domain/milestone"
@@ -35,6 +36,7 @@ type Deps struct {
 	Attachments *attachment.Service
 	Timeline    *timeline.Service
 	Webhooks    *webhook.Service
+	Git         *gitlink.Service
 	Logger      *slog.Logger
 }
 
@@ -45,7 +47,7 @@ func NewHandler(d Deps) http.Handler {
 	srv := handler.New(NewExecutableSchema(Config{Resolvers: &Resolver{
 		Accounts: d.Accounts, Projects: d.Projects, Issues: d.Issues, Audit: d.Audit,
 		Milestones: d.Milestones, Labels: d.Labels, Comments: d.Comments, Attachments: d.Attachments,
-		Timeline: d.Timeline, Webhooks: d.Webhooks, Logger: logger,
+		Timeline: d.Timeline, Webhooks: d.Webhooks, Git: d.Git, Logger: logger,
 	}, Complexity: complexity()}))
 	srv.AddTransport(transport.POST{})
 	srv.Use(extension.Introspection{})

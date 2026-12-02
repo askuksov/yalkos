@@ -103,11 +103,16 @@ type pushPayload struct {
 }
 
 type refPayload struct {
-	Sha     string      `json:"sha"`
-	Ref     string      `json:"ref"`
-	RefType string      `json:"ref_type"`
-	Repo    *repository `json:"repository"`
+	Sha        string      `json:"sha"`
+	Ref        string      `json:"ref"`
+	RefType    string      `json:"ref_type"`
+	PusherType string      `json:"pusher_type"`
+	Repo       *repository `json:"repository"`
 }
+
+// errMismatch: the event type header (which is not signed) does not fit the
+// signed body, so a body cannot be replayed as another kind of event.
+var errMismatch = errors.New("event type does not match the payload")
 
 type prPayload struct {
 	Action      string `json:"action"`
@@ -170,6 +175,9 @@ func parsePush(body []byte) (githost.Event, error) {
 	if err != nil {
 		return githost.Event{}, err
 	}
+	if p.After == "" || !strings.HasPrefix(p.Ref, "refs/") {
+		return githost.Event{}, errMismatch
+	}
 	branch, ok := strings.CutPrefix(p.Ref, "refs/heads/")
 	if !ok {
 		return githost.Event{}, githost.ErrIgnored // tags and other refs
@@ -199,6 +207,10 @@ func parseRef(eventType string, body []byte) (githost.Event, error) {
 	repo, err := p.Repo.repo()
 	if err != nil {
 		return githost.Event{}, err
+	}
+	// A create payload carries the new head, a delete payload the pusher type.
+	if p.RefType == "" || (eventType == "create") != (p.Sha != "") || (eventType == "delete") != (p.PusherType != "") {
+		return githost.Event{}, errMismatch
 	}
 	if p.RefType != "branch" || p.Ref == "" {
 		return githost.Event{}, githost.ErrIgnored
@@ -255,8 +267,11 @@ func parseRun(eventType string, body []byte) (githost.Event, error) {
 	if err != nil {
 		return githost.Event{}, err
 	}
+	if "action_run_"+p.Action != eventType {
+		return githost.Event{}, errMismatch
+	}
 	status := githost.CIPassed // success and recover
-	if eventType == "action_run_failure" {
+	if p.Action == "failure" {
 		status = githost.CIFailed
 	}
 	return githost.Event{Kind: githost.KindCIRun, Repo: repo, Run: &githost.CIRun{
