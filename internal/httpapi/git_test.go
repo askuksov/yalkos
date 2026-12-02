@@ -102,3 +102,12 @@ func TestGitHookAbsentWithoutService(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 }
+
+func TestGitHookLimitedIs429(t *testing.T) {
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/git/"+uuid.New().String(), strings.NewReader("{}"))
+	gitRouter(&fakeGit{res: gitlink.Limited}).ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests || strings.TrimSpace(rec.Body.String()) != `{"status":"limited"}` {
+		t.Fatalf("limited: %d %s", rec.Code, rec.Body.String())
+	}
+}

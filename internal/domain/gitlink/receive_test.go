@@ -22,6 +22,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/project"
 	_ "github.com/askuksov/yalkos/internal/githost/forgejo"
+	"github.com/askuksov/yalkos/internal/testfx"
 )
 
 const zeroSHA = "0000000000000000000000000000000000000000"
@@ -473,3 +474,35 @@ func TestCleanupKeepsSevenDays(t *testing.T) {
 }
 
 func projectKeyPatch(key string) project.UpdateInput { return project.UpdateInput{Key: &key} }
+
+// Forged requests cannot use up the budget of the genuine events, and only a
+// few of them reach the event log.
+func TestRejectedRequestsHaveTheirOwnBudget(t *testing.T) {
+	pool, users, clock := testfx.New(t)
+	q := &fakeQueue{}
+	svc := gitlink.New(pool, gitlink.Options{Now: clock, BaseURL: "http://yalkos.test", Queue: q, EventsPerHour: 3, RejectedPerHour: 2})
+	ctx := context.Background()
+	c, secret, err := svc.Create(ctx, users.Admin, gitlink.CreateInput{Name: "f", Provider: gitlink.ProviderForgejo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(push(repo1, "main", "abc"))
+	for i := range 5 {
+		hdr := http.Header{"X-Forgejo-Delivery": {fmt.Sprint("f", i)}, "X-Forgejo-Event-Type": {"push"}, "X-Hub-Signature-256": {signed("guess", body)}}
+		if res, err := svc.Receive(ctx, c.ID, hdr, body); err != nil || res != gitlink.Rejected {
+			t.Fatalf("forged %d: %v, %v", i, res, err)
+		}
+	}
+	if n := count(t, pool, `SELECT count(*) FROM git_events WHERE status = 'rejected'`); n != 2 {
+		t.Fatalf("rejected rows = %d, want 2", n)
+	}
+	for i, want := range []gitlink.ReceiveResult{gitlink.Accepted, gitlink.Accepted, gitlink.Accepted, gitlink.Limited} {
+		hdr := http.Header{"X-Forgejo-Delivery": {fmt.Sprint("g", i)}, "X-Forgejo-Event-Type": {"push"}, "X-Hub-Signature-256": {signed(secret, body)}}
+		if res, err := svc.Receive(ctx, c.ID, hdr, body); err != nil || res != want {
+			t.Fatalf("genuine %d: %v, %v, want %v", i, res, err, want)
+		}
+	}
+	if n := count(t, pool, `SELECT count(*) FROM git_events WHERE status = 'pending'`); n != 3 {
+		t.Fatalf("pending rows = %d, want 3", n)
+	}
+}
