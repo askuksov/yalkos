@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQueries } from '@tanstack/react-query'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 
 import { request } from '../../api/client'
 import { useMembers, useProjects, useViewer } from '../../api/hooks'
@@ -40,6 +41,7 @@ export function Timeline({ issue, readOnly }: { issue: PageIssue; readOnly: bool
     getNextPageParam: (last) => (last.issue.timeline.pageInfo.hasPreviousPage ? last.issue.timeline.pageInfo.startCursor : null),
   })
   const nodes = useMemo(() => [...(q.data?.pages ?? [])].reverse().flatMap((p) => p.issue.timeline.nodes), [q.data])
+  useCommentLink(nodes, q)
   const entries = useMemo(() => nodes.filter((n): n is Extract<TimelineNode, { __typename: 'HistoryEntry' }> => n.__typename === 'HistoryEntry'), [nodes])
 
   // Names for ids in the entries: states of every project the issue was in, parent identifiers.
@@ -81,7 +83,7 @@ export function Timeline({ issue, readOnly }: { issue: PageIssue; readOnly: bool
       <ol className={s.activityList}>
         {nodes.flatMap((n) =>
           n.__typename === 'Comment'
-            ? [<CommentItem key={n.id} issueId={issue.id} comment={n} readOnly={readOnly} />]
+            ? [<CommentItem key={n.id} issueId={issue.id} identifier={issue.identifier} comment={n} readOnly={readOnly} />]
             : describe(n as HistoryEntry, ctx).map((line, i) => (
                 <li key={`${n.id}-${i}`}>
                   <span>{line}</span>
@@ -95,4 +97,33 @@ export function Timeline({ issue, readOnly }: { issue: PageIssue; readOnly: bool
       {!readOnly && <CommentComposer issueId={issue.id} />}
     </section>
   )
+}
+
+/** How long a comment opened by its link stays highlighted. */
+const highlightMs = 2000
+
+/**
+ * Follows a "#comment-<id>" link: loads older activity until the comment is
+ * there (or there is nothing older), then scrolls to it once and outlines it
+ * for a moment (data-highlight, set on the element itself).
+ */
+function useCommentLink(nodes: TimelineNode[], q: { hasNextPage: boolean; isFetchingNextPage: boolean; isPending: boolean; fetchNextPage: () => unknown }) {
+  const { hash } = useLocation()
+  const target = hash.startsWith('#comment-') ? hash.slice('#comment-'.length) : ''
+  const done = useRef('')
+  const found = target !== '' && nodes.some((n) => n.__typename === 'Comment' && n.id === target)
+  const { hasNextPage, isFetchingNextPage, isPending, fetchNextPage } = q
+  useEffect(() => {
+    if (!target || done.current === target || isPending) return
+    if (!found) {
+      if (hasNextPage && !isFetchingNextPage) void fetchNextPage()
+      return
+    }
+    done.current = target
+    const el = document.getElementById(`comment-${target}`)
+    if (!el) return
+    el.scrollIntoView({ block: 'center' })
+    el.setAttribute('data-highlight', 'true')
+    setTimeout(() => el.removeAttribute('data-highlight'), highlightMs)
+  }, [target, found, hasNextPage, isFetchingNextPage, isPending, fetchNextPage])
 }

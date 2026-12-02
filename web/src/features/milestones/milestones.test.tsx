@@ -33,7 +33,7 @@ function handlers(extra = {}) {
     Labels: () => labelsData(),
     Limits: () => ({ limits: { maxUploadMb: 25 } }),
     Milestones: () => ({ project: { id: 'p1', milestones: [bank, launch] } }),
-    MilestonePage: () => ({ milestone: { ...bank, description: 'Connect *banks*', createdBy: { id: owner.id } } }),
+    MilestonePage: () => ({ milestone: { ...bank, description: 'Connect *banks*', createdBy: { id: owner.id }, development: [] } }),
     IssueGroup: (v: Vars) => conn((v?.filter as { state?: { eq?: string } } | undefined)?.state?.eq === 's-todo' ? [issueRow(1)] : []),
     IssueTimeline: () => timeline([]),
       IssueAttachments: () => ({ issue: { id: 'i1', attachments: [] } }),
@@ -45,6 +45,23 @@ function handlers(extra = {}) {
 const pressKey = (key: string) => fireEvent.keyDown(document.body, { key, code: `Key${key.toUpperCase()}` })
 
 describe('milestones', () => {
+  it('shows development on the milestone page', async () => {
+    serve(handlers({
+      MilestonePage: () => ({
+        milestone: {
+          ...bank, description: '', createdBy: { id: owner.id },
+          development: [{
+            id: 'g1', kind: 'PULL_REQUEST', repository: 'acme/app', repositoryUrl: 'https://forgejo.test/acme/app', title: 'Bank sync',
+            branch: 'x', sha: 'abc', number: 4, state: 'OPEN', url: 'https://forgejo.test/acme/app/pulls/4', at: '2026-12-03T10:00:00Z', ci: null,
+          }],
+        },
+      }),
+    }))
+    renderAt('/p/YLK/milestones/m1')
+    const block = await screen.findByRole('region', { name: 'Development' })
+    expect(within(block).getByRole('link', { name: '#4 Bank sync' })).toHaveAttribute('href', 'https://forgejo.test/acme/app/pulls/4')
+  })
+
   it('lists milestones with progress and overdue date', async () => {
     serve(handlers())
     renderAt('/p/YLK/milestones')

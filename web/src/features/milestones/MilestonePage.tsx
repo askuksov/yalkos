@@ -28,6 +28,7 @@ import { MilestoneProgress } from './MilestoneProgress'
 import s from './milestones.module.css'
 import { statuses, statusKey } from './status'
 import { DeleteMilestoneMutation, MilestonePageQuery, UpdateMilestoneMutation } from './operations'
+import { Development } from '../development/Development'
 
 /** One milestone: editable header (name, status, target date, lead, description) and its issues. */
 export function MilestonePage() {
@@ -198,6 +199,7 @@ function MilestoneView({ milestone: m }: { milestone: View }) {
           </div>
         )}
       </section>
+      <Development items={m.development ?? []} titleId="milestone-development-title" />
       <div className={is.chips}>
         <span className={is.chip}>
           <span className={is.chipText}>{t('filter.chip', { name: t('milestones.milestone'), values: m.name })}</span>

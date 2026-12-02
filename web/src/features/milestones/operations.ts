@@ -17,7 +17,7 @@ export const MilestonesQuery = graphql(`
 
 export const MilestonePageQuery = graphql(`
   query MilestonePage($id: ID!) {
-    milestone(id: $id) { ...MilestoneFields description createdBy { id } }
+    milestone(id: $id) { ...MilestoneFields description createdBy { id } development { ...GitItemFields } }
   }
 `)
 
