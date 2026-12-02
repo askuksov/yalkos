@@ -64,6 +64,7 @@ type GitBranch struct {
 	RepositoryID uuid.UUID
 	Name         string
 	HeadSha      string
+	Url          string
 	DeletedAt    *time.Time
 	UpdatedAt    time.Time
 }

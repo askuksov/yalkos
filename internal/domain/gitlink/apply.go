@@ -1,0 +1,198 @@
+package gitlink
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/askuksov/yalkos/internal/githost"
+	"github.com/askuksov/yalkos/internal/store/q"
+)
+
+const (
+	maxTitle  = 500
+	maxText   = 2000
+	maxSHALen = 64
+)
+
+// process applies a received event in one transaction. Whatever goes wrong
+// marks the event failed with the reason; nothing is retried by itself.
+func (s *Service) process(ctx context.Context, id uuid.UUID) error {
+	err := s.inTx(ctx, func(tx *q.Queries) error { return s.apply(ctx, tx, id) })
+	if err == nil {
+		return nil
+	}
+	msg := cleanText(err.Error(), maxErrorText)
+	now := s.opts.Now()
+	if ferr := s.q.FinishGitEvent(ctx, q.FinishGitEventParams{ID: id, Status: statusFailed, Error: &msg, Now: &now}); ferr != nil {
+		return fmt.Errorf("mark git event failed: %w (after %v)", ferr, err)
+	}
+	return nil
+}
+
+func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error {
+	e, err := tx.GetGitEventForApply(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // deleted with its connection or by the cleanup
+	}
+	if err != nil {
+		return fmt.Errorf("get git event: %w", err)
+	}
+	if e.Status != statusPending {
+		return nil
+	}
+	p, ok := githost.Lookup(e.Provider)
+	if !ok {
+		return fmt.Errorf("unknown provider %q", e.Provider)
+	}
+	now := s.opts.Now()
+	ev, err := p.Parse(e.Event, e.Payload)
+	if errors.Is(err, githost.ErrIgnored) {
+		return tx.FinishGitEvent(ctx, q.FinishGitEventParams{ID: id, Status: statusIgnored, Now: &now})
+	}
+	if err != nil {
+		return err
+	}
+	repoName := cleanText(ev.Repo.FullName, maxTitle)
+	repoID, err := tx.UpsertGitRepository(ctx, q.UpsertGitRepositoryParams{
+		ConnectionID: e.ConnectionID, ExternalID: cleanText(ev.Repo.ExternalID, maxTitle), FullName: repoName,
+		Url: cleanText(ev.Repo.URL, maxText), Now: now,
+	})
+	if err != nil {
+		return fmt.Errorf("upsert repository: %w", err)
+	}
+	a := applier{s: s, tx: tx, repo: repoID, repoURL: ev.Repo.URL, provider: p}
+	switch ev.Kind {
+	case githost.KindPush, githost.KindBranchCreate:
+		err = a.push(ctx, ev)
+	case githost.KindBranchDelete:
+		err = tx.DeleteGitBranch(ctx, q.DeleteGitBranchParams{RepositoryID: repoID, Name: ev.Branch, Now: &now})
+	case githost.KindPullRequest:
+		err = a.pullRequest(ctx, ev.PR)
+	case githost.KindCIRun:
+		r := ev.Run
+		err = tx.UpsertGitCIRun(ctx, q.UpsertGitCIRunParams{
+			RepositoryID: repoID, ExternalID: cleanText(r.ExternalID, maxTitle), Name: cleanText(r.Name, maxTitle),
+			Status: string(r.Status), CommitSha: cleanText(r.CommitSHA, maxSHALen), Url: cleanText(r.URL, maxText),
+			SourceUpdatedAt: r.UpdatedAt,
+		})
+	default:
+		err = fmt.Errorf("unknown event kind %d", ev.Kind)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.FinishGitEvent(ctx, q.FinishGitEventParams{ID: id, Status: statusProcessed, Repository: &repoName, Now: &now})
+}
+
+type applier struct {
+	s        *Service
+	tx       *q.Queries
+	repo     uuid.UUID
+	repoURL  string
+	provider githost.Provider
+}
+
+func (a applier) push(ctx context.Context, ev githost.Event) error {
+	now := a.s.opts.Now()
+	branchID, err := a.tx.UpsertGitBranch(ctx, q.UpsertGitBranchParams{
+		RepositoryID: a.repo, Name: ev.Branch, HeadSha: cleanText(ev.HeadSHA, maxSHALen),
+		Url: cleanText(a.provider.BranchURL(a.repoURL, ev.Branch), maxText), Now: now,
+	})
+	if err != nil {
+		return fmt.Errorf("upsert branch: %w", err)
+	}
+	if err := a.link(ctx, target{branch: &branchID}, FindMentions(ev.Branch, SourceBranch, a.s.opts.BaseURL)); err != nil {
+		return err
+	}
+	for _, c := range ev.Commits {
+		at := c.At
+		if at.IsZero() {
+			at = now
+		}
+		title, _, _ := strings.Cut(c.Message, "\n")
+		id, err := a.tx.InsertGitCommit(ctx, q.InsertGitCommitParams{
+			RepositoryID: a.repo, Sha: cleanText(c.SHA, maxSHALen), Title: cleanText(title, maxTitle),
+			Url: cleanText(c.URL, maxText), Author: cleanText(c.Author, maxTitle), CommittedAt: at,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue // seen before: its links are already there
+		}
+		if err != nil {
+			return fmt.Errorf("insert commit: %w", err)
+		}
+		if err := a.link(ctx, target{commit: &id}, FindMentions(c.Message, SourceCommit, a.s.opts.BaseURL)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a applier) pullRequest(ctx context.Context, pr *githost.PullRequest) error {
+	cur, err := a.tx.GetGitPullRequestForUpdate(ctx, q.GetGitPullRequestForUpdateParams{RepositoryID: a.repo, Number: int32(pr.Number)})
+	switch {
+	case err == nil && cur.SourceUpdatedAt.After(pr.UpdatedAt):
+		return nil // an older state than the stored one
+	case err != nil && !errors.Is(err, pgx.ErrNoRows):
+		return fmt.Errorf("get pull request: %w", err)
+	}
+	id, err := a.tx.UpsertGitPullRequest(ctx, q.UpsertGitPullRequestParams{
+		RepositoryID: a.repo, Number: int32(pr.Number), Title: cleanText(pr.Title, maxTitle), State: string(pr.State),
+		HeadBranch: cleanText(pr.HeadBranch, maxTitle), HeadSha: cleanText(pr.HeadSHA, maxSHALen), Url: cleanText(pr.URL, maxText),
+		SourceUpdatedAt: pr.UpdatedAt,
+	})
+	if err != nil {
+		return fmt.Errorf("upsert pull request: %w", err)
+	}
+	// The links follow the current title, body and head branch.
+	if err := a.tx.DeleteGitPullRequestLinks(ctx, &id); err != nil {
+		return fmt.Errorf("delete pull request links: %w", err)
+	}
+	base := a.s.opts.BaseURL
+	var ms []Mention
+	ms = append(ms, FindMentions(pr.Title, SourcePRTitle, base)...)
+	ms = append(ms, FindMentions(pr.Body, SourcePRBody, base)...)
+	ms = append(ms, FindMentions(pr.HeadBranch, SourcePRBranch, base)...)
+	return a.link(ctx, target{pr: &id}, ms)
+}
+
+// target is the git object a link starts from: exactly one is set.
+type target struct{ branch, commit, pr *uuid.UUID }
+
+// link resolves mentions to issues, milestones and comments and links the
+// object to each; mentions of nothing are dropped.
+func (a applier) link(ctx context.Context, t target, ms []Mention) error {
+	now := a.s.opts.Now()
+	for _, m := range ms {
+		p := q.InsertGitLinkParams{BranchID: t.branch, CommitID: t.commit, PullRequestID: t.pr, Source: string(m.Source), Now: now}
+		var err error
+		switch m.Kind {
+		case MentionIssue:
+			var row q.GetIssueByIdentifierRow
+			row, err = a.tx.GetIssueByIdentifier(ctx, q.GetIssueByIdentifierParams{Key: m.Key, Number: int32(m.Number)})
+			p.IssueID = &row.Issue.ID
+		case MentionComment:
+			var id uuid.UUID
+			id, err = a.tx.GitMentionComment(ctx, m.ID)
+			p.CommentID = &id
+		case MentionMilestone:
+			var id uuid.UUID
+			id, err = a.tx.GitMentionMilestone(ctx, m.ID)
+			p.MilestoneID = &id
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("resolve mention: %w", err)
+		}
+		if err := a.tx.InsertGitLink(ctx, p); err != nil {
+			return fmt.Errorf("insert link: %w", err)
+		}
+	}
+	return nil
+}

@@ -23,12 +23,14 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
 	"github.com/askuksov/yalkos/internal/domain/milestone"
 	"github.com/askuksov/yalkos/internal/domain/project"
 	"github.com/askuksov/yalkos/internal/domain/timeline"
 	"github.com/askuksov/yalkos/internal/domain/webhook"
+	_ "github.com/askuksov/yalkos/internal/githost/forgejo" // registers the Forgejo provider
 	"github.com/askuksov/yalkos/internal/graphql/linear"
 	"github.com/askuksov/yalkos/internal/graphql/native"
 	"github.com/askuksov/yalkos/internal/httpapi"
@@ -131,6 +133,15 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	// failed too.
 	go webhooks.RunCleanup(ctx, time.Hour, logger)
 	go webhooks.RunRecovery(ctx, time.Minute, logger)
+	// Git hostings: received events are queued and applied one by one by a
+	// second River client with its own queue.
+	gits := gitlink.New(pool, gitlink.Options{BaseURL: baseURL.String()})
+	gitQueue, err := gitlink.NewClient(pool, &gitlink.Worker{Service: gits})
+	if err != nil {
+		return err
+	}
+	gits.SetQueue(gitQueue)
+	go gits.RunCleanup(ctx, time.Hour, logger)
 	var limiter *ratelimit.Limiter
 	if cfg.APIRateLimit > 0 {
 		limiter = ratelimit.New(cfg.APIRateLimit, time.Now)
@@ -159,6 +170,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		Logger:      logger,
 		Auth:        func(h http.Handler) http.Handler { return authenticate(limit(h)) },
 		Attachments: attachments,
+		Git:         gits,
 	})
 
 	// The queue runs on a context that a shutdown signal does not cancel:
@@ -169,6 +181,11 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		return fmt.Errorf("start delivery queue: %w", err)
 	}
 	defer stopDeliveries()
+	stopGit := sync.OnceFunc(func() { stopQueue(gitQueue, queueSoftStop, queueHardStop, logger) })
+	if err := gitQueue.Start(context.WithoutCancel(ctx)); err != nil {
+		return fmt.Errorf("start git queue: %w", err)
+	}
+	defer stopGit()
 
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {
@@ -198,7 +215,10 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		queueDone := make(chan struct{})
 		go func() {
 			defer close(queueDone)
-			stopDeliveries()
+			var wg sync.WaitGroup
+			wg.Go(stopDeliveries)
+			wg.Go(stopGit)
+			wg.Wait()
 		}()
 		err := srv.Shutdown(shutdownCtx)
 		<-queueDone

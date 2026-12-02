@@ -189,3 +189,16 @@ func TestParseBrokenJSON(t *testing.T) {
 		t.Error("push without repository accepted")
 	}
 }
+
+func TestBranchURL(t *testing.T) {
+	p := provider(t)
+	for branch, want := range map[string]string{
+		"main":          "https://forgejo.test/acme/app/src/branch/main",
+		"feature/yal-6": "https://forgejo.test/acme/app/src/branch/feature/yal-6",
+		"a b#c?":        "https://forgejo.test/acme/app/src/branch/a%20b%23c%3F",
+	} {
+		if got := p.BranchURL("https://forgejo.test/acme/app", branch); got != want {
+			t.Errorf("BranchURL(%q) = %q, want %q", branch, got, want)
+		}
+	}
+}

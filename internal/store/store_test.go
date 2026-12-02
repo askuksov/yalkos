@@ -61,13 +61,13 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if current != latest-1 || last != latest {
 		t.Errorf("status = current %d, latest %d; want %d, %d", current, last, latest-1, latest)
 	}
-	for table, wantExists := range map[string]bool{"webhooks": true, "river_job": true, "milestones": true, "import_sources": false, "import_map": false} {
+	for table, wantExists := range map[string]bool{"webhooks": true, "river_job": true, "import_sources": true, "git_connections": false, "git_events": false} {
 		var exists bool
 		if err := pool.QueryRow(ctx, `SELECT to_regclass('public.' || $1) IS NOT NULL`, table).Scan(&exists); err != nil {
 			t.Fatal(err)
 		}
 		if exists != wantExists {
-			t.Errorf("table %s exists = %v after rolling back the imports migration, want %v", table, exists, wantExists)
+			t.Errorf("table %s exists = %v after rolling back the git hosting migration, want %v", table, exists, wantExists)
 		}
 	}
 	var names bool
@@ -76,7 +76,7 @@ func TestRollbackRevertsLatest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !names {
-		t.Error("audit_events.names is gone after rolling back the imports migration")
+		t.Error("audit_events.names is gone after rolling back the git hosting migration")
 	}
 }
 

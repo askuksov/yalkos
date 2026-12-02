@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -56,6 +57,15 @@ func (Provider) EventType(h http.Header) string {
 		return t
 	}
 	return h.Get("X-Forgejo-Event")
+}
+
+// BranchURL is repoURL/src/branch/<branch>, each path segment escaped.
+func (Provider) BranchURL(repoURL, branch string) string {
+	parts := strings.Split(branch, "/")
+	for i, p := range parts {
+		parts[i] = url.PathEscape(p)
+	}
+	return strings.TrimSuffix(repoURL, "/") + "/src/branch/" + strings.Join(parts, "/")
 }
 
 // Handles reports the event types Parse reads.

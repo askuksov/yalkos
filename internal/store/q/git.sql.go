@@ -50,12 +50,73 @@ func (q *Queries) CreateGitConnection(ctx context.Context, arg CreateGitConnecti
 	return id, err
 }
 
+const deleteGitBranch = `-- name: DeleteGitBranch :exec
+UPDATE git_branches SET deleted_at = $1, updated_at = $1
+WHERE repository_id = $2 AND name = $3 AND deleted_at IS NULL
+`
+
+type DeleteGitBranchParams struct {
+	Now          *time.Time
+	RepositoryID uuid.UUID
+	Name         string
+}
+
+func (q *Queries) DeleteGitBranch(ctx context.Context, arg DeleteGitBranchParams) error {
+	_, err := q.db.Exec(ctx, deleteGitBranch, arg.Now, arg.RepositoryID, arg.Name)
+	return err
+}
+
 const deleteGitConnection = `-- name: DeleteGitConnection :exec
 DELETE FROM git_connections WHERE id = $1
 `
 
 func (q *Queries) DeleteGitConnection(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteGitConnection, id)
+	return err
+}
+
+const deleteGitPullRequestLinks = `-- name: DeleteGitPullRequestLinks :exec
+DELETE FROM git_links WHERE pull_request_id = $1
+`
+
+func (q *Queries) DeleteGitPullRequestLinks(ctx context.Context, pullRequestID *uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteGitPullRequestLinks, pullRequestID)
+	return err
+}
+
+const deleteOldGitEvents = `-- name: DeleteOldGitEvents :execrows
+DELETE FROM git_events WHERE status <> 'pending' AND received_at < $1
+`
+
+func (q *Queries) DeleteOldGitEvents(ctx context.Context, before time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldGitEvents, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const finishGitEvent = `-- name: FinishGitEvent :exec
+UPDATE git_events SET status = $1, error = $2, repository = coalesce($3, repository), processed_at = $4
+WHERE id = $5
+`
+
+type FinishGitEventParams struct {
+	Status     string
+	Error      *string
+	Repository *string
+	Now        *time.Time
+	ID         uuid.UUID
+}
+
+func (q *Queries) FinishGitEvent(ctx context.Context, arg FinishGitEventParams) error {
+	_, err := q.db.Exec(ctx, finishGitEvent,
+		arg.Status,
+		arg.Error,
+		arg.Repository,
+		arg.Now,
+		arg.ID,
+	)
 	return err
 }
 
@@ -94,6 +155,30 @@ func (q *Queries) GetGitConnection(ctx context.Context, id uuid.UUID) (GetGitCon
 	return i, err
 }
 
+const getGitConnectionForReceive = `-- name: GetGitConnectionForReceive :one
+SELECT id, provider, secret, enabled FROM git_connections WHERE id = $1 FOR KEY SHARE
+`
+
+type GetGitConnectionForReceiveRow struct {
+	ID       uuid.UUID
+	Provider string
+	Secret   string
+	Enabled  bool
+}
+
+// KEY SHARE: waits for a deletion in progress, does not block edits.
+func (q *Queries) GetGitConnectionForReceive(ctx context.Context, id uuid.UUID) (GetGitConnectionForReceiveRow, error) {
+	row := q.db.QueryRow(ctx, getGitConnectionForReceive, id)
+	var i GetGitConnectionForReceiveRow
+	err := row.Scan(
+		&i.ID,
+		&i.Provider,
+		&i.Secret,
+		&i.Enabled,
+	)
+	return i, err
+}
+
 const getGitConnectionForUpdate = `-- name: GetGitConnectionForUpdate :one
 SELECT id, workspace_id, provider, name, secret, enabled, last_event_at, created_by, created_at, updated_at FROM git_connections WHERE id = $1 FOR UPDATE
 `
@@ -114,6 +199,316 @@ func (q *Queries) GetGitConnectionForUpdate(ctx context.Context, id uuid.UUID) (
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getGitEventForApply = `-- name: GetGitEventForApply :one
+SELECT e.id, e.connection_id, e.event, e.status, e.payload, c.provider
+FROM git_events e JOIN git_connections c ON c.id = e.connection_id
+WHERE e.id = $1
+FOR UPDATE OF e
+`
+
+type GetGitEventForApplyRow struct {
+	ID           uuid.UUID
+	ConnectionID uuid.UUID
+	Event        string
+	Status       string
+	Payload      []byte
+	Provider     string
+}
+
+func (q *Queries) GetGitEventForApply(ctx context.Context, id uuid.UUID) (GetGitEventForApplyRow, error) {
+	row := q.db.QueryRow(ctx, getGitEventForApply, id)
+	var i GetGitEventForApplyRow
+	err := row.Scan(
+		&i.ID,
+		&i.ConnectionID,
+		&i.Event,
+		&i.Status,
+		&i.Payload,
+		&i.Provider,
+	)
+	return i, err
+}
+
+const getGitEventStatus = `-- name: GetGitEventStatus :one
+SELECT status FROM git_events WHERE id = $1
+`
+
+func (q *Queries) GetGitEventStatus(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getGitEventStatus, id)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
+const getGitPullRequestForUpdate = `-- name: GetGitPullRequestForUpdate :one
+SELECT id, source_updated_at FROM git_pull_requests WHERE repository_id = $1 AND number = $2 FOR UPDATE
+`
+
+type GetGitPullRequestForUpdateParams struct {
+	RepositoryID uuid.UUID
+	Number       int32
+}
+
+type GetGitPullRequestForUpdateRow struct {
+	ID              uuid.UUID
+	SourceUpdatedAt time.Time
+}
+
+func (q *Queries) GetGitPullRequestForUpdate(ctx context.Context, arg GetGitPullRequestForUpdateParams) (GetGitPullRequestForUpdateRow, error) {
+	row := q.db.QueryRow(ctx, getGitPullRequestForUpdate, arg.RepositoryID, arg.Number)
+	var i GetGitPullRequestForUpdateRow
+	err := row.Scan(&i.ID, &i.SourceUpdatedAt)
+	return i, err
+}
+
+const gitCIRunsForCommits = `-- name: GitCIRunsForCommits :many
+SELECT DISTINCT ON (g.repository_id, g.commit_sha, g.name) g.repository_id, g.commit_sha, g.name, g.status, g.url
+FROM git_ci_runs g
+WHERE g.repository_id = ANY ($1::uuid[]) AND g.commit_sha = ANY ($2::text[])
+ORDER BY g.repository_id, g.commit_sha, g.name, g.source_updated_at DESC, g.id DESC
+`
+
+type GitCIRunsForCommitsParams struct {
+	RepositoryIds []uuid.UUID
+	Shas          []string
+}
+
+type GitCIRunsForCommitsRow struct {
+	RepositoryID uuid.UUID
+	CommitSha    string
+	Name         string
+	Status       string
+	Url          string
+}
+
+// The newest report of every workflow on the given commits of the given
+// repositories (the caller keeps the pairs it asked for).
+func (q *Queries) GitCIRunsForCommits(ctx context.Context, arg GitCIRunsForCommitsParams) ([]GitCIRunsForCommitsRow, error) {
+	rows, err := q.db.Query(ctx, gitCIRunsForCommits, arg.RepositoryIds, arg.Shas)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GitCIRunsForCommitsRow
+	for rows.Next() {
+		var i GitCIRunsForCommitsRow
+		if err := rows.Scan(
+			&i.RepositoryID,
+			&i.CommitSha,
+			&i.Name,
+			&i.Status,
+			&i.Url,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const gitLinkedObjects = `-- name: GitLinkedObjects :many
+WITH l AS (
+    SELECT coalesce(issue_id, milestone_id, comment_id)::uuid AS target_id, branch_id, commit_id, pull_request_id
+    FROM git_links
+    WHERE issue_id = ANY ($1::uuid[]) OR milestone_id = ANY ($2::uuid[])
+       OR comment_id = ANY ($3::uuid[])
+)
+SELECT DISTINCT l.target_id, 'pull_request'::text AS kind, p.id AS object_id, r.id AS repository_id,
+       r.full_name AS repository, r.url AS repository_url, p.title, p.head_branch AS branch, p.head_sha AS sha,
+       p.number, p.state, p.url, p.source_updated_at AS at
+FROM l JOIN git_pull_requests p ON p.id = l.pull_request_id JOIN git_repositories r ON r.id = p.repository_id
+UNION
+SELECT DISTINCT l.target_id, 'branch'::text, b.id, r.id, r.full_name, r.url, b.name, b.name, b.head_sha,
+       0, ''::text, b.url, b.updated_at
+FROM l JOIN git_branches b ON b.id = l.branch_id JOIN git_repositories r ON r.id = b.repository_id
+WHERE b.deleted_at IS NULL OR EXISTS (
+    SELECT 1 FROM git_pull_requests p
+    WHERE p.repository_id = b.repository_id AND p.head_branch = b.name AND p.state IN ('open', 'draft'))
+UNION
+SELECT DISTINCT l.target_id, 'commit'::text, c.id, r.id, r.full_name, r.url, c.title, ''::text, c.sha,
+       0, ''::text, c.url, c.committed_at
+FROM l JOIN git_commits c ON c.id = l.commit_id JOIN git_repositories r ON r.id = c.repository_id
+`
+
+type GitLinkedObjectsParams struct {
+	IssueIds     []uuid.UUID
+	MilestoneIds []uuid.UUID
+	CommentIds   []uuid.UUID
+}
+
+type GitLinkedObjectsRow struct {
+	TargetID      uuid.UUID
+	Kind          string
+	ObjectID      uuid.UUID
+	RepositoryID  uuid.UUID
+	Repository    string
+	RepositoryUrl string
+	Title         string
+	Branch        string
+	Sha           string
+	Number        int32
+	State         string
+	Url           string
+	At            time.Time
+}
+
+// The branches, commits and pull requests linked to the given issues,
+// milestones and comments: one row per target and object. A deleted branch is
+// left out unless an open or draft pull request of its repository uses it.
+func (q *Queries) GitLinkedObjects(ctx context.Context, arg GitLinkedObjectsParams) ([]GitLinkedObjectsRow, error) {
+	rows, err := q.db.Query(ctx, gitLinkedObjects, arg.IssueIds, arg.MilestoneIds, arg.CommentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GitLinkedObjectsRow
+	for rows.Next() {
+		var i GitLinkedObjectsRow
+		if err := rows.Scan(
+			&i.TargetID,
+			&i.Kind,
+			&i.ObjectID,
+			&i.RepositoryID,
+			&i.Repository,
+			&i.RepositoryUrl,
+			&i.Title,
+			&i.Branch,
+			&i.Sha,
+			&i.Number,
+			&i.State,
+			&i.Url,
+			&i.At,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const gitMentionComment = `-- name: GitMentionComment :one
+SELECT c.id FROM comments c JOIN issues i ON i.id = c.issue_id
+WHERE c.id = $1 AND i.deleted_at IS NULL
+`
+
+// A comment whose issue is not deleted.
+func (q *Queries) GitMentionComment(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, gitMentionComment, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const gitMentionMilestone = `-- name: GitMentionMilestone :one
+SELECT id FROM milestones WHERE id = $1
+`
+
+func (q *Queries) GitMentionMilestone(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, gitMentionMilestone, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const insertGitCommit = `-- name: InsertGitCommit :one
+INSERT INTO git_commits (repository_id, sha, title, url, author, committed_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (repository_id, sha) DO NOTHING
+RETURNING id
+`
+
+type InsertGitCommitParams struct {
+	RepositoryID uuid.UUID
+	Sha          string
+	Title        string
+	Url          string
+	Author       string
+	CommittedAt  time.Time
+}
+
+// No row when the commit was seen before.
+func (q *Queries) InsertGitCommit(ctx context.Context, arg InsertGitCommitParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertGitCommit,
+		arg.RepositoryID,
+		arg.Sha,
+		arg.Title,
+		arg.Url,
+		arg.Author,
+		arg.CommittedAt,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertGitEvent = `-- name: InsertGitEvent :one
+INSERT INTO git_events (connection_id, delivery_id, event, status, payload, received_at)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (connection_id, delivery_id) DO NOTHING
+RETURNING id
+`
+
+type InsertGitEventParams struct {
+	ConnectionID uuid.UUID
+	DeliveryID   *string
+	Event        string
+	Status       string
+	Payload      []byte
+	ReceivedAt   time.Time
+}
+
+// No row when the delivery id was seen before (a duplicate delivery).
+func (q *Queries) InsertGitEvent(ctx context.Context, arg InsertGitEventParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertGitEvent,
+		arg.ConnectionID,
+		arg.DeliveryID,
+		arg.Event,
+		arg.Status,
+		arg.Payload,
+		arg.ReceivedAt,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertGitLink = `-- name: InsertGitLink :exec
+INSERT INTO git_links (issue_id, milestone_id, comment_id, branch_id, commit_id, pull_request_id, source, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT DO NOTHING
+`
+
+type InsertGitLinkParams struct {
+	IssueID       *uuid.UUID
+	MilestoneID   *uuid.UUID
+	CommentID     *uuid.UUID
+	BranchID      *uuid.UUID
+	CommitID      *uuid.UUID
+	PullRequestID *uuid.UUID
+	Source        string
+	Now           time.Time
+}
+
+func (q *Queries) InsertGitLink(ctx context.Context, arg InsertGitLinkParams) error {
+	_, err := q.db.Exec(ctx, insertGitLink,
+		arg.IssueID,
+		arg.MilestoneID,
+		arg.CommentID,
+		arg.BranchID,
+		arg.CommitID,
+		arg.PullRequestID,
+		arg.Source,
+		arg.Now,
+	)
+	return err
 }
 
 const listGitConnections = `-- name: ListGitConnections :many
@@ -165,6 +560,89 @@ func (q *Queries) ListGitConnections(ctx context.Context) ([]ListGitConnectionsR
 	return items, nil
 }
 
+const listGitEvents = `-- name: ListGitEvents :many
+SELECT id, received_at, event, repository, status, error FROM git_events
+WHERE connection_id = $1 ORDER BY received_at DESC, id DESC LIMIT $2
+`
+
+type ListGitEventsParams struct {
+	ConnectionID uuid.UUID
+	MaxRows      int32
+}
+
+type ListGitEventsRow struct {
+	ID         uuid.UUID
+	ReceivedAt time.Time
+	Event      string
+	Repository *string
+	Status     string
+	Error      *string
+}
+
+func (q *Queries) ListGitEvents(ctx context.Context, arg ListGitEventsParams) ([]ListGitEventsRow, error) {
+	rows, err := q.db.Query(ctx, listGitEvents, arg.ConnectionID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGitEventsRow
+	for rows.Next() {
+		var i ListGitEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ReceivedAt,
+			&i.Event,
+			&i.Repository,
+			&i.Status,
+			&i.Error,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGitRepositories = `-- name: ListGitRepositories :many
+SELECT id, full_name, url, last_event_at FROM git_repositories
+WHERE connection_id = $1 ORDER BY full_name, id
+`
+
+type ListGitRepositoriesRow struct {
+	ID          uuid.UUID
+	FullName    string
+	Url         string
+	LastEventAt *time.Time
+}
+
+func (q *Queries) ListGitRepositories(ctx context.Context, connectionID uuid.UUID) ([]ListGitRepositoriesRow, error) {
+	rows, err := q.db.Query(ctx, listGitRepositories, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListGitRepositoriesRow
+	for rows.Next() {
+		var i ListGitRepositoriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.FullName,
+			&i.Url,
+			&i.LastEventAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockWorkspaceForGit = `-- name: LockWorkspaceForGit :exec
 SELECT id FROM workspaces LIMIT 1 FOR NO KEY UPDATE
 `
@@ -172,6 +650,34 @@ SELECT id FROM workspaces LIMIT 1 FOR NO KEY UPDATE
 // Serializes creations so the per-workspace limit holds under concurrency.
 func (q *Queries) LockWorkspaceForGit(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockWorkspaceForGit)
+	return err
+}
+
+const requeueGitEvent = `-- name: RequeueGitEvent :execrows
+UPDATE git_events SET status = 'pending', error = NULL, processed_at = NULL
+WHERE id = $1 AND status = 'failed'
+`
+
+// Only a failed event goes back to pending.
+func (q *Queries) RequeueGitEvent(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, requeueGitEvent, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const touchGitConnection = `-- name: TouchGitConnection :exec
+UPDATE git_connections SET last_event_at = $1 WHERE id = $2
+`
+
+type TouchGitConnectionParams struct {
+	Now *time.Time
+	ID  uuid.UUID
+}
+
+func (q *Queries) TouchGitConnection(ctx context.Context, arg TouchGitConnectionParams) error {
+	_, err := q.db.Exec(ctx, touchGitConnection, arg.Now, arg.ID)
 	return err
 }
 
@@ -197,4 +703,131 @@ func (q *Queries) UpdateGitConnection(ctx context.Context, arg UpdateGitConnecti
 		arg.ID,
 	)
 	return err
+}
+
+const upsertGitBranch = `-- name: UpsertGitBranch :one
+INSERT INTO git_branches (repository_id, name, head_sha, url, updated_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (repository_id, name) DO UPDATE
+SET head_sha = excluded.head_sha, url = excluded.url, deleted_at = NULL, updated_at = excluded.updated_at
+RETURNING id
+`
+
+type UpsertGitBranchParams struct {
+	RepositoryID uuid.UUID
+	Name         string
+	HeadSha      string
+	Url          string
+	Now          time.Time
+}
+
+func (q *Queries) UpsertGitBranch(ctx context.Context, arg UpsertGitBranchParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, upsertGitBranch,
+		arg.RepositoryID,
+		arg.Name,
+		arg.HeadSha,
+		arg.Url,
+		arg.Now,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const upsertGitCIRun = `-- name: UpsertGitCIRun :exec
+INSERT INTO git_ci_runs (repository_id, external_id, name, status, commit_sha, url, source_updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (repository_id, external_id) DO UPDATE
+SET name = excluded.name, status = excluded.status, commit_sha = excluded.commit_sha, url = excluded.url,
+    source_updated_at = excluded.source_updated_at
+WHERE git_ci_runs.source_updated_at <= excluded.source_updated_at
+`
+
+type UpsertGitCIRunParams struct {
+	RepositoryID    uuid.UUID
+	ExternalID      string
+	Name            string
+	Status          string
+	CommitSha       string
+	Url             string
+	SourceUpdatedAt time.Time
+}
+
+// An older report of the run than the stored one changes nothing.
+func (q *Queries) UpsertGitCIRun(ctx context.Context, arg UpsertGitCIRunParams) error {
+	_, err := q.db.Exec(ctx, upsertGitCIRun,
+		arg.RepositoryID,
+		arg.ExternalID,
+		arg.Name,
+		arg.Status,
+		arg.CommitSha,
+		arg.Url,
+		arg.SourceUpdatedAt,
+	)
+	return err
+}
+
+const upsertGitPullRequest = `-- name: UpsertGitPullRequest :one
+INSERT INTO git_pull_requests (repository_id, number, title, state, head_branch, head_sha, url, source_updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (repository_id, number) DO UPDATE
+SET title = excluded.title, state = excluded.state, head_branch = excluded.head_branch, head_sha = excluded.head_sha,
+    url = excluded.url, source_updated_at = excluded.source_updated_at
+RETURNING id
+`
+
+type UpsertGitPullRequestParams struct {
+	RepositoryID    uuid.UUID
+	Number          int32
+	Title           string
+	State           string
+	HeadBranch      string
+	HeadSha         string
+	Url             string
+	SourceUpdatedAt time.Time
+}
+
+func (q *Queries) UpsertGitPullRequest(ctx context.Context, arg UpsertGitPullRequestParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, upsertGitPullRequest,
+		arg.RepositoryID,
+		arg.Number,
+		arg.Title,
+		arg.State,
+		arg.HeadBranch,
+		arg.HeadSha,
+		arg.Url,
+		arg.SourceUpdatedAt,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const upsertGitRepository = `-- name: UpsertGitRepository :one
+INSERT INTO git_repositories (connection_id, external_id, full_name, url, created_at, updated_at, last_event_at)
+VALUES ($1, $2, $3, $4, $5, $5, $5)
+ON CONFLICT (connection_id, external_id) DO UPDATE
+SET full_name = excluded.full_name, url = excluded.url, updated_at = excluded.updated_at, last_event_at = excluded.last_event_at
+RETURNING id
+`
+
+type UpsertGitRepositoryParams struct {
+	ConnectionID uuid.UUID
+	ExternalID   string
+	FullName     string
+	Url          string
+	Now          time.Time
+}
+
+func (q *Queries) UpsertGitRepository(ctx context.Context, arg UpsertGitRepositoryParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, upsertGitRepository,
+		arg.ConnectionID,
+		arg.ExternalID,
+		arg.FullName,
+		arg.Url,
+		arg.Now,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }

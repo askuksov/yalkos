@@ -35,6 +35,8 @@ type Deps struct {
 	// mcpserver.Guard with BaseURL and Auth.
 	MCP     http.Handler
 	BaseURL *url.URL
+	// Git receives webhooks of git hostings on /api/git/{id} (nil = no endpoint).
+	Git GitReceiver
 }
 
 // NewRouter returns the root HTTP handler.
@@ -53,6 +55,9 @@ func NewRouter(d Deps) http.Handler {
 	if d.Attachments != nil {
 		mux.Handle("POST /api/attachments", authWrap(upload(d.Attachments, d.Logger)))
 		mux.Handle("GET /api/attachments/{id}/{name}", authWrap(download(d.Attachments, d.Logger)))
+	}
+	if d.Git != nil {
+		mux.Handle("/api/git/{id}", gitHook(d.Git, d.Logger))
 	}
 	notFound := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})

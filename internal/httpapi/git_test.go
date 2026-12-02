@@ -1,0 +1,104 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/askuksov/yalkos/internal/domain/gitlink"
+)
+
+type fakeGit struct {
+	res  gitlink.ReceiveResult
+	err  error
+	got  []byte
+	conn uuid.UUID
+	hdr  http.Header
+}
+
+func (f *fakeGit) Receive(_ context.Context, conn uuid.UUID, h http.Header, body []byte) (gitlink.ReceiveResult, error) {
+	f.conn, f.hdr, f.got = conn, h, body
+	return f.res, f.err
+}
+
+func gitRouter(g GitReceiver) http.Handler {
+	return NewRouter(Deps{Git: g, Logger: slog.New(slog.NewJSONHandler(io.Discard, nil))})
+}
+
+func TestGitHookStatus(t *testing.T) {
+	id := uuid.New()
+	cases := []struct {
+		res    gitlink.ReceiveResult
+		err    error
+		status int
+		body   string
+	}{
+		{gitlink.Accepted, nil, 202, `{"status":"accepted"}`},
+		{gitlink.Duplicate, nil, 202, `{"status":"duplicate"}`},
+		{gitlink.Ignored, nil, 202, `{"status":"ignored"}`},
+		{gitlink.Rejected, nil, 401, `{"status":"rejected"}`},
+		{gitlink.Unknown, nil, 404, `{"status":"not_found"}`},
+		{0, errors.New("db down"), 500, `{"status":"error"}`},
+	}
+	for _, c := range cases {
+		f := &fakeGit{res: c.res, err: c.err}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/git/"+id.String(), strings.NewReader(`{"a":1}`))
+		req.Header.Set("X-Forgejo-Event-Type", "push")
+		gitRouter(f).ServeHTTP(rec, req)
+		if rec.Code != c.status || strings.TrimSpace(rec.Body.String()) != c.body {
+			t.Errorf("result %v: %d %s, want %d %s", c.res, rec.Code, rec.Body.String(), c.status, c.body)
+		}
+		if f.conn != id || string(f.got) != `{"a":1}` || f.hdr.Get("X-Forgejo-Event-Type") != "push" {
+			t.Errorf("receiver got conn %v body %q", f.conn, f.got)
+		}
+	}
+}
+
+func TestGitHookLimits(t *testing.T) {
+	f := &fakeGit{res: gitlink.Accepted}
+	h := gitRouter(f)
+	id := uuid.New().String()
+
+	rec := httptest.NewRecorder()
+	big := httptest.NewRequest(http.MethodPost, "/api/git/"+id, strings.NewReader(strings.Repeat("x", 11<<20)))
+	h.ServeHTTP(rec, big)
+	if rec.Code != 413 || strings.TrimSpace(rec.Body.String()) != `{"status":"too_large"}` || f.got != nil {
+		t.Fatalf("11 MiB: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	chunked := httptest.NewRequest(http.MethodPost, "/api/git/"+id, io.MultiReader(strings.NewReader(strings.Repeat("x", 11<<20))))
+	chunked.ContentLength = -1
+	h.ServeHTTP(rec, chunked)
+	if rec.Code != 413 || f.got != nil {
+		t.Fatalf("11 MiB without length: %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/git/"+id, nil))
+	if rec.Code != 405 || rec.Header().Get("Allow") != http.MethodPost {
+		t.Fatalf("GET: %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/git/not-a-uuid", strings.NewReader("{}")))
+	if rec.Code != 404 || f.got != nil {
+		t.Fatalf("bad id: %d", rec.Code)
+	}
+}
+
+func TestGitHookAbsentWithoutService(t *testing.T) {
+	rec := httptest.NewRecorder()
+	gitRouter(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/git/"+uuid.New().String(), strings.NewReader("{}")))
+	if rec.Code != 404 {
+		t.Fatalf("status = %d", rec.Code)
+	}
+}
