@@ -227,13 +227,15 @@ func parseRef(eventType string, body []byte) (githost.Event, error) {
 	if p.RefType == "" || (eventType == "create") != (p.Sha != "") || (eventType == "delete") != (p.PusherType != "") {
 		return githost.Event{}, errMismatch
 	}
-	if p.RefType != "branch" || p.Ref == "" {
+	// Older Forgejo sends the short name, Forgejo 17 the full ref.
+	branch := strings.TrimPrefix(p.Ref, "refs/heads/")
+	if p.RefType != "branch" || branch == "" || strings.HasPrefix(branch, "refs/") {
 		return githost.Event{}, githost.ErrIgnored
 	}
 	if eventType == "delete" {
-		return githost.Event{Kind: githost.KindBranchDelete, Repo: repo, Branch: p.Ref}, nil
+		return githost.Event{Kind: githost.KindBranchDelete, Repo: repo, Branch: branch}, nil
 	}
-	return githost.Event{Kind: githost.KindBranchCreate, Repo: repo, Branch: p.Ref, HeadSHA: p.Sha}, nil
+	return githost.Event{Kind: githost.KindBranchCreate, Repo: repo, Branch: branch, HeadSHA: p.Sha}, nil
 }
 
 func parsePR(body []byte) (githost.Event, error) {

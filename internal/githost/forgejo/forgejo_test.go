@@ -257,3 +257,18 @@ func TestParseWorkflowRun(t *testing.T) {
 		}
 	}
 }
+
+// Forgejo 17 sends the full ref name in create and delete events.
+func TestParseBranchEventsWithFullRef(t *testing.T) {
+	ev := parse(t, "create", "create_full_ref.json")
+	if ev.Kind != githost.KindBranchCreate || ev.Branch != "yal-6-links" {
+		t.Fatalf("create = %+v", ev)
+	}
+	ev = parse(t, "delete", "delete_full_ref.json")
+	if ev.Kind != githost.KindBranchDelete || ev.Branch != "yal-6-links" {
+		t.Fatalf("delete = %+v", ev)
+	}
+	if _, err := provider(t).Parse("create", fixture(t, "create_tag_full_ref.json")); !errors.Is(err, githost.ErrIgnored) {
+		t.Fatalf("tag with full ref: err = %v", err)
+	}
+}
