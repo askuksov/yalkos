@@ -31,7 +31,7 @@
     "step1": "In Forgejo open the repository or organization, then Settings → Webhooks → Add webhook → Forgejo.",
     "step2": "Target URL: {{url}}. HTTP method: POST. POST content type: application/json.",
     "step3": "Secret: the secret shown when the connection was created or the secret was regenerated.",
-    "step4": "Trigger on: Custom events → Create, Delete, Push, Pull request, Pull request synchronized, and Action run.",
+    "step4": "Trigger on: Custom events → Create, Delete, Push, Pull request, Pull request synchronized, and Workflow run (Forgejo 17) or Action run (Forgejo 12–16).",
     "step5": "Leave the branch filter empty, keep Active on, and add the webhook.",
     "step6": "If Yalkos runs on a private address, allow it in Forgejo's app.ini: [webhook] ALLOWED_HOST_LIST.",
     "step7": "Optional, links from Forgejo back to Yalkos: Settings → Units → Issues → Use external issue tracker, URL format {{base}}/issue/{index}, style Alphanumeric."

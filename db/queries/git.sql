@@ -178,3 +178,13 @@ SELECT id, received_at, event, repository, status, error FROM git_events WHERE i
 
 -- name: GitConnectionEnabled :one
 SELECT enabled FROM git_connections WHERE id = $1;
+
+-- name: UpsertGitCIRunLegacy :exec
+-- A report of the older kind replaces only a strictly older stored report, so
+-- it never overrides a newer kind's report of the same moment.
+INSERT INTO git_ci_runs (repository_id, external_id, name, status, commit_sha, url, source_updated_at)
+VALUES (@repository_id, @external_id, @name, @status, @commit_sha, @url, @source_updated_at)
+ON CONFLICT (repository_id, external_id) DO UPDATE
+SET name = excluded.name, status = excluded.status, commit_sha = excluded.commit_sha, url = excluded.url,
+    source_updated_at = excluded.source_updated_at
+WHERE git_ci_runs.source_updated_at < excluded.source_updated_at;

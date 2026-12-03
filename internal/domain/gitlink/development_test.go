@@ -155,3 +155,25 @@ func TestRepositoriesAndEvents(t *testing.T) {
 		t.Fatal("member read the events")
 	}
 }
+
+// Forgejo 17 reports a run twice when it ends: as a workflow run with its real
+// status and as a legacy action run (failure for a canceled run). The legacy
+// report does not override the newer kind at the same time.
+func TestLegacyRunReportDoesNotOverride(t *testing.T) {
+	h := newHookEnv(t)
+	i := h.issue(t, "ENG")
+	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	h.send(t, "push", push(repo1, "main", "c1", commitOf("c1", "ENG-1")))
+	wf := func(status string) map[string]any {
+		return map[string]any{"action": "run_completed", "run": map[string]any{
+			"id": 7, "repository": repo1, "workflow_id": "ci.yml", "commit_sha": "c1", "status": status,
+			"html_url": "https://forgejo.test/acme/app/actions/runs/7", "updated": t0,
+		}}
+	}
+	legacy := ciRun(7, "ci.yml", "c1", "failure", t0)
+	h.send(t, "workflow_run_cancelled", wf("cancelled"))
+	h.send(t, "action_run_failure", legacy)
+	if got := describe(h.development(t, i.ID)); fmt.Sprint(got) != fmt.Sprint([]string{"commit c1 ci:canceled"}) {
+		t.Fatalf("after legacy report = %q", got)
+	}
+}
