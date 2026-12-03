@@ -223,3 +223,37 @@ func TestHeaderMustMatchBody(t *testing.T) {
 		}
 	}
 }
+
+func TestParseWorkflowRun(t *testing.T) {
+	for typ, want := range map[string]githost.CIStatus{
+		"workflow_run_waiting": githost.CIQueued, "workflow_run_blocked": githost.CIQueued, "workflow_run_running": githost.CIRunning,
+		"workflow_run_success": githost.CIPassed, "workflow_run_failure": githost.CIFailed,
+		"workflow_run_cancelled": githost.CICanceled, "workflow_run_skipped": githost.CISkipped,
+	} {
+		if !provider(t).Handles(typ) {
+			t.Fatalf("Handles(%q) = false", typ)
+		}
+		ev := parse(t, typ, typ+".json")
+		r := ev.Run
+		if ev.Kind != githost.KindCIRun || ev.Repo != wantRepo || r == nil || r.Status != want || r.Legacy {
+			t.Fatalf("%s: event = %+v, run = %+v", typ, ev, r)
+		}
+		if r.ExternalID != "56" || r.Name != "ci.yml" || r.CommitSHA != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ||
+			r.URL != "https://forgejo.test/acme/app/actions/runs/13" || !r.UpdatedAt.Equal(time.Date(2026, 12, 3, 19, 15, 0, 0, time.UTC)) {
+			t.Fatalf("%s: run = %+v", typ, r)
+		}
+	}
+	// The status in the body must match the event type.
+	if _, err := provider(t).Parse("workflow_run_success", fixture(t, "workflow_run_failure.json")); err == nil || errors.Is(err, githost.ErrIgnored) {
+		t.Fatalf("mismatch: err = %v", err)
+	}
+	// The older action run events are marked legacy.
+	if ev := parse(t, "action_run_failure", "action_run_failure.json"); !ev.Run.Legacy {
+		t.Fatal("action_run event not legacy")
+	}
+	for _, e := range []string{"workflow_job_running", "workflow_run_unknown"} {
+		if provider(t).Handles(e) {
+			t.Errorf("Handles(%q) = true", e)
+		}
+	}
+}

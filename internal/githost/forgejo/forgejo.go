@@ -27,7 +27,18 @@ const zeroSHA = "0000000000000000000000000000000000000000"
 var handled = map[string]bool{
 	"push": true, "create": true, "delete": true, "pull_request": true, "pull_request_sync": true,
 	"action_run_success": true, "action_run_failure": true, "action_run_recover": true,
+	"workflow_run_waiting": true, "workflow_run_blocked": true, "workflow_run_running": true, "workflow_run_success": true,
+	"workflow_run_failure": true, "workflow_run_cancelled": true, "workflow_run_skipped": true,
 }
+
+// workflowStatus maps the status of a Forgejo 17 workflow run.
+var workflowStatus = map[string]githost.CIStatus{
+	"waiting": githost.CIQueued, "blocked": githost.CIQueued, "running": githost.CIRunning, "success": githost.CIPassed,
+	"failure": githost.CIFailed, "cancelled": githost.CICanceled, "skipped": githost.CISkipped,
+}
+
+// workflowActions are the actions of a workflow run payload.
+var workflowActions = map[string]bool{"new_run_attempt": true, "run_status_changed": true, "run_completed": true}
 
 // Verify checks X-Hub-Signature-256 ("sha256=" + hex HMAC-SHA256 of the body).
 func (Provider) Verify(secret string, h http.Header, body []byte) bool {
@@ -139,6 +150,7 @@ type actionPayload struct {
 		Repo       *repository `json:"repository"`
 		WorkflowID string      `json:"workflow_id"`
 		CommitSHA  string      `json:"commit_sha"`
+		Status     string      `json:"status"`
 		HTMLURL    string      `json:"html_url"`
 		Updated    time.Time   `json:"updated"`
 	} `json:"run"`
@@ -155,6 +167,9 @@ func (Provider) Parse(eventType string, body []byte) (githost.Event, error) {
 		return parsePR(body)
 	case "action_run_success", "action_run_failure", "action_run_recover":
 		return parseRun(eventType, body)
+	}
+	if handled[eventType] && strings.HasPrefix(eventType, "workflow_run_") {
+		return parseWorkflowRun(eventType, body)
 	}
 	return githost.Event{}, githost.ErrIgnored
 }
@@ -273,6 +288,31 @@ func parseRun(eventType string, body []byte) (githost.Event, error) {
 	status := githost.CIPassed // success and recover
 	if p.Action == "failure" {
 		status = githost.CIFailed
+	}
+	return githost.Event{Kind: githost.KindCIRun, Repo: repo, Run: &githost.CIRun{
+		ExternalID: strconv.FormatInt(p.Run.ID, 10), Name: p.Run.WorkflowID, CommitSHA: p.Run.CommitSHA,
+		URL: p.Run.HTMLURL, Status: status, UpdatedAt: p.Run.Updated, Legacy: true,
+	}}, nil
+}
+
+// parseWorkflowRun reads a Forgejo 17 workflow_run_<status> event: the same
+// run object as an action run, with its current status, which must be the
+// one the event type names.
+func parseWorkflowRun(eventType string, body []byte) (githost.Event, error) {
+	var p actionPayload
+	if err := decode(body, &p); err != nil {
+		return githost.Event{}, err
+	}
+	if p.Run == nil {
+		return githost.Event{}, errors.New("payload has no run")
+	}
+	repo, err := p.Run.Repo.repo()
+	if err != nil {
+		return githost.Event{}, err
+	}
+	status, ok := workflowStatus[p.Run.Status]
+	if !ok || "workflow_run_"+p.Run.Status != eventType || !workflowActions[p.Action] {
+		return githost.Event{}, errMismatch
 	}
 	return githost.Event{Kind: githost.KindCIRun, Repo: repo, Run: &githost.CIRun{
 		ExternalID: strconv.FormatInt(p.Run.ID, 10), Name: p.Run.WorkflowID, CommitSHA: p.Run.CommitSHA,

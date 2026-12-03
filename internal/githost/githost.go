@@ -64,11 +64,14 @@ const (
 	CISkipped  CIStatus = "skipped"
 )
 
-// CIRun is a run of a CI workflow on a commit.
+// CIRun is a run of a CI workflow on a commit. Legacy marks a report of an
+// older, coarser kind (Forgejo's action run events): it does not replace a
+// report of the same time.
 type CIRun struct {
 	ExternalID, Name, CommitSHA, URL string
 	Status                           CIStatus
 	UpdatedAt                        time.Time
+	Legacy                           bool
 }
 
 // Event is a parsed webhook. Branch and HeadSHA are set for pushes and branch

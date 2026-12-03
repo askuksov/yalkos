@@ -83,11 +83,16 @@ func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error 
 		err = a.pullRequest(ctx, ev.PR)
 	case githost.KindCIRun:
 		r := ev.Run
-		err = tx.UpsertGitCIRun(ctx, q.UpsertGitCIRunParams{
+		p := q.UpsertGitCIRunParams{
 			RepositoryID: repoID, ExternalID: cleanText(r.ExternalID, maxTitle), Name: cleanText(r.Name, maxTitle),
 			Status: string(r.Status), CommitSha: cleanText(r.CommitSHA, maxSHALen), Url: cleanText(r.URL, maxText),
 			SourceUpdatedAt: r.UpdatedAt,
-		})
+		}
+		if r.Legacy {
+			err = tx.UpsertGitCIRunLegacy(ctx, q.UpsertGitCIRunLegacyParams(p))
+		} else {
+			err = tx.UpsertGitCIRun(ctx, p)
+		}
 	default:
 		err = fmt.Errorf("unknown event kind %d", ev.Kind)
 	}

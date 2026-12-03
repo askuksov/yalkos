@@ -805,6 +805,40 @@ func (q *Queries) UpsertGitCIRun(ctx context.Context, arg UpsertGitCIRunParams) 
 	return err
 }
 
+const upsertGitCIRunLegacy = `-- name: UpsertGitCIRunLegacy :exec
+INSERT INTO git_ci_runs (repository_id, external_id, name, status, commit_sha, url, source_updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (repository_id, external_id) DO UPDATE
+SET name = excluded.name, status = excluded.status, commit_sha = excluded.commit_sha, url = excluded.url,
+    source_updated_at = excluded.source_updated_at
+WHERE git_ci_runs.source_updated_at < excluded.source_updated_at
+`
+
+type UpsertGitCIRunLegacyParams struct {
+	RepositoryID    uuid.UUID
+	ExternalID      string
+	Name            string
+	Status          string
+	CommitSha       string
+	Url             string
+	SourceUpdatedAt time.Time
+}
+
+// A report of the older kind replaces only a strictly older stored report, so
+// it never overrides a newer kind's report of the same moment.
+func (q *Queries) UpsertGitCIRunLegacy(ctx context.Context, arg UpsertGitCIRunLegacyParams) error {
+	_, err := q.db.Exec(ctx, upsertGitCIRunLegacy,
+		arg.RepositoryID,
+		arg.ExternalID,
+		arg.Name,
+		arg.Status,
+		arg.CommitSha,
+		arg.Url,
+		arg.SourceUpdatedAt,
+	)
+	return err
+}
+
 const upsertGitPullRequest = `-- name: UpsertGitPullRequest :one
 INSERT INTO git_pull_requests (repository_id, number, title, state, head_branch, head_sha, url, source_updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
