@@ -1,14 +1,18 @@
 package httpapi
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -141,31 +145,63 @@ func TestGitHookUnknownConnectionSkipsTheBody(t *testing.T) {
 	}
 }
 
-// Only a few bodies are held at once; more requests are answered 503.
-func TestGitHookCapsBodiesInFlight(t *testing.T) {
+// One connection holds only a few bodies at once (more get 503), and other
+// connections are not blocked by it.
+func TestGitHookCapsBodiesInFlightPerConnection(t *testing.T) {
 	f := &fakeGit{res: gitlink.Accepted, gate: make(chan struct{}), entered: make(chan struct{}, 64)}
 	h := gitRouter(f)
-	id := uuid.New().String()
-	done := make(chan int, maxGitInFlight)
-	for range maxGitInFlight {
+	busy := uuid.New().String()
+	done := make(chan int, maxGitPerConnection+1)
+	for range maxGitPerConnection {
 		go func() {
 			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/git/"+id, strings.NewReader("{}")))
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/git/"+busy, strings.NewReader("{}")))
 			done <- rec.Code
 		}()
 	}
-	for range maxGitInFlight {
+	for range maxGitPerConnection {
 		<-f.entered
 	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/git/"+id, strings.NewReader("{}")))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/git/"+busy, strings.NewReader("{}")))
 	if rec.Code != http.StatusServiceUnavailable || strings.TrimSpace(rec.Body.String()) != `{"status":"busy"}` {
-		t.Fatalf("over the cap: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("over the connection's cap: %d %s", rec.Code, rec.Body.String())
 	}
+	go func() {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/git/"+uuid.New().String(), strings.NewReader("{}")))
+		done <- rec.Code
+	}()
+	<-f.entered // another connection gets in while the first one is full
 	close(f.gate)
-	for range maxGitInFlight {
+	for range maxGitPerConnection + 1 {
 		if code := <-done; code != 202 {
 			t.Fatalf("in flight: %d", code)
 		}
+	}
+}
+
+// A body that does not arrive in time is dropped with 408.
+func TestGitHookBodyDeadline(t *testing.T) {
+	old := gitBodyTimeout
+	gitBodyTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { gitBodyTimeout = old })
+	srv := httptest.NewServer(gitRouter(&fakeGit{res: gitlink.Accepted}))
+	t.Cleanup(srv.Close)
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := fmt.Fprintf(conn, "POST /api/git/%s HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{\"a\"", uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	if resp.StatusCode != http.StatusRequestTimeout {
+		t.Fatalf("status = %d", resp.StatusCode)
 	}
 }
