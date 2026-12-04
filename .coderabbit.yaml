@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+reviews:
+  # Generated code and test payloads are checked by `make check-generated`
+  # and the tests, not by review.
+  path_filters:
+    - "!web/src/gql/**"
+    - "!internal/graphql/**/generated.go"
+    - "!internal/graphql/**/models_gen.go"
+    - "!internal/store/q/**"
+    - "!**/testdata/**"
