@@ -89,6 +89,15 @@ type Event struct {
 // a pull request label change).
 var ErrIgnored = errors.New("event not handled")
 
+type ignored struct{ reason string }
+
+func (e ignored) Error() string { return e.reason }
+func (ignored) Unwrap() error   { return ErrIgnored }
+
+// Ignore returns an error that wraps ErrIgnored and carries why the event
+// has no effect; the reason is shown in the event log.
+func Ignore(reason string) error { return ignored{reason} }
+
 // Provider reads the webhooks of one kind of hosting.
 type Provider interface {
 	// Verify checks the signature of body against secret.
@@ -99,7 +108,8 @@ type Provider interface {
 	EventType(h http.Header) string
 	// Handles reports whether Parse understands the event type.
 	Handles(eventType string) bool
-	// Parse reads a payload; ErrIgnored for events without effect.
+	// Parse reads a payload; an error wrapping ErrIgnored (see Ignore) for
+	// events without effect.
 	Parse(eventType string, body []byte) (Event, error)
 	// BranchURL is the web page of a branch of the repository at repoURL.
 	BranchURL(repoURL, branch string) string

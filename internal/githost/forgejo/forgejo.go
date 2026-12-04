@@ -171,7 +171,7 @@ func (Provider) Parse(eventType string, body []byte) (githost.Event, error) {
 	if handled[eventType] && strings.HasPrefix(eventType, "workflow_run_") {
 		return parseWorkflowRun(eventType, body)
 	}
-	return githost.Event{}, githost.ErrIgnored
+	return githost.Event{}, githost.Ignore("event type not handled")
 }
 
 func decode(body []byte, v any) error {
@@ -195,7 +195,7 @@ func parsePush(body []byte) (githost.Event, error) {
 	}
 	branch, ok := strings.CutPrefix(p.Ref, "refs/heads/")
 	if !ok {
-		return githost.Event{}, githost.ErrIgnored // tags and other refs
+		return githost.Event{}, githost.Ignore("tag push") // tags and other refs
 	}
 	if p.After == zeroSHA {
 		return githost.Event{Kind: githost.KindBranchDelete, Repo: repo, Branch: branch}, nil
@@ -230,7 +230,10 @@ func parseRef(eventType string, body []byte) (githost.Event, error) {
 	// Older Forgejo sends the short name, Forgejo 17 the full ref.
 	branch := strings.TrimPrefix(p.Ref, "refs/heads/")
 	if p.RefType != "branch" || branch == "" || strings.HasPrefix(branch, "refs/") {
-		return githost.Event{}, githost.ErrIgnored
+		if p.RefType == "tag" {
+			return githost.Event{}, githost.Ignore("tag " + eventType)
+		}
+		return githost.Event{}, githost.Ignore("ref type " + p.RefType + " not handled")
 	}
 	if eventType == "delete" {
 		return githost.Event{Kind: githost.KindBranchDelete, Repo: repo, Branch: branch}, nil
@@ -264,7 +267,7 @@ func parsePR(body []byte) (githost.Event, error) {
 			state = githost.PRMerged
 		}
 	default:
-		return githost.Event{}, githost.ErrIgnored
+		return githost.Event{}, githost.Ignore("pull request action " + p.Action)
 	}
 	return githost.Event{Kind: githost.KindPullRequest, Repo: repo, PR: &githost.PullRequest{
 		Number: pr.Number, Title: pr.Title, Body: pr.Body, HeadBranch: pr.Head.Ref, HeadSHA: pr.Head.Sha,

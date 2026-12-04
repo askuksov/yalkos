@@ -11,7 +11,7 @@ import s from './integrations.module.css'
 
 type GitEventRow = GitConnectionQuery['gitConnection']['events'][number]
 
-/** The event log, newest first; a row expands to the error and the event id, a failed one can be processed again. */
+/** The event log, newest first; an ignored row shows why, a row expands to the error and the event id, a failed one can be processed again. */
 export function EventsTable({ events, reprocessing, onReprocess }: {
   events: GitEventRow[]
   reprocessing: string | null
@@ -62,7 +62,9 @@ export function EventsTable({ events, reprocessing, onReprocess }: {
                 <td>{e.event}</td>
                 <td>
                   <span className={s.chip} data-status={e.status}>
-                    {t(`status.${e.status}`)}
+                    {e.status === 'IGNORED' && e.error
+                      ? t('events.ignoredWithReason', { status: t('status.IGNORED'), reason: e.error })
+                      : t(`status.${e.status}`)}
                   </span>
                 </td>
                 <td>

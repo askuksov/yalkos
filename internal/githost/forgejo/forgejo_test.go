@@ -272,3 +272,18 @@ func TestParseBranchEventsWithFullRef(t *testing.T) {
 		t.Fatalf("tag with full ref: err = %v", err)
 	}
 }
+
+func TestParseIgnoredReasons(t *testing.T) {
+	for _, c := range []struct{ eventType, file, want string }{
+		{"pull_request", "pr_assigned.json", "pull request action assigned"},
+		{"push", "push_tag.json", "tag push"},
+		{"create", "create_tag.json", "tag create"},
+		{"create", "create_tag_full_ref.json", "tag create"},
+		{"issues", "push.json", "event type not handled"},
+	} {
+		_, err := provider(t).Parse(c.eventType, fixture(t, c.file))
+		if !errors.Is(err, githost.ErrIgnored) || err == nil || err.Error() != c.want {
+			t.Errorf("%s %s: err = %v, want ignored with %q", c.eventType, c.file, err, c.want)
+		}
+	}
+}

@@ -66,14 +66,16 @@
     "showDetails": "Show details",
     "hideDetails": "Hide details",
     "reprocess": "Reprocess",
-    "reprocessed": "Queued again"
+    "reprocessed": "Queued again",
+    "ignoredWithReason": "{{status}} — {{reason}}"
   },
   "status": {
     "PENDING": "Pending",
     "PROCESSED": "Processed",
     "IGNORED": "Ignored",
     "REJECTED": "Rejected",
-    "FAILED": "Failed"
+    "FAILED": "Failed",
+    "LIMITED": "Limited"
   },
   "delete": {
     "button": "Delete connection",

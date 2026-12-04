@@ -279,8 +279,6 @@ func mapped[T any](fetch func(context.Context, []uuid.UUID) (map[uuid.UUID]T, er
 	}
 }
 
-// grouped adapts a fetch returning lists per key; a key without rows gets an
-// empty list.
 // development binds a gitlink read to the service; without one nothing is linked.
 func development(g *gitlink.Service, read func(*gitlink.Service, context.Context, []uuid.UUID) (map[uuid.UUID][]gitlink.Item, error)) func(context.Context, []uuid.UUID) (map[uuid.UUID][]gitlink.Item, error) {
 	return func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]gitlink.Item, error) {
@@ -291,6 +289,8 @@ func development(g *gitlink.Service, read func(*gitlink.Service, context.Context
 	}
 }
 
+// grouped adapts a fetch returning lists per key; a key without rows gets an
+// empty list.
 func grouped[T any](fetch func(context.Context, []uuid.UUID) (map[uuid.UUID][]T, error)) func(context.Context, []uuid.UUID) ([][]T, []error) {
 	return func(ctx context.Context, keys []uuid.UUID) ([][]T, []error) {
 		values := make([][]T, len(keys))

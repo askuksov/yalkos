@@ -61,6 +61,16 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if current != latest-1 || last != latest {
 		t.Errorf("status = current %d, latest %d; want %d, %d", current, last, latest-1, latest)
 	}
+	var def string
+	if err := pool.QueryRow(ctx, `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'git_events_status_check'`).Scan(&def); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(def, "limited") {
+		t.Errorf("git_events status check still allows limited after rolling back its migration: %s", def)
+	}
+	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-1 {
+		t.Fatalf("second Rollback = %d, %v; want %d", version, err, latest-1)
+	}
 	for table, wantExists := range map[string]bool{"webhooks": true, "river_job": true, "import_sources": true, "git_connections": false, "git_events": false} {
 		var exists bool
 		if err := pool.QueryRow(ctx, `SELECT to_regclass('public.' || $1) IS NOT NULL`, table).Scan(&exists); err != nil {

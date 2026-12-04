@@ -36,7 +36,8 @@ WHERE id = @id;
 DELETE FROM git_connections WHERE id = $1;
 
 -- name: GetGitConnectionForReceive :one
--- KEY SHARE: waits for a deletion in progress, does not block edits.
+-- Locks the connection row (KEY SHARE) so a deletion waits for the request;
+-- TouchGitConnection, which follows, serializes the requests of one connection.
 SELECT id, provider, secret, enabled FROM git_connections WHERE id = $1 FOR KEY SHARE;
 
 -- name: TouchGitConnection :exec
@@ -44,12 +45,19 @@ UPDATE git_connections SET last_event_at = @now WHERE id = @id;
 
 -- name: InsertGitEvent :one
 -- No row when the delivery id was seen before (a duplicate delivery).
-INSERT INTO git_events (connection_id, delivery_id, event, status, payload, received_at)
-VALUES (@connection_id, @delivery_id, @event, @status, @payload, @received_at)
+INSERT INTO git_events (connection_id, delivery_id, event, status, error, payload, received_at)
+VALUES (@connection_id, @delivery_id, @event, @status, @error, @payload, @received_at)
 ON CONFLICT (connection_id, delivery_id) DO NOTHING
 RETURNING id;
 
+-- name: LockGitConnectionOfEvent :one
+-- Taken before the event is locked: Delete locks the connection and then its
+-- events (by the cascade), so apply must lock in the same order. No row when
+-- the event or its connection is gone.
+SELECT id FROM git_connections WHERE id = (SELECT connection_id FROM git_events WHERE git_events.id = $1) FOR SHARE;
+
 -- name: GetGitEventForApply :one
+-- Run after LockGitConnectionOfEvent.
 SELECT e.id, e.connection_id, e.event, e.status, e.payload, c.provider
 FROM git_events e JOIN git_connections c ON c.id = e.connection_id
 WHERE e.id = $1

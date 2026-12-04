@@ -43,6 +43,14 @@ func (s *Service) process(ctx context.Context, id uuid.UUID) error {
 }
 
 func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error {
+	// The connection is locked before its event, the order Delete uses (the
+	// connection, then its events by the cascade); the other way round the two
+	// wait for each other.
+	if _, err := tx.LockGitConnectionOfEvent(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+		return nil // deleted with its connection or by the cleanup
+	} else if err != nil {
+		return fmt.Errorf("lock git connection: %w", err)
+	}
 	e, err := tx.GetGitEventForApply(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // deleted with its connection or by the cleanup
@@ -60,7 +68,8 @@ func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error 
 	now := s.opts.Now()
 	ev, err := p.Parse(e.Event, e.Payload)
 	if errors.Is(err, githost.ErrIgnored) {
-		return tx.FinishGitEvent(ctx, q.FinishGitEventParams{ID: id, Status: statusIgnored, Now: &now})
+		reason := cleanText(err.Error(), maxErrorText)
+		return tx.FinishGitEvent(ctx, q.FinishGitEventParams{ID: id, Status: statusIgnored, Error: &reason, Now: &now})
 	}
 	if err != nil {
 		return err
