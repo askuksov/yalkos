@@ -21,6 +21,7 @@ const (
 	maxTitle  = 500
 	maxText   = 2000
 	maxSHALen = 64
+	maxBranch = 255
 )
 
 // process applies a received event in one transaction. Whatever goes wrong
@@ -41,6 +42,11 @@ func (s *Service) process(ctx context.Context, id uuid.UUID) error {
 	}
 	return nil
 }
+
+// branchName is a branch name as stored: cut to maxBranch, so a long name
+// neither bloats the unique index nor misses its pull requests, which are cut
+// the same way.
+func branchName(s string) string { return cleanText(s, maxBranch) }
 
 func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error {
 	// The connection is locked before its event, the order Delete uses (the
@@ -87,7 +93,7 @@ func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error 
 	case githost.KindPush, githost.KindBranchCreate:
 		err = a.push(ctx, ev)
 	case githost.KindBranchDelete:
-		err = tx.DeleteGitBranch(ctx, q.DeleteGitBranchParams{RepositoryID: repoID, Name: ev.Branch, Now: &now})
+		err = tx.DeleteGitBranch(ctx, q.DeleteGitBranchParams{RepositoryID: repoID, Name: branchName(ev.Branch), Now: &now})
 	case githost.KindPullRequest:
 		err = a.pullRequest(ctx, ev.PR)
 	case githost.KindCIRun:
@@ -122,13 +128,13 @@ type applier struct {
 func (a applier) push(ctx context.Context, ev githost.Event) error {
 	now := a.s.opts.Now()
 	branchID, err := a.tx.UpsertGitBranch(ctx, q.UpsertGitBranchParams{
-		RepositoryID: a.repo, Name: ev.Branch, HeadSha: cleanText(ev.HeadSHA, maxSHALen),
+		RepositoryID: a.repo, Name: branchName(ev.Branch), HeadSha: cleanText(ev.HeadSHA, maxSHALen),
 		Url: cleanText(a.provider.BranchURL(a.repoURL, ev.Branch), maxText), Now: now,
 	})
 	if err != nil {
 		return fmt.Errorf("upsert branch: %w", err)
 	}
-	if err := a.link(ctx, target{branch: &branchID}, FindMentions(ev.Branch, SourceBranch, a.s.opts.BaseURL)); err != nil {
+	if err := a.link(ctx, target{branch: &branchID}, a.s.finder.Find(ev.Branch, SourceBranch)); err != nil {
 		return err
 	}
 	for _, c := range ev.Commits {
@@ -147,7 +153,7 @@ func (a applier) push(ctx context.Context, ev githost.Event) error {
 		if err != nil {
 			return fmt.Errorf("insert commit: %w", err)
 		}
-		if err := a.link(ctx, target{commit: &id}, FindMentions(c.Message, SourceCommit, a.s.opts.BaseURL)); err != nil {
+		if err := a.link(ctx, target{commit: &id}, a.s.finder.Find(c.Message, SourceCommit)); err != nil {
 			return err
 		}
 	}
@@ -164,7 +170,7 @@ func (a applier) pullRequest(ctx context.Context, pr *githost.PullRequest) error
 	}
 	id, err := a.tx.UpsertGitPullRequest(ctx, q.UpsertGitPullRequestParams{
 		RepositoryID: a.repo, Number: int32(pr.Number), Title: cleanText(pr.Title, maxTitle), State: string(pr.State),
-		HeadBranch: cleanText(pr.HeadBranch, maxTitle), HeadSha: cleanText(pr.HeadSHA, maxSHALen), Url: cleanText(pr.URL, maxText),
+		HeadBranch: branchName(pr.HeadBranch), HeadSha: cleanText(pr.HeadSHA, maxSHALen), Url: cleanText(pr.URL, maxText),
 		SourceUpdatedAt: pr.UpdatedAt,
 	})
 	if err != nil {
@@ -174,11 +180,10 @@ func (a applier) pullRequest(ctx context.Context, pr *githost.PullRequest) error
 	if err := a.tx.DeleteGitPullRequestLinks(ctx, &id); err != nil {
 		return fmt.Errorf("delete pull request links: %w", err)
 	}
-	base := a.s.opts.BaseURL
 	var ms []Mention
-	ms = append(ms, FindMentions(pr.Title, SourcePRTitle, base)...)
-	ms = append(ms, FindMentions(pr.Body, SourcePRBody, base)...)
-	ms = append(ms, FindMentions(pr.HeadBranch, SourcePRBranch, base)...)
+	ms = append(ms, a.s.finder.Find(pr.Title, SourcePRTitle)...)
+	ms = append(ms, a.s.finder.Find(pr.Body, SourcePRBody)...)
+	ms = append(ms, a.s.finder.Find(pr.HeadBranch, SourcePRBranch)...)
 	return a.link(ctx, target{pr: &id}, ms)
 }
 
