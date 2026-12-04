@@ -1,7 +1,9 @@
 package gitlink_test
 
 import (
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -9,12 +11,13 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/gitlink"
 )
 
-func TestFindMentions(t *testing.T) {
+func TestFind(t *testing.T) {
 	const base = "http://y.test"
 	id := uuid.MustParse("01938f3e-0000-7000-8000-000000000001")
 	issue := func(key string, n int, src gitlink.Source) gitlink.Mention {
 		return gitlink.Mention{Kind: gitlink.MentionIssue, Key: key, Number: n, Source: src}
 	}
+	finder := gitlink.NewFinder(base)
 	cases := []struct {
 		name, text string
 		src        gitlink.Source
@@ -46,9 +49,43 @@ func TestFindMentions(t *testing.T) {
 		{"base prefix of a longer host", "http://y.test.evil/issue/YAL-6#comment-" + id.String(), gitlink.SourcePRBody, []gitlink.Mention{issue("YAL", 6, gitlink.SourcePRBody)}},
 	}
 	for _, c := range cases {
-		got := gitlink.FindMentions(c.text, c.src, base)
+		got := finder.Find(c.text, c.src)
 		if !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s: FindMentions(%q) = %+v, want %+v", c.name, c.text, got, c.want)
+			t.Errorf("%s: Find(%q) = %+v, want %+v", c.name, c.text, got, c.want)
 		}
+	}
+}
+
+func TestFinderCapsMentions(t *testing.T) {
+	f := gitlink.NewFinder("http://y.test")
+	var keys []string
+	for i := 1; i <= 150; i++ {
+		keys = append(keys, fmt.Sprintf("YAL-%d", i))
+	}
+	got := f.Find(strings.Join(keys, " "), gitlink.SourceCommit)
+	if len(got) != 100 {
+		t.Fatalf("got %d mentions, want 100", len(got))
+	}
+	for i, m := range got {
+		if m.Number != i+1 {
+			t.Fatalf("mention %d is YAL-%d, want the first ones in text order", i, m.Number)
+		}
+	}
+	// Repeats do not count against the cap.
+	dup := strings.Repeat("YAL-1 ", 300) + strings.Join(keys[1:], " ")
+	if n := len(f.Find(dup, gitlink.SourceCommit)); n != 100 {
+		t.Fatalf("with repeats got %d mentions, want 100", n)
+	}
+}
+
+func TestFinderCompilesOnce(t *testing.T) {
+	const text = "Fix YAL-6"
+	f := gitlink.NewFinder("http://y.test")
+	reused := testing.AllocsPerRun(50, func() { f.Find(text, gitlink.SourceCommit) })
+	fresh := testing.AllocsPerRun(50, func() { gitlink.NewFinder("http://y.test").Find(text, gitlink.SourceCommit) })
+	// Building a Finder compiles the URL expression, which takes dozens of
+	// allocations; Find alone must stay far below that.
+	if reused*4 >= fresh {
+		t.Fatalf("Find allocates %.0f per call, NewFinder+Find %.0f: the expression is compiled per call", reused, fresh)
 	}
 }

@@ -401,6 +401,43 @@ func TestBranchDeleteAndCreate(t *testing.T) {
 	}
 }
 
+func TestLongBranchNameIsCapped(t *testing.T) {
+	h := newHookEnv(t)
+	i := h.issue(t, "ENG")
+	long := "eng-1-" + strings.Repeat("x", 294)
+	stored := long[:255]
+	h.send(t, "push", push(repo1, long, "c1"))
+	var names []string
+	rows, err := h.pool.Query(context.Background(), `SELECT name FROM git_branches`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		t.Fatal(err)
+	}
+	if len(names) != 1 || names[0] != stored {
+		t.Fatalf("branches = %q, want the name cut to 255", names)
+	}
+	wantLinks(t, h.links(t, "issue_id", i.ID), "branch "+stored+":branch")
+
+	// A mention past the cut is still found in the full name.
+	late := strings.Repeat("y", 260) + "-eng-1"
+	h.send(t, "create", refEvent(repo1, late))
+	wantLinks(t, h.links(t, "issue_id", i.ID), "branch "+stored+":branch", "branch "+late[:255]+":branch")
+
+	// The pull request of the long branch meets the same row.
+	h.send(t, "pull_request", pullRequest(repo1, 3, prOpts{title: "Work", head: long}))
+	if n := count(t, h.pool, `SELECT count(*) FROM git_pull_requests p JOIN git_branches b
+		ON b.repository_id = p.repository_id AND b.name = p.head_branch WHERE p.number = 3 AND b.name = $1`, stored); n != 1 {
+		t.Fatalf("pull request matches %d branches, want 1", n)
+	}
+
+	h.send(t, "delete", deleteEvent(repo1, long))
+	if n := count(t, h.pool, `SELECT count(*) FROM git_branches WHERE name = $1 AND deleted_at IS NOT NULL`, stored); n != 1 {
+		t.Fatal("long branch not marked deleted")
+	}
+}
+
 func TestCIRunKeepsNewest(t *testing.T) {
 	h := newHookEnv(t)
 	run := func(action string, updated time.Time) map[string]any {

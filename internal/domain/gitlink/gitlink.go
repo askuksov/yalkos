@@ -44,6 +44,7 @@ type Service struct {
 	pool     *pgxpool.Pool
 	q        *q.Queries
 	opts     Options
+	finder   *Finder
 	events   *ratelimit.Limiter
 	rejected *ratelimit.Limiter
 	limited  *ratelimit.Limiter
@@ -62,7 +63,7 @@ func New(pool *pgxpool.Pool, o Options) *Service {
 		o.RejectedPerHour = 60
 	}
 	return &Service{
-		pool: pool, q: q.New(pool), opts: o,
+		pool: pool, q: q.New(pool), opts: o, finder: NewFinder(o.BaseURL),
 		events: ratelimit.New(o.EventsPerHour, o.Now), rejected: ratelimit.New(o.RejectedPerHour, o.Now),
 		limited: ratelimit.New(1, o.Now),
 	}
