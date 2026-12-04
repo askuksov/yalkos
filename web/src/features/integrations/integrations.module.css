@@ -25,7 +25,8 @@
   border-color: var(--accent);
   color: var(--accent);
 }
-.chip[data-status='PENDING'] {
+.chip[data-status='PENDING'],
+.chip[data-status='LIMITED'] {
   background: var(--warning-bg);
 }
 .urlRow code {

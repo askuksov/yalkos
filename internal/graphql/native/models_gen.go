@@ -160,7 +160,8 @@ type GitEvent struct {
 	Event      string         `json:"event"`
 	Repository *string        `json:"repository,omitempty"`
 	Status     GitEventStatus `json:"status"`
-	Error      *string        `json:"error,omitempty"`
+	// Why the event was ignored, dropped or failed.
+	Error *string `json:"error,omitempty"`
 }
 
 // A branch, commit or pull request that mentions an issue, milestone or comment.
@@ -499,6 +500,7 @@ const (
 	GitEventStatusIgnored   GitEventStatus = "IGNORED"
 	GitEventStatusRejected  GitEventStatus = "REJECTED"
 	GitEventStatusFailed    GitEventStatus = "FAILED"
+	GitEventStatusLimited   GitEventStatus = "LIMITED"
 )
 
 var AllGitEventStatus = []GitEventStatus{
@@ -507,11 +509,12 @@ var AllGitEventStatus = []GitEventStatus{
 	GitEventStatusIgnored,
 	GitEventStatusRejected,
 	GitEventStatusFailed,
+	GitEventStatusLimited,
 }
 
 func (e GitEventStatus) IsValid() bool {
 	switch e {
-	case GitEventStatusPending, GitEventStatusProcessed, GitEventStatusIgnored, GitEventStatusRejected, GitEventStatusFailed:
+	case GitEventStatusPending, GitEventStatusProcessed, GitEventStatusIgnored, GitEventStatusRejected, GitEventStatusFailed, GitEventStatusLimited:
 		return true
 	}
 	return false

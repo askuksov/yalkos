@@ -95,6 +95,7 @@ export type GitCiStatus =
 export type GitEventStatus =
   | 'FAILED'
   | 'IGNORED'
+  | 'LIMITED'
   | 'PENDING'
   | 'PROCESSED'
   | 'REJECTED';

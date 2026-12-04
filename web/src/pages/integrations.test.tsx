@@ -146,6 +146,26 @@ describe('integration page', () => {
     await waitFor(() => expect(callsOf('GitConnection').length).toBeGreaterThan(1))
   })
 
+  it('shows why an event was ignored or dropped', async () => {
+    serve(handlers({
+      GitConnection: () => ({
+        gitConnection: connection({
+          events: [
+            event({ id: 'e5', status: 'LIMITED', repository: null, error: 'over the hourly limit; later events of this hour are dropped' }),
+            event({ id: 'e4', status: 'IGNORED', error: 'tag push' }),
+            event({ id: 'e3', status: 'IGNORED', error: null }),
+          ],
+        }),
+      }),
+    }))
+    renderAt('/settings/integrations/c1')
+    const log = await screen.findByRole('table', { name: 'Event log' })
+    const rows = within(log).getAllByRole('row')
+    expect(rows[1]).toHaveTextContent('Limited')
+    expect(rows[2]).toHaveTextContent('Ignored — tag push')
+    expect(rows[3]).toHaveTextContent(/Ignored$/)
+  })
+
   it('toggles enabled and saves', async () => {
     const user = userEvent.setup()
     serve(handlers({

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"unicode"
@@ -32,7 +33,7 @@ const (
 	Rejected
 	// Unknown: no such connection, or it is disabled; nothing stored.
 	Unknown
-	// Limited: a verified event over the connection's hourly budget; nothing stored.
+	// Limited: a verified event over the connection's hourly budget; only a note per hour is stored.
 	Limited
 )
 
@@ -42,6 +43,9 @@ const (
 	statusIgnored   = "ignored"
 	statusRejected  = "rejected"
 	statusFailed    = "failed"
+	statusLimited   = "limited"
+
+	limitedNote = "over the hourly limit; later events of this hour are dropped"
 
 	maxEventName  = 100
 	maxDeliveryID = 200
@@ -97,6 +101,16 @@ func (s *Service) Receive(ctx context.Context, connID uuid.UUID, h http.Header, 
 			return nil
 		case verified && !s.events.Take(c.ID).Allowed:
 			res = Limited
+			// One note per hour; the rest of the dropped events leave no trace.
+			if !s.limited.Take(c.ID).Allowed {
+				return nil
+			}
+			slog.Warn("git events over the hourly limit", "connection", c.ID)
+			note := limitedNote
+			ev.Status, ev.Error = statusLimited, &note
+			if _, err := db.InsertGitEvent(ctx, ev); err != nil {
+				return fmt.Errorf("insert limited git event: %w", err)
+			}
 			return nil
 		}
 		if err := db.TouchGitConnection(ctx, q.TouchGitConnectionParams{ID: c.ID, Now: &now}); err != nil {
@@ -107,7 +121,8 @@ func (s *Service) Receive(ctx context.Context, connID uuid.UUID, h http.Header, 
 			// No delivery id: an unsigned request must not block the genuine delivery.
 			ev.Status, res = statusRejected, Rejected
 		case !p.Handles(eventType):
-			ev.Status, res = statusIgnored, Ignored
+			reason := "event type not handled"
+			ev.Status, ev.Error, res = statusIgnored, &reason, Ignored
 			ev.DeliveryID = deliveryID(p, h)
 		default:
 			ev.Status, res = statusPending, Accepted

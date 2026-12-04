@@ -166,7 +166,8 @@ type GetGitConnectionForReceiveRow struct {
 	Enabled  bool
 }
 
-// KEY SHARE: waits for a deletion in progress, does not block edits.
+// Locks the connection row (KEY SHARE) so a deletion waits for the request;
+// TouchGitConnection, which follows, serializes the requests of one connection.
 func (q *Queries) GetGitConnectionForReceive(ctx context.Context, id uuid.UUID) (GetGitConnectionForReceiveRow, error) {
 	row := q.db.QueryRow(ctx, getGitConnectionForReceive, id)
 	var i GetGitConnectionForReceiveRow
@@ -244,6 +245,7 @@ type GetGitEventForApplyRow struct {
 	Provider     string
 }
 
+// Run after LockGitConnectionOfEvent.
 func (q *Queries) GetGitEventForApply(ctx context.Context, id uuid.UUID) (GetGitEventForApplyRow, error) {
 	row := q.db.QueryRow(ctx, getGitEventForApply, id)
 	var i GetGitEventForApplyRow
@@ -488,8 +490,8 @@ func (q *Queries) InsertGitCommit(ctx context.Context, arg InsertGitCommitParams
 }
 
 const insertGitEvent = `-- name: InsertGitEvent :one
-INSERT INTO git_events (connection_id, delivery_id, event, status, payload, received_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO git_events (connection_id, delivery_id, event, status, error, payload, received_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (connection_id, delivery_id) DO NOTHING
 RETURNING id
 `
@@ -499,6 +501,7 @@ type InsertGitEventParams struct {
 	DeliveryID   *string
 	Event        string
 	Status       string
+	Error        *string
 	Payload      []byte
 	ReceivedAt   time.Time
 }
@@ -510,6 +513,7 @@ func (q *Queries) InsertGitEvent(ctx context.Context, arg InsertGitEventParams) 
 		arg.DeliveryID,
 		arg.Event,
 		arg.Status,
+		arg.Error,
 		arg.Payload,
 		arg.ReceivedAt,
 	)
@@ -679,6 +683,20 @@ func (q *Queries) ListGitRepositories(ctx context.Context, connectionID uuid.UUI
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockGitConnectionOfEvent = `-- name: LockGitConnectionOfEvent :one
+SELECT id FROM git_connections WHERE id = (SELECT connection_id FROM git_events WHERE git_events.id = $1) FOR SHARE
+`
+
+// Taken before the event is locked: Delete locks the connection and then its
+// events (by the cascade), so apply must lock in the same order. No row when
+// the event or its connection is gone.
+func (q *Queries) LockGitConnectionOfEvent(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockGitConnectionOfEvent, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const lockWorkspaceForGit = `-- name: LockWorkspaceForGit :exec

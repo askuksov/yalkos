@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
@@ -382,7 +384,7 @@ func TestBadPayloadFailsOnlyItsEvent(t *testing.T) {
 	h.send(t, "pull_request", pullRequest(repo1, 7, prOpts{action: "assigned", title: "ENG-1", head: "x"}))
 	h.send(t, "push", push(repo1, "eng-1-ok", "c1"))
 	got := h.eventStatuses(t)
-	if len(got) != 3 || got[0][:7] != "failed " || got[1] != "ignored" || got[2] != "processed" {
+	if len(got) != 3 || got[0][:7] != "failed " || got[1] != "ignored pull request action assigned" || got[2] != "processed" {
 		t.Fatalf("statuses = %q", got)
 	}
 	wantLinks(t, h.links(t, "issue_id", i.ID), "branch eng-1-ok:branch")
@@ -575,5 +577,91 @@ func TestAccepting(t *testing.T) {
 	}
 	if ok, _ := h.svc.Accepting(ctx, h.conn.ID); ok {
 		t.Fatal("disabled connection accepted")
+	}
+}
+
+// An event that is not used keeps the reason in the event log.
+func TestIgnoredEventKeepsReason(t *testing.T) {
+	h := newHookEnv(t)
+	tag := push(repo1, "main", "abc")
+	tag["ref"] = "refs/tags/v1"
+	h.send(t, "pull_request", pullRequest(repo1, 7, prOpts{action: "assigned"}))
+	h.send(t, "push", tag)
+	if res := h.send(t, "issues", map[string]any{"repository": repo1}); res != gitlink.Ignored {
+		t.Fatalf("unhandled type: %v", res)
+	}
+	want := []string{"ignored pull request action assigned", "ignored tag push", "ignored event type not handled"}
+	if got := h.eventStatuses(t); !slices.Equal(got, want) {
+		t.Fatalf("statuses = %q, want %q", got, want)
+	}
+}
+
+// A connection over its hourly budget gets one note per hour in the event log;
+// the other dropped events leave nothing.
+func TestLimitedEventLoggedOncePerHour(t *testing.T) {
+	pool, users, _ := testfx.New(t)
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	svc := gitlink.New(pool, gitlink.Options{Now: func() time.Time { return now }, BaseURL: "http://yalkos.test", Queue: &fakeQueue{}, EventsPerHour: 2})
+	ctx := context.Background()
+	c, secret, err := svc.Create(ctx, users.Admin, gitlink.CreateInput{Name: "f", Provider: gitlink.ProviderForgejo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	receive := func(want gitlink.ReceiveResult) {
+		t.Helper()
+		n++
+		body, _ := json.Marshal(push(repo1, "main", "abc"))
+		hdr := http.Header{"X-Forgejo-Delivery": {fmt.Sprint("d", n)}, "X-Forgejo-Event-Type": {"push"}, "X-Hub-Signature-256": {signed(secret, body)}}
+		if res, err := svc.Receive(ctx, c.ID, hdr, body); err != nil || res != want {
+			t.Fatalf("event %d: %v, %v, want %v", n, res, err, want)
+		}
+	}
+	limited := func(want int) {
+		t.Helper()
+		got := count(t, pool, `SELECT count(*) FROM git_events WHERE status = 'limited' AND delivery_id IS NULL AND payload IS NULL
+			AND error = 'over the hourly limit; later events of this hour are dropped'`)
+		if got != want {
+			t.Fatalf("limited rows = %d, want %d", got, want)
+		}
+	}
+	for _, want := range []gitlink.ReceiveResult{gitlink.Accepted, gitlink.Accepted, gitlink.Limited, gitlink.Limited} {
+		receive(want)
+	}
+	limited(1)
+	now = now.Add(2 * time.Hour)
+	for _, want := range []gitlink.ReceiveResult{gitlink.Accepted, gitlink.Accepted, gitlink.Limited, gitlink.Limited} {
+		receive(want)
+	}
+	limited(2)
+	if got := count(t, pool, `SELECT count(*) FROM git_events`); got != 6 {
+		t.Fatalf("events = %d, want 6 (4 accepted, 2 notes)", got)
+	}
+}
+
+// Deleting a connection while one of its events is processed must not
+// deadlock: both lock the connection before the event.
+func TestDeleteWhileProcessingDoesNotDeadlock(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	for round := range 20 {
+		c, secret := h.connection(t, fmt.Sprint("round-", round))
+		body, _ := json.Marshal(push(repo1, "main", "abc", commitOf("c1", "work")))
+		hdr := http.Header{"X-Forgejo-Delivery": {"d"}, "X-Forgejo-Event-Type": {"push"}, "X-Hub-Signature-256": {signed(secret, body)}}
+		if res, err := h.svc.Receive(ctx, c.ID, hdr, body); err != nil || res != gitlink.Accepted {
+			t.Fatalf("round %d: receive: %v, %v", round, res, err)
+		}
+		id := h.queue.take()[0]
+		errs := make(chan error, 2)
+		start := make(chan struct{})
+		go func() { <-start; errs <- h.svc.ApplyOnce(ctx, id) }()
+		go func() { <-start; errs <- h.svc.Delete(ctx, h.users.Admin, c.ID) }()
+		close(start)
+		for range 2 {
+			var pe *pgconn.PgError
+			if err := <-errs; errors.As(err, &pe) && pe.Code == "40P01" {
+				t.Fatalf("round %d: %v", round, err)
+			}
+		}
 	}
 }

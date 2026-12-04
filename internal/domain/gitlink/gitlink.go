@@ -29,7 +29,8 @@ type Inserter interface {
 // events (needed by Receive and Reprocess). EventsPerHour caps the verified
 // events a connection may send (3600 when 0); RejectedPerHour caps how many
 // requests with a wrong signature reach its event log (60 when 0). The two
-// budgets are apart, so forged requests cannot use up the genuine one.
+// budgets are apart, so forged requests cannot use up the genuine one. A third,
+// fixed budget of one per hour keeps the event log note about dropped events.
 type Options struct {
 	Now             func() time.Time
 	BaseURL         string
@@ -45,6 +46,7 @@ type Service struct {
 	opts     Options
 	events   *ratelimit.Limiter
 	rejected *ratelimit.Limiter
+	limited  *ratelimit.Limiter
 }
 
 // New builds the service.
@@ -62,6 +64,7 @@ func New(pool *pgxpool.Pool, o Options) *Service {
 	return &Service{
 		pool: pool, q: q.New(pool), opts: o,
 		events: ratelimit.New(o.EventsPerHour, o.Now), rejected: ratelimit.New(o.RejectedPerHour, o.Now),
+		limited: ratelimit.New(1, o.Now),
 	}
 }
 

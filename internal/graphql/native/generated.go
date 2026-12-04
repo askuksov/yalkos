@@ -2898,7 +2898,7 @@ enum GitProvider { FORGEJO }
 enum GitItemKind { PULL_REQUEST BRANCH COMMIT }
 enum GitPullRequestState { OPEN DRAFT MERGED CLOSED }
 enum GitCIStatus { QUEUED RUNNING PASSED FAILED CANCELED SKIPPED }
-enum GitEventStatus { PENDING PROCESSED IGNORED REJECTED FAILED }
+enum GitEventStatus { PENDING PROCESSED IGNORED REJECTED FAILED LIMITED }
 
 "The newest report of one CI workflow."
 type GitCIRun {
@@ -2949,6 +2949,7 @@ type GitEvent {
   event: String!
   repository: String
   status: GitEventStatus!
+  "Why the event was ignored, dropped or failed."
   error: String
 }
 
