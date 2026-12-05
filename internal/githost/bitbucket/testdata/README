@@ -31,7 +31,9 @@ How the entities were filled:
 Trimmed (removed): owner, project, website, state and avatar of the repository;
 avatar and API (self, commits, diff) links; parents of commits; the pull
 request's author, participants, reviewers, closed_by, close_source_branch,
-reason, merge_commit, source/destination repository.
+source/destination repository. The pull request entity's merge_commit and
+reason are kept only in the files that name them below (pr_fulfilled.json,
+pr_rejected.json); the other pull request files carry neither.
 
 Files:
   push.json                "Push" sample, one change (branch name-of-branch).
@@ -44,6 +46,10 @@ Files:
                            one commit with "date" and a second author)
   push_delete.json         push.json with new null, closed true, commits []
                            (a deleted branch; the page says new is null then)
+  push_update_and_delete.json
+                           push.json with its branch renamed a, plus the change of
+                           push_delete.json with its branch renamed b (one push
+                           that updates a branch and deletes another)
   push_tag.json            push.json with old null, created true,
                            new.type "tag", new.name v1.0.0, commits []
   push_tag_delete.json     push_tag.json with the tag moved to old and new null

@@ -6,6 +6,7 @@ package githost
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -83,6 +84,18 @@ type Event struct {
 	Commits         []Commit
 	PR              *PullRequest
 	Run             *CIRun
+}
+
+// AuthorName returns the name part of a commit author string: what precedes
+// the first "<" ("Name <mail>"), trimmed. A name that is itself an address
+// gives "", so an email is never stored.
+func AuthorName(raw string) string {
+	name, _, _ := strings.Cut(raw, "<")
+	name = strings.TrimSpace(name)
+	if strings.Contains(name, "@") {
+		return ""
+	}
+	return name
 }
 
 // ErrIgnored marks a well-formed event Yalkos has nothing to do with (a tag,

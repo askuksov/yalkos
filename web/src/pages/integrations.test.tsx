@@ -113,7 +113,7 @@ describe('integrations list', () => {
     await user.selectOptions(within(dialog).getByLabelText('Provider'), 'GITLAB')
     await user.click(within(dialog).getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(callsOf('CreateGitConnection')).toEqual([{ input: { name: 'GitLab', provider: 'GITLAB' } }]))
-    expect(await within(dialog).findByText(/Settings → Webhooks → Add new webhook\.$/)).toBeInTheDocument()
+    expect(await within(dialog).findByText(/Settings → Webhooks → Add new webhook\. Group webhooks need GitLab Premium or higher\.$/)).toBeInTheDocument()
     expect(within(dialog).getByText(`URL: ${url}.`)).toBeInTheDocument()
     expect(within(dialog).getByText(/Secret token: the secret shown/)).toBeInTheDocument()
     expect(within(dialog).getByText(/Push events \(all branches\), Merge request events and Pipeline events/)).toBeInTheDocument()
@@ -202,7 +202,7 @@ describe('integration page', () => {
     serve(handlers({ GitConnection: () => ({ gitConnection: connection({ name: 'GitLab', provider: 'GITLAB' }) }) }))
     renderAt('/settings/integrations/c1')
     await user.click(await screen.findByText('How to connect'))
-    expect(screen.getByText(/Settings → Webhooks → Add new webhook\.$/)).toBeInTheDocument()
+    expect(screen.getByText(/Settings → Webhooks → Add new webhook\. Group webhooks need GitLab Premium or higher\.$/)).toBeInTheDocument()
     expect(screen.queryByText(/Forgejo|GitHub/)).not.toBeInTheDocument()
   })
 
@@ -249,7 +249,7 @@ describe('integration page', () => {
       GitConnection: () => ({
         gitConnection: connection({
           events: [
-            event({ id: 'e5', status: 'LIMITED', repository: null, error: 'over the hourly limit; later events of this hour are dropped' }),
+            event({ id: 'e5', status: 'LIMITED', repository: null, error: 'over the hourly limit; some events were dropped' }),
             event({ id: 'e4', status: 'IGNORED', error: 'tag push' }),
             event({ id: 'e3', status: 'IGNORED', error: null }),
           ],

@@ -178,6 +178,29 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// Only the name of a commit author is kept, never an address.
+func TestParsePushAuthorNames(t *testing.T) {
+	push := func(author string) []byte {
+		return []byte(`{"object_kind":"push","ref":"refs/heads/main","after":"abc","checkout_sha":"abc","project":{"id":1,"path_with_namespace":"a/b","web_url":"http://x/a/b"},` +
+			`"commits":[{"id":"abc","message":"m","url":"u","timestamp":"2026-12-03T10:00:00Z","author":` + author + `}]}`)
+	}
+	for name, c := range map[string]struct{ author, want string }{
+		"name":              {`{"name":"Ann","email":"ann@x.io"}`, "Ann"},
+		"name with address": {`{"name":"Ann <ann@x.io>","email":"ann@x.io"}`, "Ann"},
+		"address as name":   {`{"name":"ann@x.io","email":"ann@x.io"}`, ""},
+		"no name":           {`{"email":"ann@x.io"}`, ""},
+		"no author":         {`null`, ""},
+	} {
+		evs, err := provider(t).Parse("Push Hook", push(c.author))
+		if err != nil || len(evs) != 1 || len(evs[0].Commits) != 1 {
+			t.Fatalf("%s: evs = %+v, err = %v", name, evs, err)
+		}
+		if got := evs[0].Commits[0].Author; got != c.want {
+			t.Errorf("%s: author = %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 func TestParsePushCommits(t *testing.T) {
 	ev := parse(t, "Push Hook", "push.json")
 	want := []githost.Commit{

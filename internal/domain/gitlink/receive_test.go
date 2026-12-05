@@ -25,6 +25,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/project"
 	_ "github.com/askuksov/yalkos/internal/githost/forgejo"
+	"github.com/askuksov/yalkos/internal/store/q"
 	"github.com/askuksov/yalkos/internal/testfx"
 )
 
@@ -154,8 +155,12 @@ func pullRequest(r repoJSON, number int, o prOpts) map[string]any {
 	if o.updated.IsZero() {
 		o.updated = time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	}
+	state := "open"
+	if o.action == "closed" {
+		state = "closed"
+	}
 	return map[string]any{"action": o.action, "number": number, "repository": r, "pull_request": map[string]any{
-		"number": number, "title": o.title, "body": o.body, "html_url": fmt.Sprintf("%s/pulls/%d", r.HTMLURL, number),
+		"number": number, "state": state, "title": o.title, "body": o.body, "html_url": fmt.Sprintf("%s/pulls/%d", r.HTMLURL, number),
 		"merged": o.merged, "draft": false, "updated_at": o.updated, "head": map[string]any{"ref": o.head, "sha": "headsha"},
 	}}
 }
@@ -657,7 +662,7 @@ func TestLimitedEventLoggedOncePerHour(t *testing.T) {
 	limited := func(want int) {
 		t.Helper()
 		got := count(t, pool, `SELECT count(*) FROM git_events WHERE status = 'limited' AND delivery_id IS NULL AND payload IS NULL
-			AND error = 'over the hourly limit; later events of this hour are dropped'`)
+			AND error = 'over the hourly limit; some events were dropped'`)
 		if got != want {
 			t.Fatalf("limited rows = %d, want %d", got, want)
 		}
@@ -695,10 +700,49 @@ func TestDeleteWhileProcessingDoesNotDeadlock(t *testing.T) {
 		go func() { <-start; errs <- h.svc.Delete(ctx, h.users.Admin, c.ID) }()
 		close(start)
 		for range 2 {
-			var pe *pgconn.PgError
-			if err := <-errs; errors.As(err, &pe) && pe.Code == "40P01" {
+			if err := <-errs; err != nil {
 				t.Fatalf("round %d: %v", round, err)
 			}
 		}
+	}
+}
+
+// The lock apply takes on the connection keeps the connection from being
+// deleted but lets the requests of the connection go on (they touch it).
+func TestEventLockAllowsTouchAndBlocksDelete(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	h.send(t, "push", push(repo1, "main", "abc"))
+	var eventID uuid.UUID
+	if err := h.pool.QueryRow(ctx, `SELECT id FROM git_events WHERE connection_id = $1`, h.conn.ID).Scan(&eventID); err != nil {
+		t.Fatal(err)
+	}
+	holder, err := h.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := q.New(holder).LockGitConnectionOfEvent(ctx, eventID); err != nil {
+		t.Fatal(err)
+	}
+	// try runs sql in a second transaction that gives up when the row is locked.
+	try := func(sql string) error {
+		tx, err := h.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '500ms'`); err != nil {
+			t.Fatal(err)
+		}
+		_, err = tx.Exec(ctx, sql, h.conn.ID)
+		return err
+	}
+	if err := try(`UPDATE git_connections SET last_event_at = now() WHERE id = $1`); err != nil {
+		t.Errorf("touch while the connection is locked: %v", err)
+	}
+	var pe *pgconn.PgError
+	if err := try(`DELETE FROM git_connections WHERE id = $1`); !errors.As(err, &pe) || pe.Code != "55P03" {
+		t.Errorf("delete while the connection is locked: err = %v, want lock_not_available", err)
 	}
 }

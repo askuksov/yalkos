@@ -118,14 +118,13 @@ func (a *author) name() string {
 	if a == nil {
 		return ""
 	}
-	raw := strings.TrimSpace(a.Raw)
-	if before, _, ok := strings.Cut(raw, "<"); ok {
-		raw = strings.TrimSpace(before)
+	if name := githost.AuthorName(a.Raw); name != "" {
+		return name
 	}
-	if raw == "" && a.User != nil {
-		return strings.TrimSpace(a.User.DisplayName)
+	if a.User != nil {
+		return githost.AuthorName(a.User.DisplayName)
 	}
-	return raw
+	return ""
 }
 
 type ref struct {
@@ -302,7 +301,7 @@ func parsePullRequest(eventType string, body []byte) (githost.Event, error) {
 		agrees = agrees || k == eventType
 	}
 	if !agrees {
-		return githost.Event{}, errMismatch
+		return githost.Event{}, githost.Ignore("pull request state " + pr.State + " under " + eventType)
 	}
 	repo, err := p.Repository.repo()
 	if err != nil {

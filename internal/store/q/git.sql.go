@@ -727,12 +727,13 @@ func (q *Queries) ListGitRepositories(ctx context.Context, connectionID uuid.UUI
 }
 
 const lockGitConnectionOfEvent = `-- name: LockGitConnectionOfEvent :one
-SELECT id FROM git_connections WHERE id = (SELECT connection_id FROM git_events WHERE git_events.id = $1) FOR SHARE
+SELECT id FROM git_connections WHERE id = (SELECT connection_id FROM git_events WHERE git_events.id = $1) FOR KEY SHARE
 `
 
 // Taken before the event is locked: Delete locks the connection and then its
 // events (by the cascade), so apply must lock in the same order. No row when
-// the event or its connection is gone.
+// the event or its connection is gone. KEY SHARE still conflicts with Delete
+// but not with the updates of TouchGitConnection and Update.
 func (q *Queries) LockGitConnectionOfEvent(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, lockGitConnectionOfEvent, id)
 	var id_2 uuid.UUID

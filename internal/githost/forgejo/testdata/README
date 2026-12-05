@@ -1,0 +1,8 @@
+Fixtures for the Forgejo provider.
+
+A derived file is an existing fixture with only the fields that define the
+case changed.
+
+Derived:
+  pr_edited_after_merge.json
+                        pr_merged.json with action: edited (an edit of a merged pull request)

@@ -51,7 +51,7 @@
       "autolinkLine": "Reference prefix {{key}}-, target URL {{base}}/issue/{{key}}-<num>"
     },
     "gitlab": {
-      "step1": "In GitLab open the project or group, then Settings → Webhooks → Add new webhook.",
+      "step1": "In GitLab open the project or group, then Settings → Webhooks → Add new webhook. Group webhooks need GitLab Premium or higher.",
       "step2": "URL: {{url}}.",
       "step3": "Secret token: the secret shown when the connection was created or the secret was regenerated.",
       "step4": "Trigger: tick Push events (all branches), Merge request events and Pipeline events.",

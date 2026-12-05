@@ -53,8 +53,9 @@ RETURNING id;
 -- name: LockGitConnectionOfEvent :one
 -- Taken before the event is locked: Delete locks the connection and then its
 -- events (by the cascade), so apply must lock in the same order. No row when
--- the event or its connection is gone.
-SELECT id FROM git_connections WHERE id = (SELECT connection_id FROM git_events WHERE git_events.id = $1) FOR SHARE;
+-- the event or its connection is gone. KEY SHARE still conflicts with Delete
+-- but not with the updates of TouchGitConnection and Update.
+SELECT id FROM git_connections WHERE id = (SELECT connection_id FROM git_events WHERE git_events.id = $1) FOR KEY SHARE;
 
 -- name: GetGitEventForApply :one
 -- Run after LockGitConnectionOfEvent.

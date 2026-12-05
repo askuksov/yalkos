@@ -2,6 +2,7 @@
 package github
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,10 +20,11 @@ func init() { githost.Register("github", Provider{}) }
 // Provider implements githost.Provider for GitHub.
 type Provider struct{}
 
-// handled lists the event types Parse reads. A push already says whether a
+// handled lists the event types Parse reads (a ping is read to be logged as
+// ignored). A push already says whether a
 // branch was created or deleted and carries its head, so create and delete
 // events are left out.
-var handled = map[string]bool{"push": true, "pull_request": true, "workflow_run": true, "status": true}
+var handled = map[string]bool{"push": true, "pull_request": true, "workflow_run": true, "status": true, "ping": true}
 
 // prActions are the pull request actions that change what Yalkos shows;
 // closed is decided by the merged flag.
@@ -87,6 +89,10 @@ func (r *repository) repo() (githost.Repo, error) {
 	return githost.Repo{ExternalID: strconv.FormatInt(r.ID, 10), FullName: r.FullName, URL: r.HTMLURL}, nil
 }
 
+// errFormEncoded: the webhook is set to application/x-www-form-urlencoded,
+// which wraps the JSON in a payload field.
+var errFormEncoded = errors.New("content type must be application/json")
+
 // errMismatch: the event type header (which is not signed) does not fit the
 // signed body, so a body cannot be replayed as another kind of event.
 var errMismatch = errors.New("event type does not match the payload")
@@ -114,6 +120,7 @@ type prPayload struct {
 	Action      string `json:"action"`
 	PullRequest *struct {
 		Number  int        `json:"number"`
+		State   string     `json:"state"`
 		Title   string     `json:"title"`
 		Body    string     `json:"body"`
 		Draft   bool       `json:"draft"`
@@ -172,11 +179,16 @@ func parse(eventType string, body []byte) (githost.Event, error) {
 		return parseWorkflowRun(body)
 	case "status":
 		return parseStatus(body)
+	case "ping":
+		return githost.Event{}, githost.Ignore("ping")
 	}
 	return githost.Event{}, githost.Ignore("event type not handled")
 }
 
 func decode(body []byte, v any) error {
+	if bytes.HasPrefix(body, []byte("payload=")) {
+		return errFormEncoded
+	}
 	if err := json.Unmarshal(body, v); err != nil {
 		return fmt.Errorf("decode payload: %w", err)
 	}
@@ -206,7 +218,7 @@ func parsePush(body []byte) (githost.Event, error) {
 	for _, c := range p.Commits {
 		author := ""
 		if c.Author != nil {
-			author = c.Author.Name
+			author = githost.AuthorName(c.Author.Name)
 			if author == "" {
 				author = c.Author.UserName
 			}
@@ -232,20 +244,26 @@ func parsePR(body []byte) (githost.Event, error) {
 	if pr.Head == nil || pr.Updated == nil {
 		return githost.Event{}, errors.New("payload has no pull request head")
 	}
+	// The action only decides whether the event is read; the state is the one
+	// of the pull request in the body (an edit of a merged pull request leaves
+	// it merged).
+	if !prActions[p.Action] && p.Action != "closed" {
+		return githost.Event{}, githost.Ignore("pull request action " + p.Action)
+	}
 	var state githost.PRState
-	switch {
-	case prActions[p.Action]:
+	switch pr.State {
+	case "open":
 		state = githost.PROpen
 		if pr.Draft {
 			state = githost.PRDraft
 		}
-	case p.Action == "closed":
+	case "closed":
 		state = githost.PRClosed
 		if pr.Merged {
 			state = githost.PRMerged
 		}
 	default:
-		return githost.Event{}, githost.Ignore("pull request action " + p.Action)
+		return githost.Event{}, githost.Ignore("pull request state " + pr.State)
 	}
 	return githost.Event{Kind: githost.KindPullRequest, Repo: repo, PR: &githost.PullRequest{
 		Number: pr.Number, Title: pr.Title, Body: pr.Body, HeadBranch: pr.Head.Ref, HeadSHA: pr.Head.Sha,
