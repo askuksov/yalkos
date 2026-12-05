@@ -1,18 +1,67 @@
 import { useTranslation } from 'react-i18next'
 
+import { useProjects } from '../../api/hooks'
+import type { GitProvider } from '../../gql/graphql'
 import s from './integrations.module.css'
 
-const steps = ['step1', 'step2', 'step3', 'step4', 'step5', 'step6', 'step7'] as const
+const forgejoSteps = [
+  'setup.forgejo.step1',
+  'setup.forgejo.step2',
+  'setup.forgejo.step3',
+  'setup.forgejo.step4',
+  'setup.forgejo.step5',
+  'setup.forgejo.step6',
+  'setup.forgejo.step7',
+] as const
+const githubSteps = [
+  'setup.github.step1',
+  'setup.github.step2',
+  'setup.github.step3',
+  'setup.github.step4',
+  'setup.github.step5',
+  'setup.github.step6',
+] as const
 
-/** How to add the connection's webhook in Forgejo. */
-export function SetupSteps({ url }: { url: string }) {
+/** How to add the connection's webhook at its hosting; nothing for a provider without steps yet. */
+export function SetupSteps({ url, provider }: { url: string; provider: GitProvider }) {
   const { t } = useTranslation('integrations')
   const base = new URL(url).origin
+  if (provider === 'FORGEJO') {
+    return (
+      <ol className={s.steps}>
+        {forgejoSteps.map((k) => (
+          <li key={k}>{t(k, { url, base, interpolation: { escapeValue: false } })}</li>
+        ))}
+      </ol>
+    )
+  }
+  if (provider === 'GITHUB') {
+    return (
+      <ol className={s.steps}>
+        {githubSteps.map((k) => (
+          <li key={k}>{t(k, { url, base, interpolation: { escapeValue: false } })}</li>
+        ))}
+        <GitHubAutolinks base={base} />
+      </ol>
+    )
+  }
+  return null
+}
+
+/** The optional autolink step: one line per project key. */
+function GitHubAutolinks({ base }: { base: string }) {
+  const { t } = useTranslation('integrations')
+  const keys = (useProjects().data ?? []).map((p) => p.key)
   return (
-    <ol className={s.steps}>
-      {steps.map((k) => (
-        <li key={k}>{t(`setup.${k}`, { url, base, interpolation: { escapeValue: false } })}</li>
-      ))}
-    </ol>
+    <li>
+      {t('setup.github.autolink', { base, interpolation: { escapeValue: false } })}
+      <ul>
+        {(keys.length > 0 ? keys : ['KEY']).map((key) => (
+          <li key={key}>
+            {t('setup.github.autolinkLine', { key, base, interpolation: { escapeValue: false } })}
+          </li>
+        ))}
+      </ul>
+    </li>
   )
 }

@@ -78,7 +78,7 @@ function Loaded({ conn, refreshing, onRefresh }: { conn: Conn; refreshing: boole
           </div>
           <details>
             <summary>{t('setup.title')}</summary>
-            <SetupSteps url={conn.webhookUrl} />
+            <SetupSteps url={conn.webhookUrl} provider={conn.provider} />
           </details>
         </section>
         <SecretSection conn={conn} />

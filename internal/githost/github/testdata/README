@@ -1,0 +1,44 @@
+Fixtures for the GitHub provider.
+
+Source: https://github.com/octokit/webhooks, directory payload-examples/api.github.com,
+commit aa80c24a3f55354465b8b1438d33dd5602956d0d (fetched 2026-12-05).
+
+Files were trimmed by removing fields (urls of API links, nested objects the
+parser never reads, installation, organization); no value was edited, except
+where a file is marked "derived" below. A derived file is a real example with
+only the fields that define the case changed.
+
+Real examples (trimmed only):
+  push_new_branch.json                  push/with-new-branch.payload.json (created branch master)
+  push_no_username.json                 push/with-no-username-committer.payload.json
+  push_tag.json                         push/payload.json (a tag deleted: ref refs/tags/simple-tag)
+  pr_opened.json                        pull_request/opened.payload.json
+  pr_synchronize.json                   pull_request/synchronize.payload.json
+  pr_closed.json                        pull_request/closed.payload.json (merged: false)
+  pr_draft.json                         pull_request/converted_to_draft.payload.json (draft: true)
+  pr_ready.json                         pull_request/ready_for_review.payload.json
+  pr_reopened.json                      pull_request/reopened.payload.json
+  pr_labeled.json                       pull_request/labeled.payload.json
+  pr_assigned.json                      pull_request/assigned.payload.json
+  workflow_run_requested.json           workflow_run/requested.payload.json (status queued)
+  workflow_run_action_required.json     workflow_run/requested.with-conclusion.payload.json (conclusion action_required)
+  workflow_run_success.json             workflow_run/completed.payload.json (conclusion success)
+  workflow_run_success_with_pull_requests.json
+                                        workflow_run/completed.with-pull-requests.payload.json
+  status_success.json                   status/payload.json (state success, target_url null)
+
+Derived (the examples repository has no file for the case):
+  push.json             push_new_branch.json with created: false (an ordinary push)
+  push_delete.json      push_tag.json with ref refs/heads/old (a deleted branch: deleted true,
+                        after all zeros, no commits)
+  pr_edited.json        pr_opened.json with action: edited
+  pr_merged.json        pr_closed.json with pull_request.merged: true
+  workflow_run_in_progress.json
+                        workflow_run_requested.json with action: in_progress and
+                        workflow_run.status: in_progress
+  workflow_run_failure.json
+                        workflow_run_success.json with workflow_run.conclusion: failure
+  status_pending.json   status_success.json with state: pending
+
+Note: the workflow_run examples carry an empty "name"; the parser then falls
+back to the name of the workflow object.
