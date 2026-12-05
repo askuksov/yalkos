@@ -126,6 +126,7 @@ function NewConnection({ onClose }: { onClose: () => void }) {
           <option value="FORGEJO">{t('provider.FORGEJO')}</option>
           <option value="GITHUB">{t('provider.GITHUB')}</option>
           <option value="GITLAB">{t('provider.GITLAB')}</option>
+          <option value="BITBUCKET">{t('provider.BITBUCKET')}</option>
         </select>
       </div>
       {create.error && (

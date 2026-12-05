@@ -92,6 +92,17 @@ ON CONFLICT (repository_id, name) DO UPDATE
 SET head_sha = excluded.head_sha, url = excluded.url, deleted_at = NULL, updated_at = excluded.updated_at
 RETURNING id;
 
+-- name: GetGitBranchHead :one
+-- The head of a stored branch, deleted or not; no row for an unknown branch.
+SELECT head_sha FROM git_branches WHERE repository_id = @repository_id AND name = @name;
+
+-- name: CompleteGitPullRequestHeads :exec
+-- Gives the pull requests of a branch that hold an abbreviated head the full
+-- one, when it starts with that head.
+UPDATE git_pull_requests SET head_sha = @full_sha::text
+WHERE repository_id = @repository_id AND head_branch = @name AND length(head_sha) < 40
+  AND starts_with(@full_sha::text, head_sha);
+
 -- name: DeleteGitBranch :exec
 UPDATE git_branches SET deleted_at = @now, updated_at = @now
 WHERE repository_id = @repository_id AND name = @name AND deleted_at IS NULL;

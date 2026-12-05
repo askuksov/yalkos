@@ -1,0 +1,72 @@
+Fixtures for the Bitbucket Cloud provider.
+
+Source: Bitbucket Cloud documentation "Event payloads",
+https://support.atlassian.com/bitbucket-cloud/docs/event-payloads/
+(fetched with a plain GET on 2026-12-05; the page header reads
+"RELEASE_VERSION: sac@54232, UPDATED: 2026-12-05T06:57:00Z").
+
+The documentation gives no complete event. Its samples name the common
+entities where they would go ("actor": Account, "repository": Repository,
+"pullrequest": PullRequest, "author": User) and show the rest of each payload
+(the push changes, the commit status, the pull request entity) in full. Every
+file here is therefore DERIVED: the payload sample of the event, with each
+entity name replaced by an object, then trimmed by removing fields. No value
+of a sample was edited, except where listed below.
+
+How the entities were filled:
+  actor, repository   the object of the page's "Repository" sample section that
+                      holds both ("repository": {...}, "actor": {...}):
+                      uuid "1111", full_name "workspace_name/repo_name",
+                      links.html.href "https://bitbucket.org/workspace_name/repo_name".
+  pullrequest         the page's "Pull request" entity sample, with its
+                      placeholders made concrete: state "OPEN" (or as the
+                      file name says), links.html.href
+                      "https://bitbucket.org/workspace_name/repo_name/pull-requests/1".
+  commit author       "author": {"raw": "Ann <ann@example.com>", "type": "author", "user": <actor>}.
+                      The page only says "User"; the "raw" form ("Name <address>")
+                      is the one Bitbucket's REST API writes for a commit
+                      author and is NOT shown on the page, so it is a
+                      reconstruction. The parser keeps the name only.
+
+Trimmed (removed): owner, project, website, state and avatar of the repository;
+avatar and API (self, commits, diff) links; parents of commits; the pull
+request's author, participants, reviewers, closed_by, close_source_branch,
+reason, merge_commit, source/destination repository.
+
+Files:
+  push.json                "Push" sample, one change (branch name-of-branch).
+                           Its commit has no "date" (the page shows none).
+                           The sample as printed is not valid JSON apart from
+                           the entity names (a non-breaking space before a
+                           bracket); that was normalized to a plain space.
+  push_two_changes.json    push.json plus a second change, derived: a created
+                           branch feature/search (old null, created true,
+                           one commit with "date" and a second author)
+  push_delete.json         push.json with new null, closed true, commits []
+                           (a deleted branch; the page says new is null then)
+  push_tag.json            push.json with old null, created true,
+                           new.type "tag", new.name v1.0.0, commits []
+  push_tag_delete.json     push_tag.json with the tag moved to old and new null
+  push_tag_and_branch.json push_tag.json plus the feature/search change of
+                           push_two_changes.json (a push of a tag and a branch)
+  pr_created.json          pull request sample, state OPEN, draft false
+  pr_updated.json          pr_created.json with a new title and updated_on
+                           2015-04-07T09:00:00.000000+00:00
+  pr_draft.json            pr_created.json with draft true
+  pr_fulfilled.json        pr_created.json with state MERGED and merge_commit
+                           {"hash": "764413d85e29"} (as in the entity sample)
+  pr_rejected.json         pr_created.json with state DECLINED and reason
+  pr_superseded.json       pr_created.json with state SUPERSEDED
+  status_created.json      "Build status created" sample: INPROGRESS, as the
+                           page shows it (no commit object; the commit is in
+                           links.commit.href)
+  status_updated.json      "Build status updated" sample: SUCCESSFUL, same
+  status_failed.json       status_updated.json with state FAILED and
+                           commit_status.commit.hash set
+  status_stopped.json      status_updated.json with state STOPPED and
+                           commit_status.commit.hash set
+
+Not on the page and therefore not checked against a recording: the "commit"
+object inside commit_status, the STOPPED state and the SUPERSEDED pull request
+state (they come from Bitbucket's REST API reference of commit statuses and
+pull requests), and the "date" and "raw" fields of commits.

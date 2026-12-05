@@ -12,6 +12,25 @@ import (
 	"github.com/google/uuid"
 )
 
+const completeGitPullRequestHeads = `-- name: CompleteGitPullRequestHeads :exec
+UPDATE git_pull_requests SET head_sha = $1::text
+WHERE repository_id = $2 AND head_branch = $3 AND length(head_sha) < 40
+  AND starts_with($1::text, head_sha)
+`
+
+type CompleteGitPullRequestHeadsParams struct {
+	FullSha      string
+	RepositoryID uuid.UUID
+	Name         string
+}
+
+// Gives the pull requests of a branch that hold an abbreviated head the full
+// one, when it starts with that head.
+func (q *Queries) CompleteGitPullRequestHeads(ctx context.Context, arg CompleteGitPullRequestHeadsParams) error {
+	_, err := q.db.Exec(ctx, completeGitPullRequestHeads, arg.FullSha, arg.RepositoryID, arg.Name)
+	return err
+}
+
 const countGitConnections = `-- name: CountGitConnections :one
 SELECT count(*) FROM git_connections
 `
@@ -118,6 +137,23 @@ func (q *Queries) FinishGitEvent(ctx context.Context, arg FinishGitEventParams) 
 		arg.ID,
 	)
 	return err
+}
+
+const getGitBranchHead = `-- name: GetGitBranchHead :one
+SELECT head_sha FROM git_branches WHERE repository_id = $1 AND name = $2
+`
+
+type GetGitBranchHeadParams struct {
+	RepositoryID uuid.UUID
+	Name         string
+}
+
+// The head of a stored branch, deleted or not; no row for an unknown branch.
+func (q *Queries) GetGitBranchHead(ctx context.Context, arg GetGitBranchHeadParams) (string, error) {
+	row := q.db.QueryRow(ctx, getGitBranchHead, arg.RepositoryID, arg.Name)
+	var head_sha string
+	err := row.Scan(&head_sha)
+	return head_sha, err
 }
 
 const getGitConnection = `-- name: GetGitConnection :one

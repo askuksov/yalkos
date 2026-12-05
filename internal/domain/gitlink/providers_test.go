@@ -161,3 +161,34 @@ func TestCreateConnectionUnknownProvider(t *testing.T) {
 		t.Fatalf("Create = %+v, %v", c, err)
 	}
 }
+
+// All events of one payload are one transaction: when a later one fails, the
+// earlier ones leave nothing behind, and the event is marked failed.
+func TestFailingEventRollsBackEarlierEvents(t *testing.T) {
+	h := newHookEnv(t)
+	c, secret := h.fakeConnection(t)
+	unknown := fakePush("b", "sha-b")
+	unknown.Kind = githost.Kind(99)
+	h.sendFake(t, c, secret, fakeEvents(fakePush("a", "sha-a"), unknown))
+	if got := h.eventStatuses(t); !slices.Equal(got, []string{"failed unknown event kind 99"}) {
+		t.Fatalf("statuses = %q", got)
+	}
+	if n := count(t, h.pool, `SELECT count(*) FROM git_branches WHERE name = 'a'`); n != 0 {
+		t.Fatalf("branch a rows = %d, want 0", n)
+	}
+}
+
+// The fake takes the name of the real Bitbucket parser, which the package's
+// tests import: the real one comes back when the test ends.
+func TestFakeProviderIsPutBack(t *testing.T) {
+	t.Run("fake", func(t *testing.T) {
+		registerFake(t)
+		if p, _ := githost.Lookup(fakeName); p != (fakeHost{}) {
+			t.Fatalf("provider during the test = %T, want the fake", p)
+		}
+	})
+	p, ok := githost.Lookup(fakeName)
+	if !ok || p == (fakeHost{}) {
+		t.Fatalf("provider after the test = %T, %v, want the real parser", p, ok)
+	}
+}

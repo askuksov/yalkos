@@ -122,6 +122,27 @@ describe('integrations list', () => {
     expect(within(dialog).queryByText(/Forgejo|GitHub/)).not.toBeInTheDocument()
   })
 
+  it('creates a Bitbucket connection and shows its steps', async () => {
+    const user = userEvent.setup()
+    serve(handlers({
+      GitConnections: () => ({ gitConnections: [] }),
+      CreateGitConnection: () => ({ createGitConnection: { connection: connection({ name: 'Bitbucket', provider: 'BITBUCKET', repositories: [], lastEventAt: null }), secret } }),
+    }))
+    renderAt('/settings/integrations')
+    await user.click(await screen.findByRole('button', { name: 'New connection' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New connection' })
+    await user.type(within(dialog).getByLabelText('Name'), 'Bitbucket')
+    await user.selectOptions(within(dialog).getByLabelText('Provider'), 'BITBUCKET')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(callsOf('CreateGitConnection')).toEqual([{ input: { name: 'Bitbucket', provider: 'BITBUCKET' } }]))
+    expect(await within(dialog).findByText(/Repository settings → Webhooks → Add webhook\.$/)).toBeInTheDocument()
+    expect(within(dialog).getByText(`Title: Yalkos. URL: ${url}.`)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Secret: the secret shown/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Repository: Push; Pull request: Created, Updated, Merged and Declined; Build status: Created and Updated/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Bitbucket Cloud cannot reach it/)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Forgejo|GitHub|GitLab/)).not.toBeInTheDocument()
+  })
+
   it('shows the error of a failed create', async () => {
     const user = userEvent.setup()
     const { GraphQLRequestError } = await import('../api/client')
@@ -183,6 +204,15 @@ describe('integration page', () => {
     await user.click(await screen.findByText('How to connect'))
     expect(screen.getByText(/Settings → Webhooks → Add new webhook\.$/)).toBeInTheDocument()
     expect(screen.queryByText(/Forgejo|GitHub/)).not.toBeInTheDocument()
+  })
+
+  it('shows the Bitbucket steps on the page of a Bitbucket connection', async () => {
+    const user = userEvent.setup()
+    serve(handlers({ GitConnection: () => ({ gitConnection: connection({ name: 'Bitbucket', provider: 'BITBUCKET' }) }) }))
+    renderAt('/settings/integrations/c1')
+    await user.click(await screen.findByText('How to connect'))
+    expect(screen.getByText(/Repository settings → Webhooks → Add webhook\.$/)).toBeInTheDocument()
+    expect(screen.queryByText(/Forgejo|GitHub|GitLab/)).not.toBeInTheDocument()
   })
 
   it('lists repositories and events and reprocesses a failed one', async () => {
