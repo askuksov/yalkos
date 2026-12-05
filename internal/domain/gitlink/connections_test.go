@@ -155,7 +155,7 @@ func TestGitConnectionValidation(t *testing.T) {
 	wantInput(t, err, "name", kit.ReasonRequired)
 	_, _, err = e.svc.Create(ctx, a, gitlink.CreateInput{Name: strings.Repeat("я", 101), Provider: gitlink.ProviderForgejo})
 	wantInput(t, err, "name", kit.ReasonTooLong)
-	_, _, err = e.svc.Create(ctx, a, gitlink.CreateInput{Name: "g", Provider: "github"})
+	_, _, err = e.svc.Create(ctx, a, gitlink.CreateInput{Name: "g", Provider: "nope"})
 	wantInput(t, err, "provider", kit.ReasonInvalidFormat)
 	for i := range 50 {
 		e.connection(t, fmt.Sprint("c", i))

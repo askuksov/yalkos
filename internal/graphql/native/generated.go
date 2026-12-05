@@ -2904,7 +2904,7 @@ extend type Mutation {
 	{Name: "../../../api/graphql/native/git.graphqls", Input: `# Git hostings: connections (admins) and the branches, commits and pull
 # requests linked to issues, milestones and comments.
 
-enum GitProvider { FORGEJO }
+enum GitProvider { FORGEJO GITHUB GITLAB BITBUCKET }
 enum GitItemKind { PULL_REQUEST BRANCH COMMIT }
 enum GitPullRequestState { OPEN DRAFT MERGED CLOSED }
 enum GitCIStatus { QUEUED RUNNING PASSED FAILED CANCELED SKIPPED }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	_ "github.com/askuksov/yalkos/internal/githost/forgejo" // the provider a connection may use
 )
 
 const gitConnFields = `id name provider enabled webhookUrl createdAt lastEventAt repositories { id fullName url lastEventAt } events { id event status error }`

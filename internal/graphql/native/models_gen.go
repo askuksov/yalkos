@@ -615,16 +615,22 @@ func (e GitItemKind) MarshalJSON() ([]byte, error) {
 type GitProvider string
 
 const (
-	GitProviderForgejo GitProvider = "FORGEJO"
+	GitProviderForgejo   GitProvider = "FORGEJO"
+	GitProviderGithub    GitProvider = "GITHUB"
+	GitProviderGitlab    GitProvider = "GITLAB"
+	GitProviderBitbucket GitProvider = "BITBUCKET"
 )
 
 var AllGitProvider = []GitProvider{
 	GitProviderForgejo,
+	GitProviderGithub,
+	GitProviderGitlab,
+	GitProviderBitbucket,
 }
 
 func (e GitProvider) IsValid() bool {
 	switch e {
-	case GitProviderForgejo:
+	case GitProviderForgejo, GitProviderGithub, GitProviderGitlab, GitProviderBitbucket:
 		return true
 	}
 	return false

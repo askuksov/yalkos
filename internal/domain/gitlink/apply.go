@@ -72,7 +72,7 @@ func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error 
 		return fmt.Errorf("unknown provider %q", e.Provider)
 	}
 	now := s.opts.Now()
-	ev, err := p.Parse(e.Event, e.Payload)
+	events, err := p.Parse(e.Event, e.Payload)
 	if errors.Is(err, githost.ErrIgnored) {
 		reason := cleanText(err.Error(), maxErrorText)
 		return tx.FinishGitEvent(ctx, q.FinishGitEventParams{ID: id, Status: statusIgnored, Error: &reason, Now: &now})
@@ -80,9 +80,24 @@ func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error 
 	if err != nil {
 		return err
 	}
-	repoName := cleanText(ev.Repo.FullName, maxTitle)
+	if len(events) == 0 {
+		return errors.New("payload has no events")
+	}
+	for _, ev := range events {
+		if err := s.applyEvent(ctx, tx, e.ConnectionID, p, ev); err != nil {
+			return err
+		}
+	}
+	// The log names the repository of the first event.
+	repoName := cleanText(events[0].Repo.FullName, maxTitle)
+	return tx.FinishGitEvent(ctx, q.FinishGitEventParams{ID: id, Status: statusProcessed, Repository: &repoName, Now: &now})
+}
+
+// applyEvent stores one parsed event of a connection.
+func (s *Service) applyEvent(ctx context.Context, tx *q.Queries, connID uuid.UUID, p githost.Provider, ev githost.Event) error {
+	now := s.opts.Now()
 	repoID, err := tx.UpsertGitRepository(ctx, q.UpsertGitRepositoryParams{
-		ConnectionID: e.ConnectionID, ExternalID: cleanText(ev.Repo.ExternalID, maxTitle), FullName: repoName,
+		ConnectionID: connID, ExternalID: cleanText(ev.Repo.ExternalID, maxTitle), FullName: cleanText(ev.Repo.FullName, maxTitle),
 		Url: cleanText(ev.Repo.URL, maxText), Now: now,
 	})
 	if err != nil {
@@ -91,30 +106,24 @@ func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error 
 	a := applier{s: s, tx: tx, repo: repoID, repoURL: ev.Repo.URL, provider: p}
 	switch ev.Kind {
 	case githost.KindPush, githost.KindBranchCreate:
-		err = a.push(ctx, ev)
+		return a.push(ctx, ev)
 	case githost.KindBranchDelete:
-		err = tx.DeleteGitBranch(ctx, q.DeleteGitBranchParams{RepositoryID: repoID, Name: branchName(ev.Branch), Now: &now})
+		return tx.DeleteGitBranch(ctx, q.DeleteGitBranchParams{RepositoryID: repoID, Name: branchName(ev.Branch), Now: &now})
 	case githost.KindPullRequest:
-		err = a.pullRequest(ctx, ev.PR)
+		return a.pullRequest(ctx, ev.PR)
 	case githost.KindCIRun:
 		r := ev.Run
-		p := q.UpsertGitCIRunParams{
+		params := q.UpsertGitCIRunParams{
 			RepositoryID: repoID, ExternalID: cleanText(r.ExternalID, maxTitle), Name: cleanText(r.Name, maxTitle),
 			Status: string(r.Status), CommitSha: cleanText(r.CommitSHA, maxSHALen), Url: cleanText(r.URL, maxText),
 			SourceUpdatedAt: r.UpdatedAt,
 		}
 		if r.Legacy {
-			err = tx.UpsertGitCIRunLegacy(ctx, q.UpsertGitCIRunLegacyParams(p))
-		} else {
-			err = tx.UpsertGitCIRun(ctx, p)
+			return tx.UpsertGitCIRunLegacy(ctx, q.UpsertGitCIRunLegacyParams(params))
 		}
-	default:
-		err = fmt.Errorf("unknown event kind %d", ev.Kind)
+		return tx.UpsertGitCIRun(ctx, params)
 	}
-	if err != nil {
-		return err
-	}
-	return tx.FinishGitEvent(ctx, q.FinishGitEventParams{ID: id, Status: statusProcessed, Repository: &repoName, Now: &now})
+	return fmt.Errorf("unknown event kind %d", ev.Kind)
 }
 
 type applier struct {

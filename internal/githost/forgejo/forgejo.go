@@ -1,10 +1,7 @@
-// Package forgejo reads Forgejo (and Gitea) webhooks.
+// Package forgejo reads Forgejo webhooks.
 package forgejo
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,20 +39,7 @@ var workflowActions = map[string]bool{"new_run_attempt": true, "run_status_chang
 
 // Verify checks X-Hub-Signature-256 ("sha256=" + hex HMAC-SHA256 of the body).
 func (Provider) Verify(secret string, h http.Header, body []byte) bool {
-	if secret == "" {
-		return false
-	}
-	sig, ok := strings.CutPrefix(h.Get("X-Hub-Signature-256"), "sha256=")
-	if !ok {
-		return false
-	}
-	got, err := hex.DecodeString(sig)
-	if err != nil {
-		return false
-	}
-	m := hmac.New(sha256.New, []byte(secret))
-	m.Write(body)
-	return hmac.Equal(got, m.Sum(nil))
+	return githost.VerifyHMAC(secret, h.Get("X-Hub-Signature-256"), body)
 }
 
 // DeliveryID returns X-Forgejo-Delivery.
@@ -156,8 +140,16 @@ type actionPayload struct {
 	} `json:"run"`
 }
 
-// Parse reads a payload of a handled event type.
-func (Provider) Parse(eventType string, body []byte) (githost.Event, error) {
+// Parse reads a payload of a handled event type: one event.
+func (Provider) Parse(eventType string, body []byte) ([]githost.Event, error) {
+	ev, err := parse(eventType, body)
+	if err != nil {
+		return nil, err
+	}
+	return []githost.Event{ev}, nil
+}
+
+func parse(eventType string, body []byte) (githost.Event, error) {
 	switch eventType {
 	case "push":
 		return parsePush(body)
