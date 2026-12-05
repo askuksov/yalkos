@@ -56,6 +56,13 @@ func newServer(t *testing.T) server {
 // newServerTrusting is newServer with the given trusted proxy ranges.
 func newServerTrusting(t *testing.T, trusted ...netip.Prefix) server {
 	t.Helper()
+	return newServerWith(t, nil, trusted...)
+}
+
+// newServerWith is newServerTrusting with a hook that adjusts the services
+// before the handler is built.
+func newServerWith(t *testing.T, adjust func(*native.Deps), trusted ...netip.Prefix) server {
+	t.Helper()
 	ctx := context.Background()
 	_, pool := testdb.New(t)
 	if err := store.Migrate(ctx, pool, db.Migrations()); err != nil {
@@ -67,6 +74,9 @@ func newServerTrusting(t *testing.T, trusted ...netip.Prefix) server {
 		t.Fatal(err)
 	}
 	deps := testDeps(t, pool, svc)
+	if adjust != nil {
+		adjust(&deps)
+	}
 	srv := httptest.NewServer(authn.Middleware(svc, base, quiet, trusted...)(native.NewHandler(deps)))
 	t.Cleanup(srv.Close)
 	return server{url: srv.URL, svc: svc, pool: pool, deps: deps}
@@ -93,7 +103,7 @@ func testDeps(t *testing.T, pool *pgxpool.Pool, accounts *account.Service) nativ
 		Milestones: milestone.New(pool, projects, time.Now), Labels: label.New(pool, time.Now),
 		Comments: comment.New(pool, issues, attachments, time.Now), Attachments: attachments,
 		Timeline: timeline.New(pool), Webhooks: webhooks, Git: gitlink.New(pool, gitlink.Options{BaseURL: "http://yalkos.test"}),
-		Logger: quiet,
+		BaseURL: "http://yalkos.test", Logger: quiet,
 	}
 }
 

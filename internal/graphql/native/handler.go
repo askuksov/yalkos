@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/extension"
@@ -37,7 +38,9 @@ type Deps struct {
 	Timeline    *timeline.Service
 	Webhooks    *webhook.Service
 	Git         *gitlink.Service
-	Logger      *slog.Logger
+	// BaseURL is the public URL of the app (BASE_URL), used in links.
+	BaseURL string
+	Logger  *slog.Logger
 }
 
 // NewHandler serves the native schema over POST only, with introspection enabled.
@@ -47,7 +50,8 @@ func NewHandler(d Deps) http.Handler {
 	srv := handler.New(NewExecutableSchema(Config{Resolvers: &Resolver{
 		Accounts: d.Accounts, Projects: d.Projects, Issues: d.Issues, Audit: d.Audit,
 		Milestones: d.Milestones, Labels: d.Labels, Comments: d.Comments, Attachments: d.Attachments,
-		Timeline: d.Timeline, Webhooks: d.Webhooks, Git: d.Git, Logger: logger,
+		Timeline: d.Timeline, Webhooks: d.Webhooks, Git: d.Git,
+		BaseURL: strings.TrimSuffix(d.BaseURL, "/"), Logger: logger,
 	}, Complexity: complexity()}))
 	srv.AddTransport(transport.POST{})
 	srv.Use(extension.Introspection{})

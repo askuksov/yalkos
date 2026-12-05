@@ -37,6 +37,7 @@ type Resolver struct {
 	Timeline    *timeline.Service
 	Webhooks    *webhook.Service
 	Git         *gitlink.Service
+	BaseURL     string // public URL without a trailing slash
 	Logger      *slog.Logger
 }
 
