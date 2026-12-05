@@ -108,7 +108,7 @@ function NewConnection({ onClose }: { onClose: () => void }) {
           }}
         />
         <h3>{t('setup.title')}</h3>
-        <SetupSteps url={created.connection.webhookUrl} />
+        <SetupSteps url={created.connection.webhookUrl} provider={provider} />
       </div>
     )
   }
@@ -124,6 +124,7 @@ function NewConnection({ onClose }: { onClose: () => void }) {
         <label htmlFor={ids.provider}>{t('form.provider')}</label>
         <select id={ids.provider} value={provider} onChange={(e) => setProvider(e.target.value as GitProvider)}>
           <option value="FORGEJO">{t('provider.FORGEJO')}</option>
+          <option value="GITHUB">{t('provider.GITHUB')}</option>
         </select>
       </div>
       {create.error && (

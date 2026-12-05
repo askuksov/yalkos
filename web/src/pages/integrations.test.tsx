@@ -76,6 +76,30 @@ describe('integrations list', () => {
     expect(screen.queryByText(secret)).not.toBeInTheDocument()
   })
 
+  it('creates a GitHub connection and shows its steps with an autolink line per project key', async () => {
+    const user = userEvent.setup()
+    const project = (key: string) => ({ id: key, key, name: key, icon: null, color: null, archivedAt: null, isMember: true })
+    serve(handlers({
+      GitConnections: () => ({ gitConnections: [] }),
+      Projects: () => ({ projects: { nodes: [project('ENG'), project('API')] } }),
+      CreateGitConnection: () => ({ createGitConnection: { connection: connection({ name: 'GitHub', provider: 'GITHUB', repositories: [], lastEventAt: null }), secret } }),
+    }))
+    renderAt('/settings/integrations')
+    await user.click(await screen.findByRole('button', { name: 'New connection' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New connection' })
+    await user.type(within(dialog).getByLabelText('Name'), 'GitHub')
+    await user.selectOptions(within(dialog).getByLabelText('Provider'), 'GITHUB')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(callsOf('CreateGitConnection')).toEqual([{ input: { name: 'GitHub', provider: 'GITHUB' } }]))
+    expect(await within(dialog).findByText(/Settings → Webhooks → Add webhook\.$/)).toBeInTheDocument()
+    expect(within(dialog).getByText(`Payload URL: ${url}. Content type: application/json.`)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Pushes, Pull requests, Workflow runs and Statuses/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/github\.com cannot reach it/)).toBeInTheDocument()
+    expect(within(dialog).getByText('Reference prefix ENG-, target URL http://localhost:3000/issue/ENG-<num>')).toBeInTheDocument()
+    expect(within(dialog).getByText('Reference prefix API-, target URL http://localhost:3000/issue/API-<num>')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Forgejo/)).not.toBeInTheDocument()
+  })
+
   it('shows the error of a failed create', async () => {
     const user = userEvent.setup()
     const { GraphQLRequestError } = await import('../api/client')
@@ -115,6 +139,19 @@ describe('integration page', () => {
     expect(callsOf('RotateGitConnectionSecret')).toEqual([{ id: 'c1' }])
     await user.click(screen.getByRole('button', { name: 'Done' }))
     expect(screen.queryByText(secret)).not.toBeInTheDocument()
+  })
+
+  it('shows the steps of the provider of the connection', async () => {
+    const user = userEvent.setup()
+    serve(handlers({
+      GitConnection: () => ({ gitConnection: connection({ name: 'GitHub', provider: 'GITHUB' }) }),
+      Projects: () => ({ projects: { nodes: [] } }),
+    }))
+    renderAt('/settings/integrations/c1')
+    await user.click(await screen.findByText('How to connect'))
+    expect(screen.getByText(/Settings → Webhooks → Add webhook\.$/)).toBeInTheDocument()
+    expect(screen.queryByText(/Forgejo/)).not.toBeInTheDocument()
+    expect(await screen.findByText('Reference prefix KEY-, target URL http://localhost:3000/issue/KEY-<num>')).toBeInTheDocument()
   })
 
   it('lists repositories and events and reprocesses a failed one', async () => {

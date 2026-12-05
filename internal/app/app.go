@@ -31,6 +31,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/timeline"
 	"github.com/askuksov/yalkos/internal/domain/webhook"
 	_ "github.com/askuksov/yalkos/internal/githost/forgejo" // registers the Forgejo provider
+	_ "github.com/askuksov/yalkos/internal/githost/github"  // registers the GitHub provider
 	"github.com/askuksov/yalkos/internal/graphql/linear"
 	"github.com/askuksov/yalkos/internal/graphql/native"
 	"github.com/askuksov/yalkos/internal/httpapi"
