@@ -100,6 +100,28 @@ describe('integrations list', () => {
     expect(within(dialog).queryByText(/Forgejo/)).not.toBeInTheDocument()
   })
 
+  it('creates a GitLab connection and shows its steps', async () => {
+    const user = userEvent.setup()
+    serve(handlers({
+      GitConnections: () => ({ gitConnections: [] }),
+      CreateGitConnection: () => ({ createGitConnection: { connection: connection({ name: 'GitLab', provider: 'GITLAB', repositories: [], lastEventAt: null }), secret } }),
+    }))
+    renderAt('/settings/integrations')
+    await user.click(await screen.findByRole('button', { name: 'New connection' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New connection' })
+    await user.type(within(dialog).getByLabelText('Name'), 'GitLab')
+    await user.selectOptions(within(dialog).getByLabelText('Provider'), 'GITLAB')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(callsOf('CreateGitConnection')).toEqual([{ input: { name: 'GitLab', provider: 'GITLAB' } }]))
+    expect(await within(dialog).findByText(/Settings → Webhooks → Add new webhook\.$/)).toBeInTheDocument()
+    expect(within(dialog).getByText(`URL: ${url}.`)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Secret token: the secret shown/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Push events \(all branches\), Merge request events and Pipeline events/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Outbound requests → Allow requests to the local network/)).toBeInTheDocument()
+    expect(within(dialog).getByText('Optional, links from GitLab back to Yalkos: Settings → Integrations → Custom issue tracker, issue URL http://localhost:3000/issue/:id.')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Forgejo|GitHub/)).not.toBeInTheDocument()
+  })
+
   it('shows the error of a failed create', async () => {
     const user = userEvent.setup()
     const { GraphQLRequestError } = await import('../api/client')
@@ -152,6 +174,15 @@ describe('integration page', () => {
     expect(screen.getByText(/Settings → Webhooks → Add webhook\.$/)).toBeInTheDocument()
     expect(screen.queryByText(/Forgejo/)).not.toBeInTheDocument()
     expect(await screen.findByText('Reference prefix KEY-, target URL http://localhost:3000/issue/KEY-<num>')).toBeInTheDocument()
+  })
+
+  it('shows the GitLab steps on the page of a GitLab connection', async () => {
+    const user = userEvent.setup()
+    serve(handlers({ GitConnection: () => ({ gitConnection: connection({ name: 'GitLab', provider: 'GITLAB' }) }) }))
+    renderAt('/settings/integrations/c1')
+    await user.click(await screen.findByText('How to connect'))
+    expect(screen.getByText(/Settings → Webhooks → Add new webhook\.$/)).toBeInTheDocument()
+    expect(screen.queryByText(/Forgejo|GitHub/)).not.toBeInTheDocument()
   })
 
   it('lists repositories and events and reprocesses a failed one', async () => {

@@ -21,6 +21,15 @@ const githubSteps = [
   'setup.github.step5',
   'setup.github.step6',
 ] as const
+const gitlabSteps = [
+  'setup.gitlab.step1',
+  'setup.gitlab.step2',
+  'setup.gitlab.step3',
+  'setup.gitlab.step4',
+  'setup.gitlab.step5',
+  'setup.gitlab.step6',
+  'setup.gitlab.step7',
+] as const
 
 /** How to add the connection's webhook at its hosting; nothing for a provider without steps yet. */
 export function SetupSteps({ url, provider }: { url: string; provider: GitProvider }) {
@@ -42,6 +51,15 @@ export function SetupSteps({ url, provider }: { url: string; provider: GitProvid
           <li key={k}>{t(k, { url, base, interpolation: { escapeValue: false } })}</li>
         ))}
         <GitHubAutolinks base={base} />
+      </ol>
+    )
+  }
+  if (provider === 'GITLAB') {
+    return (
+      <ol className={s.steps}>
+        {gitlabSteps.map((k) => (
+          <li key={k}>{t(k, { url, base, interpolation: { escapeValue: false } })}</li>
+        ))}
       </ol>
     )
   }
