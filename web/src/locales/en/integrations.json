@@ -11,7 +11,10 @@
     "noEvents": "No events yet"
   },
   "provider": {
-    "FORGEJO": "Forgejo"
+    "FORGEJO": "Forgejo",
+    "GITHUB": "GitHub",
+    "GITLAB": "GitLab",
+    "BITBUCKET": "Bitbucket"
   },
   "form": {
     "name": "Name",

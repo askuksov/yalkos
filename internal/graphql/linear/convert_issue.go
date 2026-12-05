@@ -48,13 +48,10 @@ func (r *Resolver) issueOut(i issue.Issue) *Issue {
 	return out
 }
 
-// gitSourceType is the attachment source type of git objects; one provider so far.
-const gitSourceType = "forgejo"
-
 // gitAttachmentOut maps a linked pull request or commit: subtitle is the pull
 // request state or the short SHA.
 func gitAttachmentOut(src attachment.Attachment, it gitlink.Item) *Attachment {
-	st := gitSourceType
+	st := string(it.Provider)
 	meta := map[string]any{"kind": string(it.Kind), "repository": it.Repository}
 	var sub string
 	if it.Kind == gitlink.ItemPullRequest {

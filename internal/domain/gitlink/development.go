@@ -49,6 +49,7 @@ type CISummary struct {
 type Item struct {
 	Kind                                          ItemKind
 	ID                                            uuid.UUID
+	Provider                                      Provider
 	Repository, RepositoryURL, Title, Branch, SHA string
 	URL                                           string
 	Number                                        int
@@ -109,7 +110,7 @@ func (s *Service) development(ctx context.Context, p q.GitLinkedObjectsParams) (
 	}
 	for _, r := range rows {
 		it := Item{
-			Kind: ItemKind(r.Kind), ID: r.ObjectID, Repository: r.Repository, RepositoryURL: r.RepositoryUrl,
+			Kind: ItemKind(r.Kind), ID: r.ObjectID, Provider: Provider(r.Provider), Repository: r.Repository, RepositoryURL: r.RepositoryUrl,
 			Title: r.Title, Branch: r.Branch, SHA: r.Sha, URL: r.Url, Number: int(r.Number),
 			State: githost.PRState(r.State), At: r.At,
 		}

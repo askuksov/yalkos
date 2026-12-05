@@ -106,7 +106,10 @@ export type GitItemKind =
   | 'PULL_REQUEST';
 
 export type GitProvider =
-  | 'FORGEJO';
+  | 'BITBUCKET'
+  | 'FORGEJO'
+  | 'GITHUB'
+  | 'GITLAB';
 
 export type GitPullRequestState =
   | 'CLOSED'

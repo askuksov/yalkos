@@ -69,3 +69,43 @@ func TestLinearAttachmentsIncludeGit(t *testing.T) {
 		t.Fatalf("filtered = %+v", n)
 	}
 }
+
+// The source type of a git attachment is the provider of its connection.
+func TestAttachmentSourceTypeIsProvider(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p := e.project(t, "ENG", "Eng")
+	i := e.issue(t, p, "t")
+	_, err := e.pool.Exec(ctx, `
+		WITH c AS (INSERT INTO git_connections (workspace_id, provider, name, secret, created_at, updated_at)
+		           VALUES ((SELECT id FROM workspaces LIMIT 1), 'github', 'g', 's', now(), now()) RETURNING id),
+		     r AS (INSERT INTO git_repositories (connection_id, external_id, full_name, url, created_at, updated_at)
+		           SELECT id, '1', 'acme/app', 'https://github.test/acme/app', now(), now() FROM c RETURNING id),
+		     pr AS (INSERT INTO git_pull_requests (repository_id, number, title, state, head_branch, head_sha, url, source_updated_at)
+		            SELECT id, 7, 'Do it', 'open', 'eng-1', 'abc', 'https://github.test/acme/app/pull/7', '2026-02-01T10:00:00Z' FROM r RETURNING id),
+		     cm AS (INSERT INTO git_commits (repository_id, sha, title, url, author, committed_at)
+		            SELECT id, '3f2a1c0d9e', 'Parse it', 'https://github.test/acme/app/commit/3f2a1c0d9e', 'Ann', '2026-02-01T09:00:00Z' FROM r RETURNING id),
+		     l1 AS (INSERT INTO git_links (issue_id, pull_request_id, source, created_at) SELECT $1::uuid, id, 'pr_branch', now() FROM pr)
+		INSERT INTO git_links (issue_id, commit_id, source, created_at) SELECT $1::uuid, id, 'commit', now() FROM cm`, i.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Issue struct {
+			Attachments struct {
+				Nodes []struct{ SourceType *string }
+			}
+		}
+	}
+	e.gql(t, e.ownerKey, `query($id: String!) { issue(id: $id) { attachments { nodes { sourceType } } } }`,
+		map[string]any{"id": i.ID.String()}).ok(t, &out)
+	nodes := out.Issue.Attachments.Nodes
+	if len(nodes) != 2 {
+		t.Fatalf("attachments = %+v", nodes)
+	}
+	for _, n := range nodes {
+		if n.SourceType == nil || *n.SourceType != "github" {
+			t.Fatalf("sourceType = %v, want github", n.SourceType)
+		}
+	}
+}

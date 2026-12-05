@@ -18,8 +18,13 @@ import (
 // Provider is the kind of git hosting a connection receives events from.
 type Provider string
 
-// ProviderForgejo is Forgejo (and Gitea, whose webhooks have the same shape).
-const ProviderForgejo Provider = "forgejo"
+// Providers; each needs its parser package imported (see githost.Lookup).
+const (
+	ProviderForgejo   Provider = "forgejo"
+	ProviderGitHub    Provider = "github"
+	ProviderGitLab    Provider = "gitlab"
+	ProviderBitbucket Provider = "bitbucket"
+)
 
 // Connection is a registered hosting. Its secret is never part of it: it is
 // shown once, when created or regenerated.

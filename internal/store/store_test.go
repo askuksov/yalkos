@@ -61,15 +61,28 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if current != latest-1 || last != latest {
 		t.Errorf("status = current %d, latest %d; want %d, %d", current, last, latest-1, latest)
 	}
-	var def string
-	if err := pool.QueryRow(ctx, `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'git_events_status_check'`).Scan(&def); err != nil {
-		t.Fatal(err)
+	constraint := func(name string) string {
+		t.Helper()
+		var def string
+		if err := pool.QueryRow(ctx, `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = $1`, name).Scan(&def); err != nil {
+			t.Fatal(err)
+		}
+		return def
 	}
-	if strings.Contains(def, "limited") {
-		t.Errorf("git_events status check still allows limited after rolling back its migration: %s", def)
+	if def := constraint("git_connections_provider_check"); strings.Contains(def, "github") {
+		t.Errorf("git_connections provider check still allows github after rolling back its migration: %s", def)
+	}
+	if def := constraint("git_events_status_check"); !strings.Contains(def, "limited") {
+		t.Errorf("git_events status check lost limited too early: %s", def)
 	}
 	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-1 {
 		t.Fatalf("second Rollback = %d, %v; want %d", version, err, latest-1)
+	}
+	if def := constraint("git_events_status_check"); strings.Contains(def, "limited") {
+		t.Errorf("git_events status check still allows limited after rolling back its migration: %s", def)
+	}
+	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-2 {
+		t.Fatalf("third Rollback = %d, %v; want %d", version, err, latest-2)
 	}
 	for table, wantExists := range map[string]bool{"webhooks": true, "river_job": true, "import_sources": true, "git_connections": false, "git_events": false} {
 		var exists bool

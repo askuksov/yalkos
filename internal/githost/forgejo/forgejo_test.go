@@ -41,11 +41,14 @@ func sign(secret string, body []byte) string {
 
 func parse(t *testing.T, eventType, file string) githost.Event {
 	t.Helper()
-	ev, err := provider(t).Parse(eventType, fixture(t, file))
+	evs, err := provider(t).Parse(eventType, fixture(t, file))
 	if err != nil {
 		t.Fatalf("Parse %s: %v", file, err)
 	}
-	return ev
+	if len(evs) != 1 {
+		t.Fatalf("Parse %s: %d events, want 1", file, len(evs))
+	}
+	return evs[0]
 }
 
 var wantRepo = githost.Repo{ExternalID: "42", FullName: "acme/app", URL: "https://forgejo.test/acme/app"}

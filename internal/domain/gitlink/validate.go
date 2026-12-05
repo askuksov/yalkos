@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/askuksov/yalkos/internal/domain/kit"
+	"github.com/askuksov/yalkos/internal/githost"
 )
 
 const (
@@ -27,8 +28,9 @@ func validName(v string) (string, error) {
 	return v, nil
 }
 
+// validProvider accepts a provider whose parser is compiled in.
 func validProvider(p Provider) error {
-	if p != ProviderForgejo {
+	if _, ok := githost.Lookup(string(p)); !ok {
 		return kit.Input("provider", kit.ReasonInvalidFormat, "unknown provider")
 	}
 	return nil

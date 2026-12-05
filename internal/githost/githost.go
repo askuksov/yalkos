@@ -108,9 +108,11 @@ type Provider interface {
 	EventType(h http.Header) string
 	// Handles reports whether Parse understands the event type.
 	Handles(eventType string) bool
-	// Parse reads a payload; an error wrapping ErrIgnored (see Ignore) for
-	// events without effect.
-	Parse(eventType string, body []byte) (Event, error)
+	// Parse reads a payload into the events it carries: one for most
+	// hostings, one per change for a Bitbucket push. An error wrapping
+	// ErrIgnored (see Ignore) marks events without effect; a nil error comes
+	// with at least one event.
+	Parse(eventType string, body []byte) ([]Event, error)
 	// BranchURL is the web page of a branch of the repository at repoURL.
 	BranchURL(repoURL, branch string) string
 }
@@ -126,6 +128,14 @@ func Register(name string, p Provider) {
 	mu.Lock()
 	defer mu.Unlock()
 	providers[name] = p
+}
+
+// Unregister removes the provider registered under name; tests use it to put
+// the registry back.
+func Unregister(name string) {
+	mu.Lock()
+	defer mu.Unlock()
+	delete(providers, name)
 }
 
 // Lookup returns the provider registered under name.

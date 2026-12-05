@@ -360,19 +360,22 @@ WITH l AS (
 )
 SELECT DISTINCT l.target_id, 'pull_request'::text AS kind, p.id AS object_id, r.id AS repository_id,
        r.full_name AS repository, r.url AS repository_url, p.title, p.head_branch AS branch, p.head_sha AS sha,
-       p.number, p.state, p.url, p.source_updated_at AS at
+       p.number, p.state, p.url, p.source_updated_at AS at, gc.provider
 FROM l JOIN git_pull_requests p ON p.id = l.pull_request_id JOIN git_repositories r ON r.id = p.repository_id
+JOIN git_connections gc ON gc.id = r.connection_id
 UNION
 SELECT DISTINCT l.target_id, 'branch'::text, b.id, r.id, r.full_name, r.url, b.name, b.name, b.head_sha,
-       0, ''::text, b.url, b.updated_at
+       0, ''::text, b.url, b.updated_at, gc.provider
 FROM l JOIN git_branches b ON b.id = l.branch_id JOIN git_repositories r ON r.id = b.repository_id
+JOIN git_connections gc ON gc.id = r.connection_id
 WHERE b.deleted_at IS NULL OR EXISTS (
     SELECT 1 FROM git_pull_requests p
     WHERE p.repository_id = b.repository_id AND p.head_branch = b.name AND p.state IN ('open', 'draft'))
 UNION
 SELECT DISTINCT l.target_id, 'commit'::text, c.id, r.id, r.full_name, r.url, c.title, ''::text, c.sha,
-       0, ''::text, c.url, c.committed_at
+       0, ''::text, c.url, c.committed_at, gc.provider
 FROM l JOIN git_commits c ON c.id = l.commit_id JOIN git_repositories r ON r.id = c.repository_id
+JOIN git_connections gc ON gc.id = r.connection_id
 `
 
 type GitLinkedObjectsParams struct {
@@ -395,6 +398,7 @@ type GitLinkedObjectsRow struct {
 	State         string
 	Url           string
 	At            time.Time
+	Provider      string
 }
 
 // The branches, commits and pull requests linked to the given issues,
@@ -423,6 +427,7 @@ func (q *Queries) GitLinkedObjects(ctx context.Context, arg GitLinkedObjectsPara
 			&i.State,
 			&i.Url,
 			&i.At,
+			&i.Provider,
 		); err != nil {
 			return nil, err
 		}
