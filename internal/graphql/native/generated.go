@@ -76,6 +76,7 @@ type ComplexityRoot struct {
 		EditedAt    func(childComplexity int) int
 		ID          func(childComplexity int) int
 		Issue       func(childComplexity int) int
+		URL         func(childComplexity int) int
 		UpdatedAt   func(childComplexity int) int
 	}
 
@@ -470,6 +471,7 @@ type CommentResolver interface {
 	Author(ctx context.Context, obj *Comment) (*User, error)
 
 	Issue(ctx context.Context, obj *Comment) (*Issue, error)
+	URL(ctx context.Context, obj *Comment) (string, error)
 	Development(ctx context.Context, obj *Comment) ([]GitItem, error)
 }
 type GitConnectionResolver interface {
@@ -754,6 +756,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Comment.Issue(childComplexity), true
+	case "Comment.url":
+		if e.ComplexityRoot.Comment.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Comment.URL(childComplexity), true
 	case "Comment.updatedAt":
 		if e.ComplexityRoot.Comment.UpdatedAt == nil {
 			break
@@ -2848,6 +2856,8 @@ type Comment {
   "Set once the author changes the text."
   editedAt: Time
   issue: Issue!
+  "Public address of the comment: BASE_URL/issue/KEY-N#comment-id, with the issue's current identifier."
+  url: String!
 }
 
 type CommentEdge {
@@ -3730,6 +3740,8 @@ func (ec *executionContext) childFields_Comment(ctx context.Context, field graph
 		return ec.fieldContext_Comment_editedAt(ctx, field)
 	case "issue":
 		return ec.fieldContext_Comment_issue(ctx, field)
+	case "url":
+		return ec.fieldContext_Comment_url(ctx, field)
 	case "development":
 		return ec.fieldContext_Comment_development(ctx, field)
 	}
@@ -6344,6 +6356,29 @@ func (ec *executionContext) fieldContext_Comment_issue(_ context.Context, field 
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _Comment_url(ctx context.Context, field graphql.CollectedField, obj *Comment) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Comment_url(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Comment().URL(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Comment_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Comment", field, true, true, "String")
 }
 
 func (ec *executionContext) _Comment_development(ctx context.Context, field graphql.CollectedField, obj *Comment) (ret graphql.Marshaler) {
@@ -17474,6 +17509,12 @@ func (ec *executionContext) _Comment(ctx context.Context, sel ast.SelectionSet, 
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Comment_issue(ctx, field, obj)
+				})
+		case "url":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Comment_url(ctx, field, obj)
 				})
 		case "development":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,

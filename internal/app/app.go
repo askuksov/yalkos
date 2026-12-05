@@ -156,7 +156,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		NativeGraphQL: native.NewHandler(native.Deps{
 			Accounts: accounts, Projects: projects, Issues: issues, Audit: audit.New(pool),
 			Milestones: milestones, Labels: labels, Comments: comments, Attachments: attachments,
-			Timeline: timeline.New(pool), Webhooks: webhooks, Git: gits, Logger: logger,
+			Timeline: timeline.New(pool), Webhooks: webhooks, Git: gits, BaseURL: baseURL.String(), Logger: logger,
 		}),
 		LinearGraphQL: linear.NewHandler(linear.Deps{
 			Accounts: accounts, Projects: projects, Issues: issues, Milestones: milestones,

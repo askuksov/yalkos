@@ -7,7 +7,6 @@ import { errorMessage, request } from '../../api/client'
 import { useIsAdmin, useViewer } from '../../api/hooks'
 import { copyText } from '../../lib/clipboard'
 import { formatDateTime } from '../../lib/date'
-import { commentLink } from './commentLink'
 import { Avatar } from '../../ui/Avatar'
 import { Button } from '../../ui/Button'
 import { Dialog } from '../../ui/Dialog'
@@ -23,6 +22,7 @@ type CommentNode = {
   body: string
   createdAt: string
   editedAt?: string | null
+  url: string
   author: { id: string; name: string }
   development?: { id: string; kind: string; number?: number | null; sha?: string | null; branch?: string | null; url: string }[]
 }
@@ -32,9 +32,8 @@ type CommentNode = {
  * mention it; the author edits, the author or Owner/Admin delete, everybody
  * copies its link.
  */
-export function CommentItem({ issueId, identifier, comment: c, readOnly }: {
+export function CommentItem({ issueId, comment: c, readOnly }: {
   issueId: string
-  identifier: string
   comment: CommentNode
   readOnly: boolean
 }) {
@@ -79,7 +78,7 @@ export function CommentItem({ issueId, identifier, comment: c, readOnly }: {
           className={s.iconButton}
           aria-label={t('comments.copyLink')}
           onClick={() => {
-            void copyText(commentLink(identifier, c.id)).then((ok) =>
+            void copyText(c.url).then((ok) =>
               toast.show(ok ? t('common:status.copied') : t('common:status.copyFailed'), ok ? undefined : { kind: 'error' }),
             )
           }}

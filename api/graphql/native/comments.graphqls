@@ -10,6 +10,8 @@ type Comment {
   "Set once the author changes the text."
   editedAt: Time
   issue: Issue!
+  "Public address of the comment: BASE_URL/issue/KEY-N#comment-id, with the issue's current identifier."
+  url: String!
 }
 
 type CommentEdge {

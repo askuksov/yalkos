@@ -23,6 +23,15 @@ func (r *commentResolver) Issue(ctx context.Context, obj *Comment) (*Issue, erro
 	return issueOut(i), nil
 }
 
+// URL is the resolver for the url field.
+func (r *commentResolver) URL(ctx context.Context, obj *Comment) (string, error) {
+	i, err := loadersFrom(ctx).issues.Load(ctx, obj.issueID)
+	if err != nil {
+		return "", err
+	}
+	return r.BaseURL + "/issue/" + i.Identifier + "#comment-" + obj.ID, nil
+}
+
 // Comments is the resolver for the comments field.
 func (r *issueResolver) Comments(ctx context.Context, obj *Issue, first *int, after *string, last *int, before *string) (*CommentConnection, error) {
 	res, err := r.Resolver.Comments.List(ctx, obj.uid, pageArgs(first, after, last, before))

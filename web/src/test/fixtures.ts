@@ -148,5 +148,5 @@ export function event(id: string, changes: [string, unknown, unknown][], { actio
 }
 
 export function comment(id: string, body: string, { at = '2026-10-30T12:05:00Z', author = owner as { id: string; name: string }, editedAt = null as string | null } = {}) {
-  return { __typename: 'Comment', id, body, createdAt: at, editedAt, author: { id: author.id, name: author.name }, development: [] as unknown[] }
+  return { __typename: 'Comment', id, body, createdAt: at, editedAt, url: `https://yalkos.example/issue/YLK-1#comment-${id}`, author: { id: author.id, name: author.name }, development: [] as unknown[] }
 }

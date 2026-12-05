@@ -26,7 +26,7 @@ export const IssueTimelineQuery = graphql(`
       timeline(last: 50, before: $before) {
         nodes {
           __typename
-          ... on Comment { id body createdAt editedAt author { id name } development { id kind number sha branch url } }
+          ... on Comment { id body createdAt editedAt url author { id name } development { id kind number sha branch url } }
           ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }
         }
         pageInfo { hasPreviousPage startCursor }

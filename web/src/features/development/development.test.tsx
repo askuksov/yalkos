@@ -135,7 +135,7 @@ describe('comments and git', () => {
     const item = (await screen.findByText('Plan')).closest('li')!
     expect(item).toHaveAttribute('id', 'comment-c1')
     await user.click(within(item).getByRole('button', { name: 'Copy link to comment' }))
-    expect(await navigator.clipboard.readText()).toBe(`${location.origin}/issue/YLK-1#comment-c1`)
+    expect(await navigator.clipboard.readText()).toBe('https://yalkos.example/issue/YLK-1#comment-c1')
     expect(await screen.findByText('Copied')).toBeInTheDocument()
   })
 

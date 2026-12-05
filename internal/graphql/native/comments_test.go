@@ -3,7 +3,48 @@ package native_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/askuksov/yalkos/internal/graphql/native"
 )
+
+func TestCommentURLUsesBaseURL(t *testing.T) {
+	s := newServerWith(t, func(d *native.Deps) { d.BaseURL = "https://yalkos.example/" })
+	owner := ownerBrowser(t, s)
+	p := createProject(t, owner, "ENG", "Engineering")
+	w := createProject(t, owner, "WEB", "Web")
+	i := createIssue(t, owner, map[string]any{"projectId": p.ID, "title": "t"})
+	var c struct {
+		ID  string `json:"id"`
+		URL string `json:"url"`
+	}
+	owner.do(`mutation($i: ID!) { createComment(issueId: $i, body: "hi") { id url } }`, map[string]any{"i": i.ID}).decode(t, "createComment", &c)
+	if want := "https://yalkos.example/issue/ENG-1#comment-" + c.ID; c.URL != want {
+		t.Fatalf("url = %q, want %q", c.URL, want)
+	}
+	// The link follows the issue's current identifier.
+	owner.do(`mutation($i: ID!, $p: ID!) { moveIssue(id: $i, projectId: $p) { id } }`, map[string]any{"i": i.ID, "p": w.ID})
+	var tl struct {
+		Timeline struct {
+			Nodes []struct {
+				URL string `json:"url"`
+			} `json:"nodes"`
+		} `json:"timeline"`
+	}
+	owner.do(`query($i: String!) { issue(id: $i) { timeline(first: 10) { nodes { ... on Comment { url } } } } }`,
+		map[string]any{"i": i.ID}).decode(t, "issue", &tl)
+	found := false
+	for _, n := range tl.Timeline.Nodes {
+		if n.URL != "" {
+			found = true
+			if want := "https://yalkos.example/issue/WEB-1#comment-" + c.ID; n.URL != want {
+				t.Errorf("after move url = %q, want %q", n.URL, want)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no comment in timeline: %+v", tl)
+	}
+}
 
 func TestCommentsAPI(t *testing.T) {
 	s := newServer(t)
