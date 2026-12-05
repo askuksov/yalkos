@@ -136,12 +136,19 @@ type applier struct {
 
 func (a applier) push(ctx context.Context, ev githost.Event) error {
 	now := a.s.opts.Now()
+	name, head := branchName(ev.Branch), cleanText(ev.HeadSHA, maxSHALen)
 	branchID, err := a.tx.UpsertGitBranch(ctx, q.UpsertGitBranchParams{
-		RepositoryID: a.repo, Name: branchName(ev.Branch), HeadSha: cleanText(ev.HeadSHA, maxSHALen),
+		RepositoryID: a.repo, Name: name, HeadSha: head,
 		Url: cleanText(a.provider.BranchURL(a.repoURL, ev.Branch), maxText), Now: now,
 	})
 	if err != nil {
 		return fmt.Errorf("upsert branch: %w", err)
+	}
+	// A pull request event that came before the push holds an abbreviated head.
+	if len(head) == fullSHALen {
+		if err := a.tx.CompleteGitPullRequestHeads(ctx, q.CompleteGitPullRequestHeadsParams{RepositoryID: a.repo, Name: name, FullSha: head}); err != nil {
+			return fmt.Errorf("complete pull request heads: %w", err)
+		}
 	}
 	if err := a.link(ctx, target{branch: &branchID}, a.s.finder.Find(ev.Branch, SourceBranch)); err != nil {
 		return err
@@ -177,9 +184,14 @@ func (a applier) pullRequest(ctx context.Context, pr *githost.PullRequest) error
 	case err != nil && !errors.Is(err, pgx.ErrNoRows):
 		return fmt.Errorf("get pull request: %w", err)
 	}
+	headBranch := branchName(pr.HeadBranch)
+	headSHA, err := a.fullHeadSHA(ctx, headBranch, cleanText(pr.HeadSHA, maxSHALen))
+	if err != nil {
+		return err
+	}
 	id, err := a.tx.UpsertGitPullRequest(ctx, q.UpsertGitPullRequestParams{
 		RepositoryID: a.repo, Number: int32(pr.Number), Title: cleanText(pr.Title, maxTitle), State: string(pr.State),
-		HeadBranch: branchName(pr.HeadBranch), HeadSha: cleanText(pr.HeadSHA, maxSHALen), Url: cleanText(pr.URL, maxText),
+		HeadBranch: headBranch, HeadSha: headSHA, Url: cleanText(pr.URL, maxText),
 		SourceUpdatedAt: pr.UpdatedAt,
 	})
 	if err != nil {
@@ -194,6 +206,30 @@ func (a applier) pullRequest(ctx context.Context, pr *githost.PullRequest) error
 	ms = append(ms, a.s.finder.Find(pr.Body, SourcePRBody)...)
 	ms = append(ms, a.s.finder.Find(pr.HeadBranch, SourcePRBranch)...)
 	return a.link(ctx, target{pr: &id}, ms)
+}
+
+// fullSHALen is the length of a full SHA-1 commit hash.
+const fullSHALen = 40
+
+// fullHeadSHA completes an abbreviated head of a pull request (Bitbucket
+// writes 12 characters, CI statuses come with the full hash) from the stored
+// branch it comes from: the branch's head when it starts with the given one.
+// A full hash, an unknown branch or another commit leave the head as it is.
+func (a applier) fullHeadSHA(ctx context.Context, branch, sha string) (string, error) {
+	if sha == "" || len(sha) >= fullSHALen {
+		return sha, nil
+	}
+	head, err := a.tx.GetGitBranchHead(ctx, q.GetGitBranchHeadParams{RepositoryID: a.repo, Name: branch})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sha, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("get branch head: %w", err)
+	}
+	if strings.HasPrefix(head, sha) {
+		return head, nil
+	}
+	return sha, nil
 }
 
 // target is the git object a link starts from: exactly one is set.

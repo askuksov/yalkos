@@ -58,6 +58,14 @@
       "step5": "Keep Enable SSL verification on and add the webhook.",
       "step6": "If GitLab is self-managed and Yalkos runs on a private (LAN) address, allow it: Admin → Settings → Network → Outbound requests → Allow requests to the local network from webhooks and integrations.",
       "step7": "Optional, links from GitLab back to Yalkos: Settings → Integrations → Custom issue tracker, issue URL {{base}}/issue/:id."
+    },
+    "bitbucket": {
+      "step1": "In Bitbucket open the repository, then Repository settings → Webhooks → Add webhook.",
+      "step2": "Title: Yalkos. URL: {{url}}.",
+      "step3": "Secret: the secret shown when the connection was created or the secret was regenerated.",
+      "step4": "Triggers: choose Choose from a full list of triggers, then tick Repository: Push; Pull request: Created, Updated, Merged and Declined; Build status: Created and Updated.",
+      "step5": "Keep Status active and save the webhook.",
+      "step6": "If Yalkos runs on a private (LAN) address, Bitbucket Cloud cannot reach it: expose Yalkos through a public URL or a tunnel."
     }
   },
   "secretSection": {

@@ -1,0 +1,71 @@
+{
+  "actor": {
+    "display_name": "User Name",
+    "type": "user",
+    "uuid": "0000",
+    "account_id": "1111",
+    "nickname": "user_name"
+  },
+  "repository": {
+    "type": "repository",
+    "full_name": "workspace_name/repo_name",
+    "links": {
+      "html": {
+        "href": "https://bitbucket.org/workspace_name/repo_name"
+      }
+    },
+    "name": "repo_name",
+    "slug": "repo_name",
+    "scm": "git",
+    "is_private": true,
+    "uuid": "1111"
+  },
+  "push": {
+    "changes": [
+      {
+        "new": null,
+        "old": {
+          "type": "tag",
+          "name": "v1.0.0",
+          "target": {
+            "type": "commit",
+            "hash": "709d658dc5b6d6afcd46049c2f332ee3f515a67d",
+            "author": {
+              "raw": "Ann <ann@example.com>",
+              "type": "author",
+              "user": {
+                "display_name": "User Name",
+                "type": "user",
+                "uuid": "0000",
+                "account_id": "1111",
+                "nickname": "user_name"
+              }
+            },
+            "message": "new commit message\n",
+            "date": "2015-06-09T03:34:49+00:00",
+            "links": {
+              "html": {
+                "href": "https://bitbucket.org/user_name/repo_name/commits/c4b2b7914156a878aa7c9da452a09fb50c2091f2"
+              }
+            }
+          },
+          "links": {
+            "html": {
+              "href": "https://bitbucket.org/user_name/repo_name/branch/main"
+            }
+          }
+        },
+        "links": {
+          "html": {
+            "href": "https://bitbucket.org/user_name/repo_name/branches/compare/c4b2b7914156a878aa7c9da452a09fb50c2091f2..b99ea6dad8f416e57c5ca78c1ccef590600d841b"
+          }
+        },
+        "created": false,
+        "forced": false,
+        "closed": true,
+        "commits": [],
+        "truncated": false
+      }
+    ]
+  }
+}

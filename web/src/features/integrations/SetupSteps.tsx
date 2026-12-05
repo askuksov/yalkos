@@ -30,6 +30,14 @@ const gitlabSteps = [
   'setup.gitlab.step6',
   'setup.gitlab.step7',
 ] as const
+const bitbucketSteps = [
+  'setup.bitbucket.step1',
+  'setup.bitbucket.step2',
+  'setup.bitbucket.step3',
+  'setup.bitbucket.step4',
+  'setup.bitbucket.step5',
+  'setup.bitbucket.step6',
+] as const
 
 /** How to add the connection's webhook at its hosting; nothing for a provider without steps yet. */
 export function SetupSteps({ url, provider }: { url: string; provider: GitProvider }) {
@@ -58,6 +66,15 @@ export function SetupSteps({ url, provider }: { url: string; provider: GitProvid
     return (
       <ol className={s.steps}>
         {gitlabSteps.map((k) => (
+          <li key={k}>{t(k, { url, base, interpolation: { escapeValue: false } })}</li>
+        ))}
+      </ol>
+    )
+  }
+  if (provider === 'BITBUCKET') {
+    return (
+      <ol className={s.steps}>
+        {bitbucketSteps.map((k) => (
           <li key={k}>{t(k, { url, base, interpolation: { escapeValue: false } })}</li>
         ))}
       </ol>
