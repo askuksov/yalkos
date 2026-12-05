@@ -49,6 +49,15 @@
       "step6": "If Yalkos runs on a private (LAN) address, github.com cannot reach it: expose Yalkos through a public URL or a tunnel.",
       "autolink": "Optional, links from GitHub back to Yalkos: Settings → Autolink references → Add autolink reference, once for each project key.",
       "autolinkLine": "Reference prefix {{key}}-, target URL {{base}}/issue/{{key}}-<num>"
+    },
+    "gitlab": {
+      "step1": "In GitLab open the project or group, then Settings → Webhooks → Add new webhook.",
+      "step2": "URL: {{url}}.",
+      "step3": "Secret token: the secret shown when the connection was created or the secret was regenerated.",
+      "step4": "Trigger: tick Push events (all branches), Merge request events and Pipeline events.",
+      "step5": "Keep Enable SSL verification on and add the webhook.",
+      "step6": "If GitLab is self-managed and Yalkos runs on a private (LAN) address, allow it: Admin → Settings → Network → Outbound requests → Allow requests to the local network from webhooks and integrations.",
+      "step7": "Optional, links from GitLab back to Yalkos: Settings → Integrations → Custom issue tracker, issue URL {{base}}/issue/:id."
     }
   },
   "secretSection": {

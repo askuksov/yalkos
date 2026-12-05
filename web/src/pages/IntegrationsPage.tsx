@@ -125,6 +125,7 @@ function NewConnection({ onClose }: { onClose: () => void }) {
         <select id={ids.provider} value={provider} onChange={(e) => setProvider(e.target.value as GitProvider)}>
           <option value="FORGEJO">{t('provider.FORGEJO')}</option>
           <option value="GITHUB">{t('provider.GITHUB')}</option>
+          <option value="GITLAB">{t('provider.GITLAB')}</option>
         </select>
       </div>
       {create.error && (

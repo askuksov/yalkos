@@ -1,0 +1,38 @@
+Fixtures for the GitLab provider.
+
+Source: GitLab documentation "Webhook events", file
+doc/user/project/integrations/webhook_events.md in https://gitlab.com/gitlab-org/gitlab
+(raw: https://gitlab.com/gitlab-org/gitlab/-/raw/master/doc/user/project/integrations/webhook_events.md,
+fetched 2026-12-05; the latest commit that changed the page then was
+854402dea8b1f7611f25c6a6fde73e6941bf6ef6 of 2026-11-25).
+
+Files were trimmed by removing fields (avatars, ssh/http clone URLs, namespace,
+visibility, nested objects the parser never reads: labels, approval rules,
+assignees, reviewers, builds, bridges); no value was edited, except where a
+file is marked "derived" below. A derived file is a real example with only the
+fields that define the case changed.
+
+Real examples (trimmed only):
+  push.json              "Push events" (branch master, two commits)
+  tag_push.json          "Tag events" (ref refs/tags/v1.0.0)
+  mr_open.json           "Merge request events", "Complete payload example" (action open, state opened)
+  pipeline_success.json  "Pipeline events" (status success)
+
+Derived (the documentation has no example for the case):
+  push_delete.json       push.json with after all zeros, checkout_sha null, commits [] and
+                         total_commits_count 0 (a deleted branch)
+  mr_update.json         mr_open.json with action: update
+  mr_draft.json          mr_open.json with draft: true
+  mr_merged.json         mr_open.json with state: merged and action: merge
+  mr_closed.json         mr_open.json with state: closed and action: close
+  mr_approved.json       mr_open.json with action: approved
+  mr_old_time.json       mr_open.json with updated_at: "2026-01-16 05:56:25 UTC"
+  pipeline_running.json  pipeline_success.json with status: running and finished_at: null
+  pipeline_failed.json   pipeline_success.json with status: failed
+  pipeline_old_time.json pipeline_success.json with created_at: "2016-08-12 15:23:28 UTC" and
+                         finished_at: "2016-08-12 15:26:29 UTC"
+
+Note: the "UTC" time form is the one older GitLab versions send in every
+payload; the documentation shows it only inside the job and bridge lists of
+the pipeline example, so the two *_old_time.json files carry it into the
+fields the parser reads.
