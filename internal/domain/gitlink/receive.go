@@ -45,7 +45,7 @@ const (
 	statusFailed    = "failed"
 	statusLimited   = "limited"
 
-	limitedNote = "over the hourly limit; later events of this hour are dropped"
+	limitedNote = "over the hourly limit; some events were dropped"
 
 	maxEventName  = 100
 	maxDeliveryID = 200

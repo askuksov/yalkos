@@ -301,6 +301,20 @@ func TestBitbucketPushTags(t *testing.T) {
 	}
 }
 
+// One push that updates a branch and deletes another gives both, in order.
+func TestBitbucketPushUpdateAndDelete(t *testing.T) {
+	evs := parseAll(t, "repo:push", "push_update_and_delete.json")
+	if len(evs) != 2 {
+		t.Fatalf("events = %d, want 2", len(evs))
+	}
+	if first := evs[0]; first.Kind != githost.KindPush || first.Branch != "a" || first.HeadSHA != headSHA || first.Repo != repo || len(first.Commits) != 1 {
+		t.Errorf("first = %+v", first)
+	}
+	if second := evs[1]; second.Kind != githost.KindBranchDelete || second.Branch != "b" || second.HeadSHA != "" || second.Repo != repo || len(second.Commits) != 0 {
+		t.Errorf("second = %+v", second)
+	}
+}
+
 func TestBitbucketPushDelete(t *testing.T) {
 	ev := parse(t, "repo:push", "push_delete.json")
 	if ev.Kind != githost.KindBranchDelete || ev.Branch != "name-of-branch" || ev.HeadSHA != "" || len(ev.Commits) != 0 {
@@ -316,15 +330,20 @@ func TestAuthorWithoutEmail(t *testing.T) {
 			`{"hash":"abc","message":"m","links":{"html":{"href":"u"}},"author":` + author + `}]}]}}`)
 	}
 	for name, c := range map[string]struct{ author, want string }{
-		"name and address":   {`{"raw":"Ann <ann@x.io>"}`, "Ann"},
-		"padded":             {`{"raw":"  Ann Lee   <ann@x.io>  "}`, "Ann Lee"},
-		"name only":          {`{"raw":"  Ann  "}`, "Ann"},
-		"address only":       {`{"raw":"<ann@x.io>"}`, ""},
-		"user fallback":      {`{"user":{"display_name":"Ann L."}}`, "Ann L."},
-		"raw wins":           {`{"raw":"Ann <ann@x.io>","user":{"display_name":"Annie"}}`, "Ann"},
-		"empty raw, user":    {`{"raw":"","user":{"display_name":"Annie"}}`, "Annie"},
-		"no author":          {`null`, ""},
-		"address-only, user": {`{"raw":"<ann@x.io>","user":{"display_name":"Annie"}}`, "Annie"},
+		"name and address":          {`{"raw":"Ann <ann@x.io>"}`, "Ann"},
+		"padded":                    {`{"raw":"  Ann Lee   <ann@x.io>  "}`, "Ann Lee"},
+		"name only":                 {`{"raw":"  Ann  "}`, "Ann"},
+		"address only":              {`{"raw":"<ann@x.io>"}`, ""},
+		"user fallback":             {`{"user":{"display_name":"Ann L."}}`, "Ann L."},
+		"raw wins":                  {`{"raw":"Ann <ann@x.io>","user":{"display_name":"Annie"}}`, "Ann"},
+		"empty raw, user":           {`{"raw":"","user":{"display_name":"Annie"}}`, "Annie"},
+		"no author":                 {`null`, ""},
+		"address-only, user":        {`{"raw":"<ann@x.io>","user":{"display_name":"Annie"}}`, "Annie"},
+		"address as raw":            {`{"raw":"ann@x.io","user":{"display_name":"Annie"}}`, "Annie"},
+		"address as raw, no user":   {`{"raw":"ann@x.io"}`, ""},
+		"address twice, user":       {`{"raw":"ann@x.io <ann@x.io>","user":{"display_name":"Annie"}}`, "Annie"},
+		"address as display name":   {`{"raw":"","user":{"display_name":"ann@x.io"}}`, ""},
+		"display name with address": {`{"user":{"display_name":"Annie <ann@x.io>"}}`, "Annie"},
 	} {
 		evs, err := provider(t).Parse("repo:push", push(c.author))
 		if err != nil || len(evs) != 1 || len(evs[0].Commits) != 1 {
@@ -365,15 +384,16 @@ func TestBitbucketPullRequestStates(t *testing.T) {
 			t.Errorf("%s/%s/%v: evs = %+v, err = %v, want %s", c.key, c.state, c.draft, evs, err, c.want)
 		}
 	}
-	// A state that does not fit the event key is a mismatch, not a guess.
+	// A state that does not fit the event key is ignored, not guessed.
 	for _, c := range []struct{ key, state string }{
 		{"pullrequest:created", "MERGED"}, {"pullrequest:created", "DECLINED"}, {"pullrequest:updated", "SUPERSEDED"},
 		{"pullrequest:fulfilled", "OPEN"}, {"pullrequest:fulfilled", "DECLINED"},
 		{"pullrequest:rejected", "OPEN"}, {"pullrequest:rejected", "MERGED"},
 	} {
 		_, err := provider(t).Parse(c.key, pr(c.state, false))
-		if err == nil || errors.Is(err, githost.ErrIgnored) || err.Error() != "event type does not match the payload" {
-			t.Errorf("%s with %s: err = %v, want a mismatch error", c.key, c.state, err)
+		want := "pull request state " + c.state + " under " + c.key
+		if !errors.Is(err, githost.ErrIgnored) || err.Error() != want {
+			t.Errorf("%s with %s: err = %v, want ignored with %q", c.key, c.state, err, want)
 		}
 	}
 	if _, err := provider(t).Parse("pullrequest:updated", pr("STRANGE", false)); err == nil {
@@ -451,13 +471,16 @@ func TestBitbucketHeaderMismatch(t *testing.T) {
 			}
 		}
 	}
-	// A merged body under created, an open one under fulfilled.
-	for _, c := range []struct{ eventKey, file string }{
-		{"pullrequest:created", "pr_fulfilled.json"}, {"pullrequest:updated", "pr_rejected.json"},
-		{"pullrequest:fulfilled", "pr_created.json"}, {"pullrequest:rejected", "pr_fulfilled.json"},
+	// A merged body under created, an open one under fulfilled: the family
+	// fits, the state does not, so the event is ignored.
+	for _, c := range []struct{ eventKey, file, want string }{
+		{"pullrequest:created", "pr_fulfilled.json", "pull request state MERGED under pullrequest:created"},
+		{"pullrequest:updated", "pr_rejected.json", "pull request state DECLINED under pullrequest:updated"},
+		{"pullrequest:fulfilled", "pr_created.json", "pull request state OPEN under pullrequest:fulfilled"},
+		{"pullrequest:rejected", "pr_fulfilled.json", "pull request state MERGED under pullrequest:rejected"},
 	} {
-		if _, err := p.Parse(c.eventKey, fixture(t, c.file)); err == nil || err.Error() != "event type does not match the payload" {
-			t.Errorf("%s as %s: err = %v", c.file, c.eventKey, err)
+		if _, err := p.Parse(c.eventKey, fixture(t, c.file)); !errors.Is(err, githost.ErrIgnored) || err.Error() != c.want {
+			t.Errorf("%s as %s: err = %v, want ignored with %q", c.file, c.eventKey, err, c.want)
 		}
 	}
 	if _, err := p.Parse("repo:fork", fixture(t, "push.json")); !errors.Is(err, githost.ErrIgnored) {

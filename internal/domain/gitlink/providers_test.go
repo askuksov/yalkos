@@ -98,7 +98,7 @@ func (h *hookEnv) fakeConnection(t *testing.T) (gitlink.Connection, string) {
 }
 
 // A payload that parses to several events applies them in order in one
-// transaction and leaves one processed row.
+// transaction and leaves one processed row per payload.
 func TestApplySeveralEvents(t *testing.T) {
 	h := newHookEnv(t)
 	ctx := context.Background()

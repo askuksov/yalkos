@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -144,6 +145,8 @@ func TestParsePullRequest(t *testing.T) {
 	for file, want := range map[string]githost.PRState{
 		"pr_opened.json": githost.PROpen, "pr_edited.json": githost.PROpen, "pr_synchronized.json": githost.PROpen,
 		"pr_draft.json": githost.PRDraft, "pr_merged.json": githost.PRMerged, "pr_closed.json": githost.PRClosed,
+		// The state comes from the body: a merged pull request that is edited stays merged.
+		"pr_edited_after_merge.json": githost.PRMerged,
 	} {
 		ev := parse(t, "pull_request", file)
 		pr := ev.PR
@@ -161,6 +164,87 @@ func TestParsePullRequest(t *testing.T) {
 	}
 	if ev := parse(t, "pull_request_sync", "pr_synchronized.json"); ev.PR == nil || ev.PR.State != githost.PROpen {
 		t.Fatalf("pull_request_sync = %+v", ev)
+	}
+}
+
+// withPR returns a pull request fixture with the given fields of pull_request replaced.
+func withPR(t *testing.T, file string, fields map[string]any) []byte {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal(fixture(t, file), &doc); err != nil {
+		t.Fatal(err)
+	}
+	pr := doc["pull_request"].(map[string]any)
+	for k, v := range fields {
+		pr[k] = v
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// The action only decides whether the event is read; the state is the one of
+// the pull request in the body.
+func TestParsePullRequestStateFromBody(t *testing.T) {
+	for name, c := range map[string]struct {
+		file   string
+		fields map[string]any
+		want   githost.PRState
+	}{
+		"closed action, open body":    {"pr_closed.json", map[string]any{"state": "open"}, githost.PROpen},
+		"closed action, draft body":   {"pr_closed.json", map[string]any{"state": "open", "draft": true}, githost.PRDraft},
+		"opened action, closed body":  {"pr_opened.json", map[string]any{"state": "closed"}, githost.PRClosed},
+		"opened action, merged body":  {"pr_opened.json", map[string]any{"state": "closed", "merged": true}, githost.PRMerged},
+		"edited action, merged body":  {"pr_edited.json", map[string]any{"state": "closed", "merged": true}, githost.PRMerged},
+		"draft flag on a closed body": {"pr_opened.json", map[string]any{"state": "closed", "draft": true}, githost.PRClosed},
+	} {
+		evs, err := provider(t).Parse("pull_request", withPR(t, c.file, c.fields))
+		if err != nil || len(evs) != 1 || evs[0].PR.State != c.want {
+			t.Errorf("%s: evs = %+v, err = %v, want %s", name, evs, err, c.want)
+		}
+	}
+	_, err := provider(t).Parse("pull_request", withPR(t, "pr_opened.json", map[string]any{"state": "locked"}))
+	if !errors.Is(err, githost.ErrIgnored) || err.Error() != "pull request state locked" {
+		t.Errorf("unknown state: err = %v, want ignored with %q", err, "pull request state locked")
+	}
+}
+
+// A webhook set to application/x-www-form-urlencoded wraps the JSON in a
+// payload field.
+func TestParseFormEncodedBody(t *testing.T) {
+	for _, e := range []string{"push", "create", "delete", "pull_request", "pull_request_sync", "action_run_success", "workflow_run_success"} {
+		_, err := provider(t).Parse(e, []byte("payload=%7B%22ref%22%3A%22refs%2Fheads%2Fmain%22%7D"))
+		if err == nil || errors.Is(err, githost.ErrIgnored) || err.Error() != "content type must be application/json" {
+			t.Errorf("%s: err = %v, want the content type error", e, err)
+		}
+	}
+}
+
+// Only the name of a commit author is kept, never an address.
+func TestParsePushAuthorNames(t *testing.T) {
+	push := func(author string) []byte {
+		return []byte(`{"ref":"refs/heads/main","after":"abc","repository":{"id":1,"full_name":"a/b","html_url":"https://forgejo.test/a/b"},` +
+			`"commits":[{"id":"abc","message":"m","url":"u","timestamp":"2026-12-03T10:00:00Z","author":` + author + `}]}`)
+	}
+	for name, c := range map[string]struct{ author, want string }{
+		"name":                  {`{"name":"Ann","username":"ann"}`, "Ann"},
+		"name with address":     {`{"name":"Ann <ann@x.io>","username":"ann"}`, "Ann"},
+		"address as name":       {`{"name":"ann@x.io","username":"ann"}`, "ann"},
+		"address, no username":  {`{"name":"ann@x.io"}`, ""},
+		"address twice":         {`{"name":"ann@x.io <ann@x.io>","username":"ann"}`, "ann"},
+		"no name":               {`{"username":"ann"}`, "ann"},
+		"no author":             {`null`, ""},
+		"address, empty fields": {`{"name":"ann@x.io","username":""}`, ""},
+	} {
+		evs, err := provider(t).Parse("push", push(c.author))
+		if err != nil || len(evs) != 1 || len(evs[0].Commits) != 1 {
+			t.Fatalf("%s: evs = %+v, err = %v", name, evs, err)
+		}
+		if got := evs[0].Commits[0].Author; got != c.want {
+			t.Errorf("%s: author = %q, want %q", name, got, c.want)
+		}
 	}
 }
 

@@ -33,6 +33,8 @@ Derived (the examples repository has no file for the case):
                         after all zeros, no commits)
   pr_edited.json        pr_opened.json with action: edited
   pr_merged.json        pr_closed.json with pull_request.merged: true
+  pr_edited_after_merge.json
+                        pr_merged.json with action: edited (an edit of a merged pull request)
   workflow_run_in_progress.json
                         workflow_run_requested.json with action: in_progress and
                         workflow_run.status: in_progress

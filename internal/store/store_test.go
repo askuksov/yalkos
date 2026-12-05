@@ -47,9 +47,23 @@ func TestRollbackRevertsLatest(t *testing.T) {
 		t.Fatalf("Migrate: %v", err)
 	}
 	latest := latestVersion(t)
+	indexExists := func() bool {
+		t.Helper()
+		var exists bool
+		if err := pool.QueryRow(ctx, `SELECT to_regclass('public.git_pull_requests_branch') IS NOT NULL`).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		return exists
+	}
+	if !indexExists() {
+		t.Error("index git_pull_requests_branch is missing after migrating")
+	}
 	version, err := store.Rollback(ctx, pool, db.Migrations())
 	if err != nil {
 		t.Fatalf("Rollback: %v", err)
+	}
+	if indexExists() {
+		t.Error("index git_pull_requests_branch still exists after rolling back its migration")
 	}
 	if version != latest {
 		t.Errorf("rolled back version = %d, want %d", version, latest)

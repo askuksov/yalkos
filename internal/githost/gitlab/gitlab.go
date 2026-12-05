@@ -226,7 +226,7 @@ func parsePush(body []byte) (githost.Event, error) {
 		}
 		author := ""
 		if c.Author != nil {
-			author = c.Author.Name
+			author = githost.AuthorName(c.Author.Name)
 		}
 		ev.Commits = append(ev.Commits, githost.Commit{SHA: c.ID, Message: c.Message, URL: c.URL, Author: author, At: at})
 	}
