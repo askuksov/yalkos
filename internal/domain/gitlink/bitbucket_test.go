@@ -143,3 +143,46 @@ func TestBitbucketShortHeadCompletedByLaterPush(t *testing.T) {
 		t.Fatalf("pull request row has no passed CI: %q", describe(h.development(t, i.ID)))
 	}
 }
+
+// A later pull request event can still name the old head by its 12 characters
+// after the branch has moved on: the full head stored before is kept, and an
+// event naming the new commit replaces it.
+func TestBitbucketKeepsResolvedHeadOnLateEvent(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	c, secret, err := h.svc.Create(ctx, h.users.Admin, gitlink.CreateInput{Name: "bb", Provider: gitlink.ProviderBitbucket})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const a = "d3022fc0ca3d65c7f6654eea129d6bf0cf0ee08e"
+	const b = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"
+	push := func(sha string) map[string]any {
+		return map[string]any{"repository": bitbucketRepo, "push": map[string]any{"changes": []any{
+			map[string]any{"old": nil, "new": map[string]any{"type": "branch", "name": "eng-1-feat", "target": map[string]any{"hash": sha}}},
+		}}}
+	}
+	pr := func(at, sha string) map[string]any {
+		return map[string]any{"repository": bitbucketRepo, "pullrequest": map[string]any{
+			"id": 5, "title": "Do it", "state": "OPEN", "updated_on": at,
+			"source": map[string]any{"branch": map[string]any{"name": "eng-1-feat"}, "commit": map[string]any{"hash": sha}},
+		}}
+	}
+	head := func() string {
+		var sha string
+		if err := h.pool.QueryRow(ctx, `SELECT head_sha FROM git_pull_requests WHERE number = 5`).Scan(&sha); err != nil {
+			t.Fatal(err)
+		}
+		return sha
+	}
+	h.sendBitbucket(t, c, secret, "repo:push", push(a))
+	h.sendBitbucket(t, c, secret, "pullrequest:created", pr("2026-12-05T10:00:00+00:00", a[:12]))
+	h.sendBitbucket(t, c, secret, "repo:push", push(b))
+	h.sendBitbucket(t, c, secret, "pullrequest:updated", pr("2026-12-05T10:10:00+00:00", a[:12]))
+	if got := head(); got != a {
+		t.Fatalf("after a late event head = %q, want the stored full %q", got, a)
+	}
+	h.sendBitbucket(t, c, secret, "pullrequest:updated", pr("2026-12-05T10:20:00+00:00", b[:12]))
+	if got := head(); got != b {
+		t.Fatalf("after an event for the new commit head = %q, want %q", got, b)
+	}
+}

@@ -903,7 +903,13 @@ const upsertGitPullRequest = `-- name: UpsertGitPullRequest :one
 INSERT INTO git_pull_requests (repository_id, number, title, state, head_branch, head_sha, url, source_updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (repository_id, number) DO UPDATE
-SET title = excluded.title, state = excluded.state, head_branch = excluded.head_branch, head_sha = excluded.head_sha,
+SET title = excluded.title, state = excluded.state, head_branch = excluded.head_branch,
+    head_sha = CASE
+        WHEN length(excluded.head_sha) < length(git_pull_requests.head_sha) AND excluded.head_sha <> ''
+             AND starts_with(git_pull_requests.head_sha, excluded.head_sha)
+        THEN git_pull_requests.head_sha
+        ELSE excluded.head_sha
+    END,
     url = excluded.url, source_updated_at = excluded.source_updated_at
 RETURNING id
 `
@@ -919,6 +925,8 @@ type UpsertGitPullRequestParams struct {
 	SourceUpdatedAt time.Time
 }
 
+// An abbreviated head that starts the stored full one names the same commit:
+// the full one is kept, so its CI runs are still found.
 func (q *Queries) UpsertGitPullRequest(ctx context.Context, arg UpsertGitPullRequestParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, upsertGitPullRequest,
 		arg.RepositoryID,
