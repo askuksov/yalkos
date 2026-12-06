@@ -52,12 +52,14 @@ func (Provider) Verify(secret string, h http.Header, _ []byte) bool {
 	return subtle.ConstantTimeCompare([]byte(token), []byte(secret)) == 1
 }
 
-// DeliveryID returns X-Gitlab-Event-UUID, or webhook-id when it is absent.
+// DeliveryID returns Idempotency-Key, else webhook-id, else X-Gitlab-Event-UUID.
 func (Provider) DeliveryID(h http.Header) string {
-	if id := h.Get("X-Gitlab-Event-UUID"); id != "" {
-		return id
+	for _, name := range []string{"Idempotency-Key", "webhook-id", "X-Gitlab-Event-UUID"} {
+		if id := h.Get(name); id != "" {
+			return id
+		}
 	}
-	return h.Get("webhook-id")
+	return ""
 }
 
 // EventType returns X-Gitlab-Event.

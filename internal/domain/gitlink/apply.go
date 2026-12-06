@@ -2,8 +2,11 @@ package gitlink
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -22,6 +25,8 @@ const (
 	maxText   = 2000
 	maxSHALen = 64
 	maxBranch = 255
+	// branchDigestLen is the hex characters of the digest a long branch name ends with.
+	branchDigestLen = 11
 )
 
 // process applies a received event in one transaction. Whatever goes wrong
@@ -43,10 +48,19 @@ func (s *Service) process(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// branchName is a branch name as stored: cut to maxBranch, so a long name
-// neither bloats the unique index nor misses its pull requests, which are cut
-// the same way.
-func branchName(s string) string { return cleanText(s, maxBranch) }
+// branchName is a branch name as stored. A name of up to maxBranch runes is
+// kept as it is; a longer one is cut and ends with a digest of the whole name,
+// so long names that share their start stay apart. Every use of a branch name
+// as a key goes through it, so a pull request meets the row of its branch.
+func branchName(s string) string {
+	full := cleanText(s, math.MaxInt)
+	runes := []rune(full)
+	if len(runes) <= maxBranch {
+		return full
+	}
+	sum := sha256.Sum256([]byte(full))
+	return string(runes[:maxBranch-1-branchDigestLen]) + "~" + hex.EncodeToString(sum[:])[:branchDigestLen]
+}
 
 func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error {
 	// The connection is locked before its event, the order Delete uses (the

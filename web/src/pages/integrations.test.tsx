@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { member, owner, signedInAs } from '../test/fixtures'
 import { renderAt } from '../test/render'
-import { callsOf, mocked, serve } from '../test/serve'
+import { callsOf, deferred, mocked, serve } from '../test/serve'
 
 vi.mock('../api/client', async (orig) => {
   const actual = await orig<typeof import('../api/client')>()
@@ -118,8 +118,29 @@ describe('integrations list', () => {
     expect(within(dialog).getByText(/Secret token: the secret shown/)).toBeInTheDocument()
     expect(within(dialog).getByText(/Push events \(all branches\), Merge request events and Pipeline events/)).toBeInTheDocument()
     expect(within(dialog).getByText(/Outbound requests → Allow requests to the local network/)).toBeInTheDocument()
-    expect(within(dialog).getByText('Optional, links from GitLab back to Yalkos: Settings → Integrations → Custom issue tracker, issue URL http://localhost:3000/issue/:id.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Optional, links from GitLab back to Yalkos: Settings → Integrations → Custom issue tracker, issue URL http://localhost:3000/issue/KEY-:id, where KEY is the key of the Yalkos project. One GitLab project links to one Yalkos project key.')).toBeInTheDocument()
     expect(within(dialog).queryByText(/Forgejo|GitHub/)).not.toBeInTheDocument()
+  })
+
+  it('shows the steps of the created connection, not of the select changed meanwhile', async () => {
+    const user = userEvent.setup()
+    const response = deferred<unknown>()
+    serve(handlers({
+      GitConnections: () => ({ gitConnections: [] }),
+      Projects: () => ({ projects: { nodes: [] } }),
+      CreateGitConnection: () => response.promise,
+    }))
+    renderAt('/settings/integrations')
+    await user.click(await screen.findByRole('button', { name: 'New connection' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New connection' })
+    await user.type(within(dialog).getByLabelText('Name'), 'Hub')
+    await user.selectOptions(within(dialog).getByLabelText('Provider'), 'GITHUB')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(callsOf('CreateGitConnection')).toEqual([{ input: { name: 'Hub', provider: 'GITHUB' } }]))
+    await user.selectOptions(within(dialog).getByLabelText('Provider'), 'GITLAB')
+    response.resolve({ createGitConnection: { connection: connection({ name: 'Hub', provider: 'GITHUB', repositories: [], lastEventAt: null }), secret } })
+    expect(await within(dialog).findByText(/Settings → Webhooks → Add webhook\.$/)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Add new webhook/)).not.toBeInTheDocument()
   })
 
   it('creates a Bitbucket connection and shows its steps', async () => {

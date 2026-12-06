@@ -90,12 +90,15 @@ func TestVerify(t *testing.T) {
 
 func TestHeaders(t *testing.T) {
 	p := provider(t)
-	h := http.Header{"X-Gitlab-Event-Uuid": {"u-1"}, "Webhook-Id": {"w-1"}, "X-Gitlab-Event": {"Merge Request Hook"}}
-	if p.DeliveryID(h) != "u-1" || p.EventType(h) != "Merge Request Hook" {
+	h := http.Header{"Idempotency-Key": {"i-1"}, "Webhook-Id": {"w-1"}, "X-Gitlab-Event-Uuid": {"u-1"}, "X-Gitlab-Event": {"Merge Request Hook"}}
+	if p.DeliveryID(h) != "i-1" || p.EventType(h) != "Merge Request Hook" {
 		t.Fatalf("DeliveryID = %q, EventType = %q", p.DeliveryID(h), p.EventType(h))
 	}
-	if got := p.DeliveryID(http.Header{"Webhook-Id": {"w-1"}}); got != "w-1" {
-		t.Errorf("fallback DeliveryID = %q, want w-1", got)
+	if got := p.DeliveryID(http.Header{"Webhook-Id": {"w-1"}, "X-Gitlab-Event-Uuid": {"u-1"}}); got != "w-1" {
+		t.Errorf("DeliveryID without Idempotency-Key = %q, want w-1", got)
+	}
+	if got := p.DeliveryID(http.Header{"X-Gitlab-Event-Uuid": {"u-1"}}); got != "u-1" {
+		t.Errorf("DeliveryID with the event UUID only = %q, want u-1", got)
 	}
 	if got := p.DeliveryID(http.Header{}); got != "" {
 		t.Errorf("DeliveryID without headers = %q", got)

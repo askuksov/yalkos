@@ -108,7 +108,7 @@ function NewConnection({ onClose }: { onClose: () => void }) {
           }}
         />
         <h3>{t('setup.title')}</h3>
-        <SetupSteps url={created.connection.webhookUrl} provider={provider} />
+        <SetupSteps url={created.connection.webhookUrl} provider={created.connection.provider} />
       </div>
     )
   }
