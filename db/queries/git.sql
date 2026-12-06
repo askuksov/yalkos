@@ -119,10 +119,18 @@ RETURNING id;
 SELECT id, source_updated_at FROM git_pull_requests WHERE repository_id = @repository_id AND number = @number FOR UPDATE;
 
 -- name: UpsertGitPullRequest :one
+-- An abbreviated head that starts the stored full one names the same commit:
+-- the full one is kept, so its CI runs are still found.
 INSERT INTO git_pull_requests (repository_id, number, title, state, head_branch, head_sha, url, source_updated_at)
 VALUES (@repository_id, @number, @title, @state, @head_branch, @head_sha, @url, @source_updated_at)
 ON CONFLICT (repository_id, number) DO UPDATE
-SET title = excluded.title, state = excluded.state, head_branch = excluded.head_branch, head_sha = excluded.head_sha,
+SET title = excluded.title, state = excluded.state, head_branch = excluded.head_branch,
+    head_sha = CASE
+        WHEN length(excluded.head_sha) < length(git_pull_requests.head_sha) AND excluded.head_sha <> ''
+             AND starts_with(git_pull_requests.head_sha, excluded.head_sha)
+        THEN git_pull_requests.head_sha
+        ELSE excluded.head_sha
+    END,
     url = excluded.url, source_updated_at = excluded.source_updated_at
 RETURNING id;
 
