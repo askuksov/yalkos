@@ -47,7 +47,7 @@ type Documents = {
     "\n  fragment GitItemFields on GitItem {\n    id\n    kind\n    repository\n    repositoryUrl\n    title\n    branch\n    sha\n    number\n    state\n    url\n    at\n    ci { status url }\n  }\n": typeof types.GitItemFieldsFragmentDoc,
     "\n  query GitConnections {\n    gitConnections {\n      id\n      name\n      provider\n      enabled\n      lastEventAt\n      repositories {\n        id\n      }\n    }\n  }\n": typeof types.GitConnectionsDocument,
     "\n  query GitConnection($id: ID!) {\n    gitConnection(id: $id) {\n      id\n      name\n      provider\n      enabled\n      webhookUrl\n      createdAt\n      lastEventAt\n      repositories {\n        id\n        fullName\n        url\n        lastEventAt\n      }\n      events(first: 50) {\n        id\n        receivedAt\n        event\n        repository\n        status\n        error\n      }\n    }\n  }\n": typeof types.GitConnectionDocument,
-    "\n  mutation CreateGitConnection($input: CreateGitConnectionInput!) {\n    createGitConnection(input: $input) {\n      connection {\n        id\n        webhookUrl\n      }\n      secret\n    }\n  }\n": typeof types.CreateGitConnectionDocument,
+    "\n  mutation CreateGitConnection($input: CreateGitConnectionInput!) {\n    createGitConnection(input: $input) {\n      connection {\n        id\n        provider\n        webhookUrl\n      }\n      secret\n    }\n  }\n": typeof types.CreateGitConnectionDocument,
     "\n  mutation UpdateGitConnection($id: ID!, $input: UpdateGitConnectionInput!) {\n    updateGitConnection(id: $id, input: $input) {\n      id\n      name\n      enabled\n    }\n  }\n": typeof types.UpdateGitConnectionDocument,
     "\n  mutation RotateGitConnectionSecret($id: ID!) {\n    rotateGitConnectionSecret(id: $id)\n  }\n": typeof types.RotateGitConnectionSecretDocument,
     "\n  mutation DeleteGitConnection($id: ID!) {\n    deleteGitConnection(id: $id)\n  }\n": typeof types.DeleteGitConnectionDocument,
@@ -132,7 +132,7 @@ const documents: Documents = {
     "\n  fragment GitItemFields on GitItem {\n    id\n    kind\n    repository\n    repositoryUrl\n    title\n    branch\n    sha\n    number\n    state\n    url\n    at\n    ci { status url }\n  }\n": types.GitItemFieldsFragmentDoc,
     "\n  query GitConnections {\n    gitConnections {\n      id\n      name\n      provider\n      enabled\n      lastEventAt\n      repositories {\n        id\n      }\n    }\n  }\n": types.GitConnectionsDocument,
     "\n  query GitConnection($id: ID!) {\n    gitConnection(id: $id) {\n      id\n      name\n      provider\n      enabled\n      webhookUrl\n      createdAt\n      lastEventAt\n      repositories {\n        id\n        fullName\n        url\n        lastEventAt\n      }\n      events(first: 50) {\n        id\n        receivedAt\n        event\n        repository\n        status\n        error\n      }\n    }\n  }\n": types.GitConnectionDocument,
-    "\n  mutation CreateGitConnection($input: CreateGitConnectionInput!) {\n    createGitConnection(input: $input) {\n      connection {\n        id\n        webhookUrl\n      }\n      secret\n    }\n  }\n": types.CreateGitConnectionDocument,
+    "\n  mutation CreateGitConnection($input: CreateGitConnectionInput!) {\n    createGitConnection(input: $input) {\n      connection {\n        id\n        provider\n        webhookUrl\n      }\n      secret\n    }\n  }\n": types.CreateGitConnectionDocument,
     "\n  mutation UpdateGitConnection($id: ID!, $input: UpdateGitConnectionInput!) {\n    updateGitConnection(id: $id, input: $input) {\n      id\n      name\n      enabled\n    }\n  }\n": types.UpdateGitConnectionDocument,
     "\n  mutation RotateGitConnectionSecret($id: ID!) {\n    rotateGitConnectionSecret(id: $id)\n  }\n": types.RotateGitConnectionSecretDocument,
     "\n  mutation DeleteGitConnection($id: ID!) {\n    deleteGitConnection(id: $id)\n  }\n": types.DeleteGitConnectionDocument,
@@ -333,7 +333,7 @@ export function graphql(source: "\n  query GitConnection($id: ID!) {\n    gitCon
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation CreateGitConnection($input: CreateGitConnectionInput!) {\n    createGitConnection(input: $input) {\n      connection {\n        id\n        webhookUrl\n      }\n      secret\n    }\n  }\n"): (typeof documents)["\n  mutation CreateGitConnection($input: CreateGitConnectionInput!) {\n    createGitConnection(input: $input) {\n      connection {\n        id\n        webhookUrl\n      }\n      secret\n    }\n  }\n"];
+export function graphql(source: "\n  mutation CreateGitConnection($input: CreateGitConnectionInput!) {\n    createGitConnection(input: $input) {\n      connection {\n        id\n        provider\n        webhookUrl\n      }\n      secret\n    }\n  }\n"): (typeof documents)["\n  mutation CreateGitConnection($input: CreateGitConnectionInput!) {\n    createGitConnection(input: $input) {\n      connection {\n        id\n        provider\n        webhookUrl\n      }\n      secret\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

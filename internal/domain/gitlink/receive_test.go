@@ -406,11 +406,21 @@ func TestBranchDeleteAndCreate(t *testing.T) {
 	}
 }
 
+// longBranchStored is the stored form of a branch name past 255 runes: the
+// first 243 runes, "~" and 11 hex characters of the digest of the full name.
+func longBranchStored(full string) string {
+	sum := sha256.Sum256([]byte(full))
+	return full[:243] + "~" + hex.EncodeToString(sum[:])[:11]
+}
+
 func TestLongBranchNameIsCapped(t *testing.T) {
 	h := newHookEnv(t)
 	i := h.issue(t, "ENG")
 	long := "eng-1-" + strings.Repeat("x", 294)
-	stored := long[:255]
+	stored := longBranchStored(long)
+	if len([]rune(stored)) != 255 {
+		t.Fatalf("stored name has %d runes, want 255", len([]rune(stored)))
+	}
 	h.send(t, "push", push(repo1, long, "c1"))
 	var names []string
 	rows, err := h.pool.Query(context.Background(), `SELECT name FROM git_branches`)
@@ -421,14 +431,15 @@ func TestLongBranchNameIsCapped(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(names) != 1 || names[0] != stored {
-		t.Fatalf("branches = %q, want the name cut to 255", names)
+		t.Fatalf("branches = %q, want the name shortened to %q", names, stored)
 	}
 	wantLinks(t, h.links(t, "issue_id", i.ID), "branch "+stored+":branch")
 
 	// A mention past the cut is still found in the full name.
 	late := strings.Repeat("y", 260) + "-eng-1"
+	lateStored := longBranchStored(late)
 	h.send(t, "create", refEvent(repo1, late))
-	wantLinks(t, h.links(t, "issue_id", i.ID), "branch "+stored+":branch", "branch "+late[:255]+":branch")
+	wantLinks(t, h.links(t, "issue_id", i.ID), "branch "+stored+":branch", "branch "+lateStored+":branch")
 
 	// The pull request of the long branch meets the same row.
 	h.send(t, "pull_request", pullRequest(repo1, 3, prOpts{title: "Work", head: long}))
@@ -440,6 +451,49 @@ func TestLongBranchNameIsCapped(t *testing.T) {
 	h.send(t, "delete", deleteEvent(repo1, long))
 	if n := count(t, h.pool, `SELECT count(*) FROM git_branches WHERE name = $1 AND deleted_at IS NOT NULL`, stored); n != 1 {
 		t.Fatal("long branch not marked deleted")
+	}
+}
+
+// Two names that differ only past the 255th rune stay two branches.
+func TestLongBranchNamesStayApart(t *testing.T) {
+	h := newHookEnv(t)
+	i := h.issue(t, "ENG")
+	shared := "feature/eng-1-" + strings.Repeat("z", 266)
+	first, second := shared+"-one"+strings.Repeat("q", 16), shared+"-two"+strings.Repeat("q", 16)
+	if len(first) != 300 || len(second) != 300 {
+		t.Fatalf("branch lengths = %d and %d, want 300", len(first), len(second))
+	}
+	firstStored, secondStored := longBranchStored(first), longBranchStored(second)
+	if firstStored == secondStored {
+		t.Fatal("stored names are equal")
+	}
+	h.send(t, "push", push(repo1, first, "c1", commitOf("c1", "ENG-1 first")))
+	h.send(t, "push", push(repo1, second, "c2", commitOf("c2", "ENG-1 second")))
+	if n := count(t, h.pool, `SELECT count(*) FROM git_branches WHERE name = ANY($1)`, []string{firstStored, secondStored}); n != 2 {
+		t.Fatalf("%d branch rows, want 2", n)
+	}
+	if n := count(t, h.pool, `SELECT count(*) FROM git_links l JOIN git_branches b ON b.id = l.branch_id WHERE l.issue_id = $1`, i.ID); n != 2 {
+		t.Fatalf("%d branch links, want 2", n)
+	}
+
+	// The pull request of the second branch meets the second row only.
+	h.send(t, "pull_request", pullRequest(repo1, 4, prOpts{title: "ENG-1 work", head: second}))
+	if n := count(t, h.pool, `SELECT count(*) FROM git_pull_requests p JOIN git_branches b
+		ON b.repository_id = p.repository_id AND b.name = p.head_branch WHERE p.number = 4 AND b.name = $1`, secondStored); n != 1 {
+		t.Fatalf("pull request matches %d rows of the second branch, want 1", n)
+	}
+	if n := count(t, h.pool, `SELECT count(*) FROM git_pull_requests p JOIN git_branches b
+		ON b.repository_id = p.repository_id AND b.name = p.head_branch WHERE p.number = 4 AND b.name = $1`, firstStored); n != 0 {
+		t.Fatalf("pull request matches %d rows of the first branch, want 0", n)
+	}
+
+	// Deleting one keeps the other.
+	h.send(t, "delete", deleteEvent(repo1, first))
+	if n := count(t, h.pool, `SELECT count(*) FROM git_branches WHERE name = $1 AND deleted_at IS NOT NULL`, firstStored); n != 1 {
+		t.Fatal("first branch not marked deleted")
+	}
+	if n := count(t, h.pool, `SELECT count(*) FROM git_branches WHERE name = $1 AND deleted_at IS NULL`, secondStored); n != 1 {
+		t.Fatal("second branch was deleted with the first")
 	}
 }
 

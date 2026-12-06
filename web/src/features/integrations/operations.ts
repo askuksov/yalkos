@@ -48,6 +48,7 @@ export const CreateGitConnectionMutation = graphql(`
     createGitConnection(input: $input) {
       connection {
         id
+        provider
         webhookUrl
       }
       secret
