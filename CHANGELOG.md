@@ -4,12 +4,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.4] - 2026-12-07
+
+### Added
+
+- Git hosting integration with GitHub, GitLab, Bitbucket and Forgejo. Admins create a connection under **Settings → Integrations** and add its webhook URL and secret to a repository or an organization; the page shows the setup steps for each hosting. Branches, commits and pull requests that mention an issue key or link to an issue, a milestone or a comment show up there, with the pull request state (open, merged, closed) and the CI result. Each connection lists its recent events and why an event was ignored or dropped. Linked activity is also available in the Yalkos API, the Linear-compatible API and MCP.
+- Comments have a Copy link button; the link uses the instance's public address.
+- Project icons: pick an icon from a searchable library; projects show their icon wherever they are listed.
+- The color palette has the browser's color picker, with an eyedropper where the browser supports one.
 
 ### Changed
 
 - Yalkos is now licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only) instead of the MIT License. Versions 0.1.3 and earlier stay under the MIT License.
 - Contributors sign a [Contributor License Agreement](CLA.md) on their first pull request; see [CONTRIBUTING.md](CONTRIBUTING.md).
+- The theme switcher sits next to the user menu in the sidebar instead of inside it.
+- The new label form is at the top of the Labels page.
+- The milestone list shows the target date before the progress bar.
+- Revoking an API key or an invite has clearer focus, labels and error messages.
+
+### Fixed
+
+- The arrow of select fields no longer touches the border.
+- Name cells in settings tables keep room for at least 12 characters.
 
 ## [0.1.3] - 2026-11-30
 
