@@ -312,6 +312,13 @@ Settings go into `.env`, next to the compose file. The compose file passes them 
 | `YALKOS_API_RATE_LIMIT` | empty (app default) | Passed as `API_RATE_LIMIT` |
 | `YALKOS_WEBHOOK_ALLOW_PRIVATE` | empty (app default) | Passed as `WEBHOOK_ALLOW_PRIVATE` |
 | `YALKOS_TRUSTED_PROXIES` | empty (app default) | Passed as `TRUSTED_PROXIES` |
+| `YALKOS_SMTP_HOST` | empty (email off) | Passed as `SMTP_HOST` |
+| `YALKOS_SMTP_PORT` | empty (app default) | Passed as `SMTP_PORT` |
+| `YALKOS_SMTP_TLS` | empty (app default) | Passed as `SMTP_TLS` |
+| `YALKOS_SMTP_USERNAME` | empty | Passed as `SMTP_USERNAME` |
+| `YALKOS_SMTP_PASSWORD` | empty | Passed as `SMTP_PASSWORD` |
+| `YALKOS_SMTP_PASSWORD_FILE` | empty | Passed as `SMTP_PASSWORD_FILE` |
+| `YALKOS_SMTP_FROM` | empty | Passed as `SMTP_FROM` |
 
 ### App variables
 
@@ -322,14 +329,47 @@ The app reads these from its environment. In the compose setup `DATABASE_URL` an
 | `DATABASE_URL` | none (required) | PostgreSQL connection string; PostgreSQL 18 or newer |
 | `LISTEN_ADDR` | `:8080` | HTTP listen address inside the container (`yalkos healthcheck` reads it too) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
-| `BASE_URL` | `http://localhost:8080` | Public address, scheme and host without a path. Used for invite and setup links and to decide whether cookies are `Secure` (`https`); state-changing requests from another origin are rejected |
+| `BASE_URL` | `http://localhost:8080` | Public address, scheme and host without a path. Used for invite, setup, password reset and email links and to decide whether cookies are `Secure` (`https`); state-changing requests from another origin are rejected |
 | `DATA_DIR` | `./data` (`/data` in the image) | Uploaded files, created with mode 0700 |
 | `MAX_UPLOAD_MB` | `25` | Largest file to upload, 1 to 1024 |
 | `API_RATE_LIMIT` | `5000` | API key requests per hour and user on every endpoint, 0 to 1000000; `0` turns the limit off |
 | `WEBHOOK_ALLOW_PRIVATE` | `true` | `false` blocks webhook destinations on loopback and private networks; link-local and cloud metadata addresses are always blocked |
 | `TRUSTED_PROXIES` | empty | Comma-separated IP addresses and CIDR ranges (IPv4 or IPv6) of the reverse proxy; the app reads `X-Forwarded-For` only from these peers and takes its rightmost entry as the client address. Empty ignores the header. An invalid item stops the start with `TRUSTED_PROXIES: "<item>" is not an IP address or CIDR range`. See [Domain and HTTPS](#domain-and-https) |
+| `SMTP_HOST` | empty | Mail server name. Empty turns email off; see [Email](#email) |
+| `SMTP_PORT` | `587` (`465` with `SMTP_TLS=tls`, `25` with `none`) | Mail server port, 1 to 65535 |
+| `SMTP_TLS` | `starttls` | `starttls` upgrades a plain connection, `tls` encrypts from the start, `none` sends unencrypted (not allowed together with a username) |
+| `SMTP_USERNAME` | empty | Login for the mail server; goes together with the password |
+| `SMTP_PASSWORD` | empty | Password for the mail server; do not combine with `SMTP_PASSWORD_FILE` |
+| `SMTP_PASSWORD_FILE` | empty | Path of a file holding the password; one trailing newline is removed |
+| `SMTP_FROM` | none (required with `SMTP_HOST`) | Sender address, `yalkos@example.com` or `Yalkos <yalkos@example.com>` |
 
 An invalid value stops the app at start with a message naming the variable; read it with `docker compose logs app`.
+
+### Email
+
+Yalkos sends email only when `YALKOS_SMTP_HOST` is set. Any other `YALKOS_SMTP_*` variable without a host stops the start, and `YALKOS_SMTP_FROM` is required with a host. A local relay or a catch-all such as Mailpit needs no login:
+
+```
+YALKOS_SMTP_HOST=mailpit
+YALKOS_SMTP_PORT=1025
+YALKOS_SMTP_TLS=none
+YALKOS_SMTP_FROM=yalkos@example.test
+```
+
+A provider with implicit TLS and a login, with the password kept in a file instead of `.env`:
+
+```
+YALKOS_SMTP_HOST=smtp.example.com
+YALKOS_SMTP_PORT=465
+YALKOS_SMTP_TLS=tls
+YALKOS_SMTP_USERNAME=yalkos@example.com
+YALKOS_SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+YALKOS_SMTP_FROM=Yalkos <yalkos@example.com>
+```
+
+To mount the file, add a compose `secrets:` entry (`smtp_password` with `file: ./smtp_password.txt`) and list `smtp_password` under the `app` service; Compose then provides it at `/run/secrets/smtp_password`.
+
+Links in emails use `YALKOS_BASE_URL`; set it to the address people open.
 
 ## Operations
 
