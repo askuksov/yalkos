@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -243,5 +244,39 @@ func TestRunRateLimitsAPIKeys(t *testing.T) {
 	wait, err := strconv.Atoi(r.Header.Get("Retry-After"))
 	if r.StatusCode != http.StatusTooManyRequests || err != nil || wait < 1 || wait > 1800 {
 		t.Fatalf("3rd key request on /mcp: %d %v", r.StatusCode, r.Header)
+	}
+}
+
+// TestRunWarnsLocalEmailLinks: with email on, a local BASE_URL is logged as a
+// warning (links in emails would not work elsewhere); without SMTP, or with a
+// public BASE_URL, nothing is said.
+func TestRunWarnsLocalEmailLinks(t *testing.T) {
+	const warning = "links in emails point to a local address"
+	smtp := config.SMTP{Host: "127.0.0.1", Port: 1, TLS: config.SMTPNoTLS, From: "yalkos@example.com"}
+	public, err := neturl.Parse("https://tracker.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		cfg  config.Config
+		want bool
+	}{
+		{"local", config.Config{SMTP: smtp}, true},
+		{"public", config.Config{SMTP: smtp, BaseURL: public}, false},
+		{"email off", config.Config{}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			url, _ := testdb.New(t)
+			cfg := c.cfg
+			cfg.DatabaseURL, cfg.ListenAddr, cfg.DataDir = url, "127.0.0.1:0", t.TempDir()
+			logs := runAndCaptureLogs(t, cfg)
+			if got := strings.Contains(logs, warning); got != c.want {
+				t.Errorf("warning logged = %v, want %v: %s", got, c.want, logs)
+			}
+			if c.want && !strings.Contains(logs, `"base_url":"http://localhost:8080"`) {
+				t.Errorf("warning without base_url: %s", logs)
+			}
+		})
 	}
 }
