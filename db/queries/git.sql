@@ -138,13 +138,19 @@ RETURNING id;
 DELETE FROM git_links WHERE pull_request_id = $1;
 
 -- name: UpsertGitCIRun :exec
--- An older report of the run than the stored one changes nothing.
+-- An older report of the run than the stored one changes nothing. Two reports
+-- of the same moment keep the higher-ranked status (queued, running, then a
+-- final one), so a late "pending" does not set a started run back; on equal
+-- rank the later delivery wins.
 INSERT INTO git_ci_runs (repository_id, external_id, name, kind, status, commit_sha, url, source_updated_at)
 VALUES (@repository_id, @external_id, @name, @kind, @status, @commit_sha, @url, @source_updated_at)
 ON CONFLICT (repository_id, external_id) DO UPDATE
 SET name = excluded.name, kind = excluded.kind, status = excluded.status, commit_sha = excluded.commit_sha,
     url = excluded.url, source_updated_at = excluded.source_updated_at
-WHERE git_ci_runs.source_updated_at <= excluded.source_updated_at;
+WHERE git_ci_runs.source_updated_at < excluded.source_updated_at
+   OR (git_ci_runs.source_updated_at = excluded.source_updated_at
+       AND (CASE excluded.status WHEN 'queued' THEN 0 WHEN 'running' THEN 1 ELSE 2 END)
+        >= (CASE git_ci_runs.status WHEN 'queued' THEN 0 WHEN 'running' THEN 1 ELSE 2 END));
 
 -- name: InsertGitLink :exec
 INSERT INTO git_links (issue_id, milestone_id, comment_id, branch_id, commit_id, pull_request_id, source, created_at)
