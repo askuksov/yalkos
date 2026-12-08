@@ -1,0 +1,306 @@
+package mail
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"fmt"
+	htmltemplate "html/template"
+	"io/fs"
+	"path"
+	"strconv"
+	"strings"
+	texttemplate "text/template"
+	"time"
+)
+
+//go:embed templates locales
+var files embed.FS
+
+// Kind names an email template.
+type Kind string
+
+// Email kinds.
+const (
+	KindInvite        Kind = "invite"
+	KindPasswordReset Kind = "password_reset"
+	KindTest          Kind = "test"
+)
+
+// InviteData fills the invite email.
+type InviteData struct {
+	InviterName string
+	Role        string
+	URL         string
+	BaseURL     string
+	ExpiresAt   time.Time
+}
+
+// ResetData fills the password reset email.
+type ResetData struct {
+	URL          string
+	BaseURL      string
+	ValidMinutes int
+}
+
+// TestData fills the test email.
+type TestData struct {
+	SentBy  string
+	BaseURL string
+	SentAt  time.Time
+}
+
+const fallbackLang = "en"
+
+// Catalogs and templates are parsed once; a broken embedded file stops the
+// program at start, and the package tests catch it before that.
+var (
+	catalogs  = mustLoadCatalogs()
+	templates = mustParseTemplates()
+)
+
+type kindTemplates struct {
+	text *texttemplate.Template
+	html *htmltemplate.Template
+}
+
+// Render fills the subject, text and HTML of the kind of email for the
+// recipient to, in language lang (English when lang has no catalog). data
+// must be the struct that belongs to the kind: InviteData, ResetData or
+// TestData; links, the instance URL and times are required.
+func Render(kind Kind, lang, to string, data any) (Message, error) {
+	tmpl, ok := templates[kind]
+	if !ok {
+		return Message{}, fmt.Errorf("mail: unknown kind %q", kind)
+	}
+	vars, err := templateVars(kind, resolveLang(lang), data)
+	if err != nil {
+		return Message{}, err
+	}
+
+	var subject, text, html bytes.Buffer
+	if err := tmpl.text.ExecuteTemplate(&subject, "subject", vars); err != nil {
+		return Message{}, fmt.Errorf("mail: %s subject: %w", kind, err)
+	}
+	vars["subject"] = strings.TrimSpace(subject.String())
+	if err := tmpl.text.ExecuteTemplate(&text, "layout.txt.tmpl", vars); err != nil {
+		return Message{}, fmt.Errorf("mail: %s text: %w", kind, err)
+	}
+	if err := tmpl.html.ExecuteTemplate(&html, "layout.html.tmpl", vars); err != nil {
+		return Message{}, fmt.Errorf("mail: %s html: %w", kind, err)
+	}
+	return Message{
+		To:      to,
+		Subject: vars["subject"],
+		Text:    strings.TrimSpace(text.String()) + "\n",
+		HTML:    html.String(),
+	}, nil
+}
+
+// Catalog keys chosen in Go rather than named in a template.
+var roleKeys = map[string]string{
+	"member": "role.member",
+	"admin":  "role.admin",
+}
+
+const (
+	keyValidOneHour = "password_reset.validOneHour"
+	keyValidHours   = "password_reset.validHours"
+	keyValidMinutes = "password_reset.validMinutes"
+)
+
+// codeKeys lists every catalog key that Go code selects.
+func codeKeys() []string {
+	keys := []string{keyValidOneHour, keyValidHours, keyValidMinutes}
+	for _, k := range roleKeys {
+		keys = append(keys, k)
+	}
+	return keys
+}
+
+// field is one required value of the data for an email.
+type field struct {
+	name string
+	set  bool
+}
+
+func requireFields(kind Kind, fields ...field) error {
+	for _, f := range fields {
+		if !f.set {
+			return fmt.Errorf("mail: %s email needs %s", kind, f.name)
+		}
+	}
+	return nil
+}
+
+// templateVars turns the kind's data into the values templates and catalog
+// placeholders refer to by name. Texts that depend on a value (role name,
+// link validity) are translated here, so templates print them as they are.
+func templateVars(kind Kind, lang string, data any) (map[string]string, error) {
+	wrongData := fmt.Errorf("mail: %s email needs other data, got %T", kind, data)
+	vars := map[string]string{"lang": lang}
+	switch kind {
+	case KindInvite:
+		d, ok := data.(InviteData)
+		if !ok {
+			return nil, wrongData
+		}
+		if err := requireFields(kind,
+			field{"URL", d.URL != ""},
+			field{"BaseURL", d.BaseURL != ""},
+			field{"ExpiresAt", !d.ExpiresAt.IsZero()},
+		); err != nil {
+			return nil, err
+		}
+		vars["inviter"] = d.InviterName
+		vars["url"] = d.URL
+		vars["expires"] = formatTime(d.ExpiresAt)
+		vars["baseURL"] = d.BaseURL
+		// An unknown role is shown as it is.
+		vars["role"] = d.Role
+		if key, ok := roleKeys[d.Role]; ok {
+			role, err := translate(key, vars)
+			if err != nil {
+				return nil, err
+			}
+			vars["role"] = role
+		}
+	case KindPasswordReset:
+		d, ok := data.(ResetData)
+		if !ok {
+			return nil, wrongData
+		}
+		if err := requireFields(kind,
+			field{"URL", d.URL != ""},
+			field{"BaseURL", d.BaseURL != ""},
+			field{"a positive ValidMinutes", d.ValidMinutes > 0},
+		); err != nil {
+			return nil, err
+		}
+		vars["url"] = d.URL
+		vars["baseURL"] = d.BaseURL
+		vars["hours"] = strconv.Itoa(d.ValidMinutes / 60)
+		vars["minutes"] = strconv.Itoa(d.ValidMinutes)
+		key := keyValidMinutes
+		switch {
+		case d.ValidMinutes == 60:
+			key = keyValidOneHour
+		case d.ValidMinutes%60 == 0:
+			key = keyValidHours
+		}
+		validity, err := translate(key, vars)
+		if err != nil {
+			return nil, err
+		}
+		vars["validity"] = validity
+	case KindTest:
+		d, ok := data.(TestData)
+		if !ok {
+			return nil, wrongData
+		}
+		if err := requireFields(kind,
+			field{"BaseURL", d.BaseURL != ""},
+			field{"SentAt", !d.SentAt.IsZero()},
+		); err != nil {
+			return nil, err
+		}
+		vars["sentBy"] = d.SentBy
+		vars["sentAt"] = formatTime(d.SentAt)
+		vars["baseURL"] = d.BaseURL
+	default:
+		return nil, fmt.Errorf("mail: unknown kind %q", kind)
+	}
+	return vars, nil
+}
+
+// formatTime writes t in UTC as YYYY-MM-DD HH:mm UTC.
+func formatTime(t time.Time) string {
+	return t.UTC().Format("2006-01-02 15:04") + " UTC"
+}
+
+// resolveLang picks the catalog for lang: the exact tag, then its primary
+// subtag ("pt-BR" → "pt"), then English.
+func resolveLang(lang string) string {
+	lang = strings.ToLower(strings.ReplaceAll(lang, "_", "-"))
+	if _, ok := catalogs[lang]; ok {
+		return lang
+	}
+	if base, _, ok := strings.Cut(lang, "-"); ok {
+		if _, ok := catalogs[base]; ok {
+			return base
+		}
+	}
+	return fallbackLang
+}
+
+// translate looks key up in the catalog of vars["lang"], falling back to
+// English, and fills its {name} placeholders from vars. Templates call it as
+// {{t "key" .}}.
+func translate(key string, vars map[string]string) (string, error) {
+	msg, ok := catalogs[vars["lang"]][key]
+	if !ok {
+		msg, ok = catalogs[fallbackLang][key]
+	}
+	if !ok {
+		return "", fmt.Errorf("mail: no text for %q", key)
+	}
+	var b strings.Builder
+	for {
+		start := strings.IndexByte(msg, '{')
+		if start < 0 {
+			break
+		}
+		end := strings.IndexByte(msg[start:], '}')
+		if end < 0 {
+			break
+		}
+		name := msg[start+1 : start+end]
+		value, ok := vars[name]
+		if !ok {
+			return "", fmt.Errorf("mail: text %q needs {%s}", key, name)
+		}
+		b.WriteString(msg[:start])
+		b.WriteString(value)
+		msg = msg[start+end+1:]
+	}
+	b.WriteString(msg)
+	return b.String(), nil
+}
+
+func mustLoadCatalogs() map[string]map[string]string {
+	paths, err := fs.Glob(files, "locales/*.json")
+	if err != nil {
+		panic(err)
+	}
+	out := make(map[string]map[string]string, len(paths))
+	for _, p := range paths {
+		raw, err := files.ReadFile(p)
+		if err != nil {
+			panic(err)
+		}
+		var catalog map[string]string
+		if err := json.Unmarshal(raw, &catalog); err != nil {
+			panic(fmt.Sprintf("mail: %s: %v", p, err))
+		}
+		out[strings.TrimSuffix(path.Base(p), ".json")] = catalog
+	}
+	if _, ok := out[fallbackLang]; !ok {
+		panic("mail: no " + fallbackLang + " catalog")
+	}
+	return out
+}
+
+func mustParseTemplates() map[Kind]kindTemplates {
+	funcs := map[string]any{"t": translate}
+	out := map[Kind]kindTemplates{}
+	for _, kind := range []Kind{KindInvite, KindPasswordReset, KindTest} {
+		text := texttemplate.Must(texttemplate.New(string(kind)).
+			Option("missingkey=error").Funcs(funcs).
+			ParseFS(files, "templates/layout.txt.tmpl", "templates/"+string(kind)+".txt.tmpl"))
+		html := htmltemplate.Must(htmltemplate.New(string(kind)).
+			Option("missingkey=error").Funcs(funcs).
+			ParseFS(files, "templates/layout.html.tmpl", "templates/"+string(kind)+".html.tmpl"))
+		out[kind] = kindTemplates{text: text, html: html}
+	}
+	return out
+}

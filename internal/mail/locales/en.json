@@ -1,0 +1,23 @@
+{
+  "common.copyLink": "If the button does not work, copy this link into your browser:",
+  "footer.sentBy": "Sent by Yalkos",
+  "invite.subject": "You're invited to Yalkos",
+  "invite.intro": "{inviter} invited you to join Yalkos as {role}.",
+  "invite.action": "Open this link to accept the invite:",
+  "invite.button": "Accept the invite",
+  "invite.expires": "The invite expires on {expires}.",
+  "invite.ignore": "If you did not expect it, you can ignore this email.",
+  "password_reset.subject": "Reset your Yalkos password",
+  "password_reset.intro": "Someone asked to reset the password of your Yalkos account.",
+  "password_reset.action": "Open this link to choose a new password:",
+  "password_reset.button": "Choose a new password",
+  "password_reset.validOneHour": "The link works once and is valid for 1 hour.",
+  "password_reset.validHours": "The link works once and is valid for {hours} hours.",
+  "password_reset.validMinutes": "The link works once and is valid for {minutes} minutes.",
+  "password_reset.ignore": "If you did not ask for this, ignore this email; your password is unchanged.",
+  "role.member": "a member",
+  "role.admin": "an admin",
+  "test.subject": "Yalkos test email",
+  "test.intro": "Your SMTP settings work: this test email reached you.",
+  "test.sent": "Sent at {sentAt} by {sentBy}."
+}
