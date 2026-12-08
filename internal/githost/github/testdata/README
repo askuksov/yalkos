@@ -28,7 +28,8 @@ Real examples (trimmed only):
   status_success.json                   status/payload.json (state success, target_url null)
 
 Derived (the examples repository has no file for the case):
-  push.json             push_new_branch.json with created: false (an ordinary push)
+  push.json             push_new_branch.json with created: false and before set to the head
+                        commit of the pull request examples (an ordinary push has a parent)
   push_delete.json      push_tag.json with ref refs/heads/old (a deleted branch: deleted true,
                         after all zeros, no commits)
   pr_edited.json        pr_opened.json with action: edited

@@ -201,13 +201,17 @@ func TestParsePullRequestStateFromBody(t *testing.T) {
 		"draft flag on a closed body": {"pr_opened.json", map[string]any{"state": "closed", "draft": true}, githost.PRClosed},
 	} {
 		evs, err := provider(t).Parse("pull_request", withPR(t, c.file, c.fields))
-		if err != nil || len(evs) != 1 || evs[0].PR.State != c.want {
+		if err != nil || len(evs) != 1 || evs[0].PR == nil || evs[0].PR.State != c.want {
 			t.Errorf("%s: evs = %+v, err = %v, want %s", name, evs, err, c.want)
 		}
 	}
 	_, err := provider(t).Parse("pull_request", withPR(t, "pr_opened.json", map[string]any{"state": "locked"}))
 	if !errors.Is(err, githost.ErrIgnored) || err.Error() != "pull request state locked" {
 		t.Errorf("unknown state: err = %v, want ignored with %q", err, "pull request state locked")
+	}
+	_, err = provider(t).Parse("pull_request", withPR(t, "pr_opened.json", map[string]any{"state": nil}))
+	if !errors.Is(err, githost.ErrIgnored) {
+		t.Errorf("no state: err = %v, want ErrIgnored", err)
 	}
 }
 
@@ -360,16 +364,42 @@ func TestParseBranchEventsWithFullRef(t *testing.T) {
 	}
 }
 
+// withTop returns a fixture with the given top-level fields replaced.
+func withTop(t *testing.T, file string, fields map[string]any) []byte {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal(fixture(t, file), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range fields {
+		doc[k] = v
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 func TestParseIgnoredReasons(t *testing.T) {
-	for _, c := range []struct{ eventType, file, want string }{
-		{"pull_request", "pr_assigned.json", "pull request action assigned"},
-		{"push", "push_tag.json", "tag push"},
-		{"create", "create_tag.json", "tag create"},
-		{"create", "create_tag_full_ref.json", "tag create"},
-		{"issues", "push.json", "event type not handled"},
+	for _, c := range []struct {
+		eventType, file string
+		fields          map[string]any
+		want            string
+	}{
+		{"pull_request", "pr_assigned.json", nil, "pull request action assigned"},
+		{"pull_request", "pr_opened.json", map[string]any{"action": ""}, "pull request without action"},
+		{"push", "push_tag.json", nil, "tag push"},
+		{"create", "create_tag.json", nil, "tag create"},
+		{"create", "create_tag_full_ref.json", nil, "tag create"},
+		{"delete", "delete.json", map[string]any{"ref_type": "tag"}, "tag delete"},
+		{"create", "create.json", map[string]any{"ref": ""}, "branch ref missing"},
+		{"create", "create.json", map[string]any{"ref": "refs/tags/x"}, "branch ref refs/tags/x not handled"},
+		{"create", "create.json", map[string]any{"ref_type": "other"}, "ref type other not handled"},
+		{"issues", "push.json", nil, githost.ReasonEventNotHandled},
 	} {
-		_, err := provider(t).Parse(c.eventType, fixture(t, c.file))
-		if !errors.Is(err, githost.ErrIgnored) || err == nil || err.Error() != c.want {
+		_, err := provider(t).Parse(c.eventType, withTop(t, c.file, c.fields))
+		if !errors.Is(err, githost.ErrIgnored) || err.Error() != c.want {
 			t.Errorf("%s %s: err = %v, want ignored with %q", c.eventType, c.file, err, c.want)
 		}
 	}

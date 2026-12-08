@@ -138,7 +138,7 @@ func (s *Service) Receive(ctx context.Context, connID uuid.UUID, h http.Header, 
 			ev.Status, ev.Error, res = statusIgnored, &reason, Ignored
 			ev.DeliveryID = deliveryID(p, h)
 		case !p.Handles(eventType):
-			reason := "event type not handled"
+			reason := githost.ReasonEventNotHandled
 			ev.Status, ev.Error, res = statusIgnored, &reason, Ignored
 			ev.DeliveryID = deliveryID(p, h)
 		default:
