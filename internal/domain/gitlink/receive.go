@@ -74,8 +74,18 @@ func cleanText(v string, limit int) string {
 // it is processed.
 func (s *Service) Receive(ctx context.Context, connID uuid.UUID, h http.Header, body []byte) (ReceiveResult, error) {
 	var res ReceiveResult
+	// The hourly note is spent only by a transaction that commits: a token
+	// taken by an attempt that rolled back is given back.
+	noteTaken := false
+	refundNote := func() {
+		if noteTaken {
+			s.limited.Refund(connID)
+			noteTaken = false
+		}
+	}
 	err := kit.InTxWith(ctx, s.pool, s.q, func(tx pgx.Tx, db *q.Queries) error {
 		res = 0
+		refundNote()
 		c, err := db.GetGitConnectionForReceive(ctx, connID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			res = Unknown
@@ -93,18 +103,21 @@ func (s *Service) Receive(ctx context.Context, connID uuid.UUID, h http.Header, 
 		eventType := cleanText(p.EventType(h), maxEventName)
 		ev := q.InsertGitEventParams{ConnectionID: c.ID, Event: eventType, ReceivedAt: now}
 		verified := p.Verify(c.Secret, h, body)
+		pinger, ok := p.(githost.Pinger)
+		ping := verified && ok && pinger.IsPing(eventType)
 		// Separate budgets: forged requests cannot use up the genuine one, and
-		// only a few of them are logged.
+		// only a few of them are logged. A verified ping uses no budget.
 		switch {
 		case !verified && !s.rejected.Take(c.ID).Allowed:
 			res = Rejected
 			return nil
-		case verified && !s.events.Take(c.ID).Allowed:
+		case verified && !ping && !s.events.Take(c.ID).Allowed:
 			res = Limited
 			// One note per hour; the rest of the dropped events leave no trace.
 			if !s.limited.Take(c.ID).Allowed {
 				return nil
 			}
+			noteTaken = true
 			slog.Warn("git events over the hourly limit", "connection", c.ID)
 			note := limitedNote
 			ev.Status, ev.Error = statusLimited, &note
@@ -120,6 +133,10 @@ func (s *Service) Receive(ctx context.Context, connID uuid.UUID, h http.Header, 
 		case !verified:
 			// No delivery id: an unsigned request must not block the genuine delivery.
 			ev.Status, res = statusRejected, Rejected
+		case ping:
+			reason := "ping"
+			ev.Status, ev.Error, res = statusIgnored, &reason, Ignored
+			ev.DeliveryID = deliveryID(p, h)
 		case !p.Handles(eventType):
 			reason := "event type not handled"
 			ev.Status, ev.Error, res = statusIgnored, &reason, Ignored
@@ -145,6 +162,7 @@ func (s *Service) Receive(ctx context.Context, connID uuid.UUID, h http.Header, 
 		return nil
 	})
 	if err != nil {
+		refundNote()
 		return 0, err
 	}
 	return res, nil

@@ -114,16 +114,32 @@ func TestHeaders(t *testing.T) {
 	if p.DeliveryID(h) != "d-1" || p.EventType(h) != "pull_request" {
 		t.Fatalf("DeliveryID = %q, EventType = %q", p.DeliveryID(h), p.EventType(h))
 	}
-	for _, e := range []string{"push", "pull_request", "workflow_run", "status", "ping"} {
+	for _, e := range []string{"push", "pull_request", "workflow_run", "status"} {
 		if !p.Handles(e) {
 			t.Errorf("Handles(%q) = false", e)
 		}
 	}
 	// A push already says whether a branch was created or deleted and carries
-	// its head, so create and delete add nothing.
-	for _, e := range []string{"create", "delete", "issues", "check_suite", "workflow_job", ""} {
+	// its head, so create and delete add nothing. A ping is logged by Receive
+	// without being queued (see IsPing).
+	for _, e := range []string{"create", "delete", "issues", "check_suite", "workflow_job", "ping", ""} {
 		if p.Handles(e) {
 			t.Errorf("Handles(%q) = true", e)
+		}
+	}
+}
+
+func TestIsPing(t *testing.T) {
+	p, ok := provider(t).(githost.Pinger)
+	if !ok {
+		t.Fatal("github provider is not a githost.Pinger")
+	}
+	if !p.IsPing("ping") {
+		t.Error(`IsPing("ping") = false`)
+	}
+	for _, e := range []string{"push", "Ping", ""} {
+		if p.IsPing(e) {
+			t.Errorf("IsPing(%q) = true", e)
 		}
 	}
 }
@@ -357,8 +373,8 @@ func TestParseUnhandled(t *testing.T) {
 	}
 }
 
-// A ping is handled so that the log reads "Ignored - ping" instead of a
-// generic reason.
+// A ping queued before pings were logged on receipt still reads as "Ignored -
+// ping" instead of a generic reason.
 func TestParsePing(t *testing.T) {
 	_, err := provider(t).Parse("ping", []byte(`{"zen":"Keep it logically awesome.","hook_id":1}`))
 	if !errors.Is(err, githost.ErrIgnored) || err.Error() != "ping" {

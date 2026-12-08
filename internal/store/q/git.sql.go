@@ -193,6 +193,30 @@ func (q *Queries) GetGitConnection(ctx context.Context, id uuid.UUID) (GetGitCon
 	return i, err
 }
 
+const getGitConnectionForNoKeyUpdate = `-- name: GetGitConnectionForNoKeyUpdate :one
+SELECT id, workspace_id, provider, name, secret, enabled, last_event_at, created_by, created_at, updated_at FROM git_connections WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// For edits (Update, RotateSecret), which never change the key: unlike FOR
+// UPDATE it does not wait for the key share of events being applied.
+func (q *Queries) GetGitConnectionForNoKeyUpdate(ctx context.Context, id uuid.UUID) (GitConnection, error) {
+	row := q.db.QueryRow(ctx, getGitConnectionForNoKeyUpdate, id)
+	var i GitConnection
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Provider,
+		&i.Name,
+		&i.Secret,
+		&i.Enabled,
+		&i.LastEventAt,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getGitConnectionForReceive = `-- name: GetGitConnectionForReceive :one
 SELECT id, provider, secret, enabled FROM git_connections WHERE id = $1 FOR KEY SHARE
 `
@@ -735,8 +759,9 @@ SELECT id FROM git_connections WHERE id = (SELECT connection_id FROM git_events 
 
 // Taken before the event is locked: Delete locks the connection and then its
 // events (by the cascade), so apply must lock in the same order. No row when
-// the event or its connection is gone. KEY SHARE still conflicts with Delete
-// but not with the updates of TouchGitConnection and Update.
+// the event or its connection is gone. KEY SHARE conflicts with Delete only,
+// not with TouchGitConnection or with Update and RotateSecret, which take NO
+// KEY UPDATE.
 func (q *Queries) LockGitConnectionOfEvent(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, lockGitConnectionOfEvent, id)
 	var id_2 uuid.UUID

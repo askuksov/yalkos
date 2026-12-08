@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -16,6 +17,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/project"
+	"github.com/askuksov/yalkos/internal/store/q"
 	"github.com/askuksov/yalkos/internal/testfx"
 )
 
@@ -242,4 +244,98 @@ func TestGitLinksOneTargetOneObject(t *testing.T) {
 	wantPgCode(t, err, "23514")
 	_, err = e.pool.Exec(ctx, ins, i.ID, nil, branch, nil, "tag")
 	wantPgCode(t, err, "23514")
+}
+
+// Editing a connection does not wait for its events being applied (apply
+// holds a key share lock on the connection); deleting it does.
+func TestUpdateDoesNotWaitForApply(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	c, _ := e.connection(t, "f")
+	var eventID uuid.UUID
+	if err := e.pool.QueryRow(ctx, `INSERT INTO git_events (connection_id, event, status, payload, received_at)
+		VALUES ($1, 'push', 'pending', '{}', now()) RETURNING id`, c.ID).Scan(&eventID); err != nil {
+		t.Fatal(err)
+	}
+	holder, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := q.New(holder).LockGitConnectionOfEvent(ctx, eventID); err != nil {
+		t.Fatal(err)
+	}
+	// Each call gets a deadline, so a lock wait cannot hang the suite.
+	run := func(fn func(context.Context) error) <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			done <- fn(cctx)
+		}()
+		return done
+	}
+	name := "renamed"
+	updated := run(func(cctx context.Context) error {
+		_, err := e.svc.Update(cctx, e.users.Admin, c.ID, gitlink.Patch{Name: &name})
+		return err
+	})
+	select {
+	case err := <-updated:
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		_ = holder.Rollback(ctx)
+		<-updated
+		t.Fatal("Update waited for the lock apply holds")
+	}
+	rotated := run(func(cctx context.Context) error {
+		_, err := e.svc.RotateSecret(cctx, e.users.Admin, c.ID)
+		return err
+	})
+	select {
+	case err := <-rotated:
+		if err != nil {
+			t.Fatalf("RotateSecret: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		_ = holder.Rollback(ctx)
+		<-rotated
+		t.Fatal("RotateSecret waited for the lock apply holds")
+	}
+	deleted := run(func(cctx context.Context) error { return e.svc.Delete(cctx, e.users.Admin, c.ID) })
+	// Wait until Delete blocks on a lock, then let it go by ending the holder.
+	waiting := func() bool {
+		return count(t, e.pool, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`) > 0
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !waiting() {
+		select {
+		case err := <-deleted:
+			t.Fatalf("Delete did not wait for the lock apply holds: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			_ = holder.Rollback(ctx)
+			<-deleted
+			t.Fatal("Delete neither finished nor waited for a lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-deleted:
+		if err != nil {
+			t.Fatalf("Delete: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Delete did not finish after the lock was released")
+	}
+	if n := count(t, e.pool, `SELECT count(*) FROM git_connections WHERE id = $1`, c.ID); n != 0 {
+		t.Fatal("connection not deleted")
+	}
 }

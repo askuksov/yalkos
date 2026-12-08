@@ -125,3 +125,42 @@ func TestIntervalNonzero(t *testing.T) {
 		}
 	}
 }
+
+func TestLimiterRefund(t *testing.T) {
+	c := newClock()
+	l := New(2, c.now)
+	u := uuid.New()
+	for i := range 2 {
+		if r := l.Take(u); !r.Allowed {
+			t.Fatalf("take %d denied", i+1)
+		}
+	}
+	if r := l.Take(u); r.Allowed {
+		t.Fatal("3rd take allowed")
+	}
+	l.Refund(u)
+	if r := l.Take(u); !r.Allowed || r.Remaining != 0 {
+		t.Fatalf("take after refund = %+v, want allowed, remaining 0", r)
+	}
+	if r := l.Take(u); r.Allowed {
+		t.Fatal("refund gave back more than one token")
+	}
+	// A refund of a full bucket keeps it full: no more than the limit.
+	other := uuid.New()
+	l.Take(other)
+	l.Refund(other)
+	l.Refund(other)
+	for i := range 2 {
+		if r := l.Take(other); !r.Allowed {
+			t.Fatalf("other take %d denied", i+1)
+		}
+	}
+	if r := l.Take(other); r.Allowed {
+		t.Fatal("refunds raised the bucket over its limit")
+	}
+	unknown := uuid.New()
+	l.Refund(unknown)
+	if n := l.size(); n != 2 {
+		t.Fatalf("buckets = %d, want 2 (refund created one)", n)
+	}
+}

@@ -142,6 +142,13 @@ type Provider interface {
 	BranchURL(repoURL, branch string) string
 }
 
+// Pinger is implemented by a provider whose hosting sends a ping to check a
+// webhook. A verified ping does not count against the hourly event budget: it
+// is logged as ignored and never parsed.
+type Pinger interface {
+	IsPing(eventType string) bool
+}
+
 var (
 	mu        sync.RWMutex
 	providers = map[string]Provider{}
