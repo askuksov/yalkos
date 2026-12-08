@@ -17,17 +17,39 @@ type User {
   createdAt: Time!
 }
 
+"How the invite email went. A message waiting for a retry is PENDING."
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
 type Invite {
   id: ID!
   role: Role!
   createdAt: Time!
   expiresAt: Time!
+  "The address the invite is meant for; null when none was given."
+  email: String
+  "Null when no email was sent for the invite."
+  emailStatus: EmailStatus
+  "Why the invite email failed; null unless emailStatus is FAILED."
+  emailError: String
 }
 
 "Returned once, right after creation: the URL contains the secret token."
 type CreatedInvite {
   invite: Invite!
   url: String!
+  "True when an email with the link was queued to the invite address."
+  emailQueued: Boolean!
+}
+
+"What the accept page shows before anyone signs in."
+type InviteDetails {
+  email: String
+  role: Role!
+  expiresAt: Time!
 }
 
 type ApiKey {
@@ -54,6 +76,8 @@ type Query {
   setupStatus: SetupStatus!
   members: [User!]!
   invites: [Invite!]!
+  "Public: the invite behind a link; null when it is unknown, used, revoked or expired."
+  invite(token: String!): InviteDetails
   apiKeys: [ApiKey!]!
 }
 
@@ -78,7 +102,8 @@ type Mutation {
   logout: Boolean!
   changePassword(current: String!, next: String!): Boolean!
   acceptInvite(input: AcceptInviteInput!): User!
-  createInvite(role: Role!, expiresInDays: Int = 7): CreatedInvite!
+  "With email, the invite remembers the address and, when email is set up, sends the link to it."
+  createInvite(role: Role!, expiresInDays: Int = 7, email: String): CreatedInvite!
   revokeInvite(id: ID!): Boolean!
   updateMemberRole(userId: ID!, role: Role!): User!
   setMemberDisabled(userId: ID!, disabled: Boolean!): User!

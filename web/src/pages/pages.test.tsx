@@ -533,9 +533,76 @@ describe('SessionWatcher', () => {
 })
 
 describe('InvitePage', () => {
+  const details = { email: 'mia@example.com', role: 'MEMBER', expiresAt: '2026-12-15T10:00:00Z' }
+
+  it('prefills the invited email and lets it change', async () => {
+    let accepted: unknown
+    serve({
+      SetupStatus: () => ({ setupStatus: { needed: false } }),
+      InviteByToken: (vars) => {
+        expect(vars).toEqual({ token: 'tok123' })
+        return { invite: details }
+      },
+      AcceptInvite: (vars) => {
+        accepted = vars
+        throw new GraphQLRequestError('INVITE_INVALID', 'x')
+      },
+    })
+    renderAt('/invite/tok123')
+    const email = await screen.findByLabelText('Email')
+    await waitFor(() => expect(email).toHaveValue('mia@example.com'))
+    await userEvent.clear(email)
+    await userEvent.type(email, 'mia@work.example')
+    await userEvent.type(screen.getByLabelText('Name'), 'Mia')
+    await userEvent.type(screen.getByLabelText('Password'), 'mia-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Join workspace' }))
+    await screen.findByRole('alert')
+    expect(accepted).toEqual({ input: { token: 'tok123', name: 'Mia', email: 'mia@work.example', password: 'mia-password' } })
+  })
+
+  it('goes home after joining without reloading the used invite', async () => {
+    let joined = false
+    let inviteReads = 0
+    serve({
+      ...shell,
+      SetupStatus: () => ({ setupStatus: { needed: false } }),
+      Viewer: () => {
+        if (!joined) throw new GraphQLRequestError('AUTHENTICATION_ERROR', 'Authentication required')
+        return { viewer: owner }
+      },
+      InviteByToken: () => {
+        inviteReads++
+        return { invite: joined ? null : details }
+      },
+      AcceptInvite: () => {
+        joined = true
+        return { acceptInvite: { id: 'u2' } }
+      },
+    })
+    renderAt('/invite/tok123')
+    await waitFor(() => expect(screen.getByLabelText('Email')).toHaveValue('mia@example.com'))
+    await userEvent.type(screen.getByLabelText('Name'), 'Mia')
+    await userEvent.type(screen.getByLabelText('Password'), 'mia-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Join workspace' }))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/my-issues$/))
+    expect(inviteReads).toBe(1)
+  })
+
+  it('says up front that the link is no longer valid', async () => {
+    serve({
+      SetupStatus: () => ({ setupStatus: { needed: false } }),
+      InviteByToken: () => ({ invite: null }),
+    })
+    renderAt('/invite/tok123')
+    expect(await screen.findByText('This invite link is invalid or has expired.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Join workspace' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument()
+  })
+
   it('shows invalid link message', async () => {
     serve({
       SetupStatus: () => ({ setupStatus: { needed: false } }),
+      InviteByToken: () => ({ invite: { ...details, email: null } }),
       AcceptInvite: () => {
         throw new GraphQLRequestError('INVITE_INVALID', 'x')
       },

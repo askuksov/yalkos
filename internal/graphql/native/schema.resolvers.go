@@ -7,6 +7,7 @@ package native
 
 import (
 	"context"
+	"errors"
 
 	"github.com/askuksov/yalkos/internal/authn"
 	"github.com/askuksov/yalkos/internal/domain/account"
@@ -68,7 +69,7 @@ func (r *mutationResolver) AcceptInvite(ctx context.Context, input AcceptInviteI
 }
 
 // CreateInvite is the resolver for the createInvite field.
-func (r *mutationResolver) CreateInvite(ctx context.Context, role Role, expiresInDays *int) (*CreatedInvite, error) {
+func (r *mutationResolver) CreateInvite(ctx context.Context, role Role, expiresInDays *int, email *string) (*CreatedInvite, error) {
 	a, err := sessionActor(ctx)
 	if err != nil {
 		return nil, err
@@ -77,11 +78,15 @@ func (r *mutationResolver) CreateInvite(ctx context.Context, role Role, expiresI
 	if expiresInDays != nil {
 		days = *expiresInDays
 	}
-	inv, err := r.Accounts.CreateInvite(ctx, a.User, roleIn(role), days)
+	addr := ""
+	if email != nil {
+		addr = *email
+	}
+	inv, err := r.Accounts.CreateInvite(ctx, a.User, roleIn(role), days, addr)
 	if err != nil {
 		return nil, err
 	}
-	return &CreatedInvite{Invite: inviteOut(inv), URL: inv.URL}, nil
+	return &CreatedInvite{Invite: inviteOut(inv), URL: inv.URL, EmailQueued: inv.EmailQueued}, nil
 }
 
 // RevokeInvite is the resolver for the revokeInvite field.
@@ -219,6 +224,18 @@ func (r *queryResolver) Invites(ctx context.Context) ([]Invite, error) {
 		out = append(out, *inviteOut(i))
 	}
 	return out, nil
+}
+
+// Invite is the resolver for the invite field.
+func (r *queryResolver) Invite(ctx context.Context, token string) (*InviteDetails, error) {
+	d, err := r.Accounts.InviteDetails(ctx, token)
+	if errors.Is(err, account.ErrInviteInvalid) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return inviteDetailsOut(d), nil
 }
 
 // APIKeys is the resolver for the apiKeys field.

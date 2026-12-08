@@ -56,8 +56,9 @@ func (s *Service) UpdateMemberRole(ctx context.Context, actor User, userID uuid.
 			return err
 		}
 		if role == RoleMember {
-			// A member cannot invite: their pending invites go away.
-			return tx.RevokeInvitesByCreator(ctx, userID)
+			// A member cannot invite: their pending invites and the emails
+			// still waiting for them go away.
+			return revokeInvitesOf(ctx, tx, userID)
 		}
 		return nil
 	})
@@ -82,7 +83,7 @@ func (s *Service) SetMemberDisabled(ctx context.Context, actor User, userID uuid
 			return err
 		}
 		if disabled {
-			if err := tx.RevokeInvitesByCreator(ctx, userID); err != nil {
+			if err := revokeInvitesOf(ctx, tx, userID); err != nil {
 				return err
 			}
 			return tx.DeleteUserSessions(ctx, userID)
@@ -117,4 +118,13 @@ func (s *Service) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]User, erro
 		}
 	}
 	return out, nil
+}
+
+// revokeInvitesOf revokes the pending invites a user created and cancels
+// their waiting emails.
+func revokeInvitesOf(ctx context.Context, tx *q.Queries, userID uuid.UUID) error {
+	if err := tx.CancelInviteEmailsByCreator(ctx, userID); err != nil {
+		return err
+	}
+	return tx.RevokeInvitesByCreator(ctx, userID)
 }

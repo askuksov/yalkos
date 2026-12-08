@@ -18,13 +18,22 @@
     "disabled": "disabled",
     "invite": "Invite",
     "inviteRole": "Role",
+    "inviteEmail": "Email",
+    "inviteEmailHint": "Optional: the link is emailed to this address.",
     "createInvite": "Create invite link",
     "inviteLink": "Send this link (valid 7 days, single use):",
+    "inviteSent": "Invite sent to {{email}}",
+    "inviteEmailOff": "Email is not configured. Copy the link and send it yourself.",
     "copyInvite": "Copy invite link",
     "invites": "Pending invites",
     "expires": "Expires",
     "revoke": "Revoke",
-    "revokeInvite": "Revoke {{role}} invite"
+    "revokeInvite": "Revoke {{role}} invite",
+    "emailStatus": {
+      "pending": "Sending",
+      "sent": "Sent",
+      "failed": "Failed"
+    }
   },
   "apiKeys": {
     "title": "API keys",

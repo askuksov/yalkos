@@ -114,7 +114,7 @@ func (e *env) key(t *testing.T, u account.User) string {
 func (e *env) user(t *testing.T, name, email string, role account.Role) account.User {
 	t.Helper()
 	ctx := context.Background()
-	inv, err := e.deps.Accounts.CreateInvite(ctx, e.owner, role, 7)
+	inv, err := e.deps.Accounts.CreateInvite(ctx, e.owner, role, 7, "")
 	if err != nil {
 		t.Fatal(err)
 	}
