@@ -36,6 +36,7 @@ CREATE TABLE email_messages (
         OR (kind = 'password_reset' AND password_reset_id IS NOT NULL AND invite_id IS NULL))
 );
 CREATE INDEX email_messages_invite ON email_messages (invite_id) WHERE invite_id IS NOT NULL;
+CREATE INDEX email_messages_password_reset ON email_messages (password_reset_id) WHERE password_reset_id IS NOT NULL;
 CREATE INDEX email_messages_finished ON email_messages (finished_at) WHERE finished_at IS NOT NULL;
 
 -- +goose Down

@@ -150,32 +150,50 @@ describe('MembersPage', () => {
   })
 
   describe('while an invite email is sending', () => {
+    const now = new Date('2026-12-08T12:00:00Z')
+    const minutesAgo = (m: number) => new Date(now.getTime() - m * 60_000).toISOString()
+
     afterEach(() => {
       vi.useRealTimers()
     })
 
-    async function invitesReadsAfter(emailStatus: string | null) {
+    // renderInvites shows the list with one invite; the returned function
+    // advances the clock by ms and counts the invite reloads meanwhile.
+    async function renderInvites(emailStatus: string | null, createdAt: string) {
       vi.useFakeTimers({ shouldAdvanceTime: true })
+      vi.setSystemTime(now)
       serve({
         Projects: () => ({ projects: { nodes: [] } }),
         SetupStatus: () => ({ setupStatus: { needed: false } }),
         Viewer: () => ({ viewer: owner }),
         Members: () => ({ members: [owner] }),
-        Invites: () => ({ invites: [{ id: 'i1', role: 'MEMBER', expiresAt, email: 'a@example.com', emailStatus, emailError: null }] }),
+        Invites: () => ({
+          invites: [{ id: 'i1', role: 'MEMBER', createdAt, expiresAt, email: 'a@example.com', emailStatus, emailError: null }],
+        }),
       })
       renderAt('/settings/members')
       await screen.findByText('a@example.com')
-      const before = callsOf('Invites').length
-      await act(() => vi.advanceTimersByTimeAsync(5_000))
-      return callsOf('Invites').length - before
+      return async (ms: number) => {
+        const before = callsOf('Invites').length
+        await act(() => vi.advanceTimersByTimeAsync(ms))
+        return callsOf('Invites').length - before
+      }
     }
 
-    it('reloads the invites every 5 s', async () => {
-      expect(await invitesReadsAfter('PENDING')).toBe(1)
+    it('reloads the invites every 5 s right after the invite', async () => {
+      const readsAfter = await renderInvites('PENDING', minutesAgo(1))
+      expect(await readsAfter(5_000)).toBe(1)
+    })
+
+    it('reloads every 30 s once the invite is older', async () => {
+      const readsAfter = await renderInvites('PENDING', minutesAgo(3))
+      expect(await readsAfter(25_000)).toBe(0)
+      expect(await readsAfter(5_000)).toBe(1)
     })
 
     it('does not reload once no email is pending', async () => {
-      expect(await invitesReadsAfter('SENT')).toBe(0)
+      const readsAfter = await renderInvites('SENT', minutesAgo(1))
+      expect(await readsAfter(30_000)).toBe(0)
     })
   })
 })

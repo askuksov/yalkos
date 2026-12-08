@@ -15,6 +15,19 @@ import { useCopy } from '../lib/clipboard'
 import { formatDateTime } from '../lib/date'
 import { Button } from '../ui/Button'
 
+// While an invite created less than this ago waits for its email, the
+// invites reload often: the first attempt is about to finish.
+const freshInviteMs = 2 * 60_000
+
+// invitesPollInterval reloads the invites while an email is still being
+// sent, so its status updates: every 5 s while one of them was created in the
+// last two minutes, every 30 s while only older ones wait for a retry.
+function invitesPollInterval(invites: { createdAt: string; emailStatus?: EmailStatus | null }[], now: number) {
+  const pending = invites.filter((i) => i.emailStatus === 'PENDING')
+  if (pending.length === 0) return false
+  return pending.some((i) => now - Date.parse(i.createdAt) < freshInviteMs) ? 5_000 : 30_000
+}
+
 export function MembersPage() {
   const { t } = useTranslation(['settings', 'common'])
   const qc = useQueryClient()
@@ -27,8 +40,7 @@ export function MembersPage() {
     queryKey: ['invites'],
     queryFn: () => request(InvitesQuery),
     enabled: isAdmin,
-    // Reload while an invite email is still being sent, so its status updates.
-    refetchInterval: (q) => (q.state.data?.invites.some((i) => i.emailStatus === 'PENDING') ? 5000 : false),
+    refetchInterval: (q) => invitesPollInterval(q.state.data?.invites ?? [], Date.now()),
   })
   const [role, setRole] = useState<Role>('MEMBER')
   const [email, setEmail] = useState('')

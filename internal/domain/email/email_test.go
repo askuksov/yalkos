@@ -642,6 +642,57 @@ func TestCleanup(t *testing.T) {
 	}
 }
 
+// With email off at start, waiting messages are failed so they do not show as
+// sending forever. If email is turned on later, their old jobs find them
+// finished and end without sending.
+func TestFailUnsendable(t *testing.T) {
+	e := newEnv(t, &fakeSender{})
+	ctx := context.Background()
+	inv, retryInv, sentInv := e.invite(t), e.invite(t), e.invite(t)
+	pending := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("a@example.com"), InviteID: &inv})
+	retrying := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("b@example.com"), InviteID: &retryInv})
+	e.exec(t, `UPDATE email_messages SET status = 'retrying', attempts = 1, next_attempt_at = $2 WHERE id = $1`,
+		retrying, start.Add(time.Minute))
+	sent := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("c@example.com"), InviteID: &sentInv})
+	e.exec(t, `UPDATE email_messages SET status = 'sent', body_text = NULL, body_html = NULL, finished_at = $2
+		WHERE id = $1`, sent, start.Add(-time.Hour))
+	reset := e.reset(t)
+	resetMsg := e.queue(t, email.Outgoing{Kind: mail.KindPasswordReset, Message: message("d@example.com"), PasswordResetID: &reset})
+
+	e.clock.set(start.Add(5 * time.Minute))
+	n, err := e.svc.FailUnsendable(ctx, "email is not configured")
+	if err != nil || n != 3 {
+		t.Fatalf("FailUnsendable = %d, %v; want 3", n, err)
+	}
+	for _, id := range []uuid.UUID{pending, retrying, resetMsg} {
+		r := e.mustGet(t, id)
+		if r.status != "failed" || r.lastError == nil || *r.lastError != "email is not configured" ||
+			r.bodyText != nil || r.bodyHTML != nil || r.nextAttemptAt != nil ||
+			r.finishedAt == nil || !r.finishedAt.Equal(start.Add(5*time.Minute)) {
+			t.Fatalf("row %s = %+v", id, r)
+		}
+	}
+	if r := e.mustGet(t, sent); r.status != "sent" || r.lastError != nil || !r.finishedAt.Equal(start.Add(-time.Hour)) {
+		t.Fatalf("sent row changed: %+v", r)
+	}
+	if n, err := e.svc.FailUnsendable(ctx, "email is not configured"); err != nil || n != 0 {
+		t.Fatalf("FailUnsendable again = %d, %v; want 0", n, err)
+	}
+
+	// Email on again: the old jobs end quietly and the rows stay failed.
+	for i, id := range []uuid.UUID{pending, retrying, resetMsg} {
+		if err := e.worker.Work(ctx, job(id, i+1, e.clock.now())); err != nil {
+			t.Fatalf("Work on a failed message = %v, want nil", err)
+		}
+		if r := e.mustGet(t, id); r.status != "failed" || r.attempts > 1 {
+			t.Fatalf("row %s after an old job = %+v", id, r)
+		}
+	}
+	if e.sender.calls() != 0 {
+		t.Fatalf("%d sends for failed messages, want 0", e.sender.calls())
+	}
+}
+
 func TestRedactAddresses(t *testing.T) {
 	for in, want := range map[string]string{
 		"":                   "",

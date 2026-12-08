@@ -312,8 +312,8 @@ func TestInviteWithEmailQueues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !inv.EmailQueued || inv.Email != "new@example.com" {
-		t.Errorf("invite = %+v, want email queued to new@example.com", inv)
+	if !inv.EmailQueued || inv.Email != "new@example.com" || inv.EmailStatus != "pending" {
+		t.Errorf("invite = %+v, want email queued (pending) to new@example.com", inv)
 	}
 	if len(m.queued) != 1 {
 		t.Fatalf("queued %d emails, want 1", len(m.queued))
@@ -367,6 +367,40 @@ func TestInviteEmailTaken(t *testing.T) {
 	}
 	if len(m.queued) != 0 {
 		t.Errorf("queued %d emails, want 0", len(m.queued))
+	}
+}
+
+// An address with a display name is stored bare, and the taken check looks
+// at the bare address; a list of addresses is refused.
+func TestInviteEmailDisplayName(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner, _ := e.setupOwner(t)
+	m := e.withMailer()
+	_, err := e.svc.CreateInvite(ctx, owner, account.RoleMember, 7, "Owner <"+ownerEmail+">")
+	var ie *account.InputError
+	if !errors.As(err, &ie) || ie.Field != "email" || ie.Reason != kit.ReasonTaken {
+		t.Fatalf("taken address with a name: err = %v, want InputError{email, taken}", err)
+	}
+	inv, err := e.svc.CreateInvite(ctx, owner, account.RoleMember, 7, "Bob <new@example.com>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inv.Email != "new@example.com" {
+		t.Errorf("invite email = %q, want new@example.com", inv.Email)
+	}
+	if len(m.queued) != 1 || m.queued[0].Message.To != "new@example.com" {
+		t.Fatalf("queued = %+v, want one email to new@example.com", m.queued)
+	}
+	list, err := e.svc.ListInvites(ctx, owner)
+	if err != nil || len(list) != 1 || list[0].Email != "new@example.com" {
+		t.Fatalf("ListInvites = %+v, %v; want one invite to new@example.com", list, err)
+	}
+	for _, addr := range []string{"a@example.com, b@example.com", "Bob <bob@example.com> extra"} {
+		_, err := e.svc.CreateInvite(ctx, owner, account.RoleMember, 7, addr)
+		if !errors.As(err, &ie) || ie.Field != "email" || ie.Reason != kit.ReasonInvalidFormat {
+			t.Errorf("%q: err = %v, want InputError{email, invalid_format}", addr, err)
+		}
 	}
 }
 

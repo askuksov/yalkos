@@ -68,7 +68,7 @@ export const MembersQuery = graphql(`
 
 export const InvitesQuery = graphql(`
   query Invites {
-    invites { id role expiresAt email emailStatus emailError }
+    invites { id role createdAt expiresAt email emailStatus emailError }
   }
 `)
 

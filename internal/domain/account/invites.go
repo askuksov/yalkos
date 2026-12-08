@@ -89,7 +89,7 @@ func (s *Service) CreateInvite(ctx context.Context, actor User, role Role, days 
 	}
 	var to *string
 	if addr = strings.TrimSpace(addr); addr != "" {
-		v, err := validateEmail(addr)
+		v, err := bareAddress(addr)
 		if err != nil {
 			return Invite{}, err
 		}
@@ -131,6 +131,9 @@ func (s *Service) CreateInvite(ctx context.Context, actor User, role Role, days 
 			return nil
 		}
 		inv.EmailQueued, err = mailer.Queue(ctx, tx, db, email.Outgoing{Kind: mail.KindInvite, Message: msg, InviteID: &row.ID})
+		if inv.EmailQueued {
+			inv.EmailStatus = "pending"
+		}
 		return err
 	})
 	if err != nil {

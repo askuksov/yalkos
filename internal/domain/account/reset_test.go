@@ -332,6 +332,47 @@ func TestResetDisabledUser(t *testing.T) {
 	}
 }
 
+// Disabling a user deletes their reset links, and their waiting reset emails
+// go with them; enabling the user again does not bring an old link back.
+func TestDisableDeletesResets(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner, _ := e.setupOwner(t)
+	member, _ := e.addMember(t, owner, account.RoleMember)
+	e.withEmailService(t)
+	account.SetSyncBackground(e.svc)
+	e.requestReset(t, member.Email)
+	var text string
+	if err := e.pool.QueryRow(ctx, `SELECT body_text FROM email_messages WHERE kind = 'password_reset'`).Scan(&text); err != nil {
+		t.Fatal(err)
+	}
+	token := resetToken(t, email.Outgoing{Message: mail.Message{Text: text}})
+
+	if err := e.svc.SetMemberDisabled(ctx, owner, member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.resetCount(t, &member.ID); n != 0 {
+		t.Errorf("disabled user has %d password resets, want 0", n)
+	}
+	var n int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM email_messages`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("%d email messages left after disabling, want 0", n)
+	}
+
+	if err := e.svc.SetMemberDisabled(ctx, owner, member.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := e.svc.PasswordResetValid(ctx, token); err != nil || ok {
+		t.Errorf("old link valid after re-enabling = %v, %v; want false", ok, err)
+	}
+	if _, _, err := e.svc.ResetPasswordWithToken(ctx, token, "brand-new-password"); !errors.Is(err, account.ErrResetInvalid) {
+		t.Errorf("err = %v, want ErrResetInvalid", err)
+	}
+}
+
 func TestResetShortPassword(t *testing.T) {
 	e, _, _, m := resetEnv(t)
 	ctx := context.Background()
