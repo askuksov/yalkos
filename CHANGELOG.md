@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A GitHub commit status and a workflow run with the same name no longer replace each other in the CI result.
+- A GitLab pipeline reported as pending after it started running no longer shows as queued.
 
 ## [0.1.4] - 2026-12-07
 
