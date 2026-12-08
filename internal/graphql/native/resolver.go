@@ -14,6 +14,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/email"
 	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/kit"
@@ -37,6 +38,7 @@ type Resolver struct {
 	Timeline    *timeline.Service
 	Webhooks    *webhook.Service
 	Git         *gitlink.Service
+	Email       *email.Service
 	BaseURL     string // public URL without a trailing slash
 	Logger      *slog.Logger
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/textproto"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/askuksov/yalkos/internal/config"
 	"github.com/askuksov/yalkos/internal/domain/email"
 	"github.com/askuksov/yalkos/internal/mail"
 	"github.com/askuksov/yalkos/internal/store/q"
@@ -655,5 +657,135 @@ func TestRedactAddresses(t *testing.T) {
 		if got := email.RedactAddresses(in); got != want {
 			t.Errorf("RedactAddresses(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestEmailSettingsLocalBaseURL(t *testing.T) {
+	smtp := config.SMTP{
+		Host: "smtp.example.com", Port: 465, TLS: config.SMTPImplicitTLS,
+		Username: "yalkos@example.com", Password: "s3cret-smtp-pass", From: "Yalkos <yalkos@example.com>",
+	}
+	for base, local := range map[string]bool{
+		"http://localhost:8080": true, "http://127.0.0.1:8080": true, "https://yalkos.example.com": false,
+	} {
+		svc := email.New(nil, email.Options{Sender: &fakeSender{}, SMTP: smtp, BaseURL: base})
+		got := svc.Settings()
+		want := email.Settings{
+			Enabled: true, Host: "smtp.example.com", Port: 465, TLS: "tls", UsernameSet: true,
+			From: "Yalkos <yalkos@example.com>", BaseURL: base, BaseURLLocal: local,
+		}
+		if got != want {
+			t.Errorf("%s: Settings() = %+v, want %+v", base, got, want)
+		}
+		if s := fmt.Sprintf("%+v", got); strings.Contains(s, smtp.Password) {
+			t.Errorf("Settings() shows the password: %s", s)
+		}
+	}
+
+	// Email off: only the base URL is known.
+	got := email.New(nil, email.Options{BaseURL: "http://localhost:8080/"}).Settings()
+	if want := (email.Settings{BaseURL: "http://localhost:8080", BaseURLLocal: true}); got != want {
+		t.Errorf("off: Settings() = %+v, want %+v", got, want)
+	}
+}
+
+func TestIsLocalHost(t *testing.T) {
+	for host, want := range map[string]bool{
+		"localhost": true, "LocalHost": true, "app.localhost": true, "127.0.0.1": true, "127.1.2.3": true,
+		"::1": true, "0.0.0.0": true, "::": true, "tracker.example.com": false, "192.168.50.10": false, "10.0.0.1": false, "": false,
+	} {
+		if got := email.IsLocalHost(host); got != want {
+			t.Errorf("isLocalHost(%q) = %v, want %v", host, got, want)
+		}
+	}
+}
+
+func TestSendTest(t *testing.T) {
+	ctx := context.Background()
+	sender := &fakeSender{}
+	logs := &bytes.Buffer{}
+	svc := email.New(nil, email.Options{
+		Sender: sender, BaseURL: "https://yalkos.example.com", Now: func() time.Time { return start },
+		Logger: slog.New(slog.NewTextHandler(logs, nil)),
+	})
+	if err := svc.SendTest(ctx, "olga@example.com", "Olga"); err != nil {
+		t.Fatalf("SendTest: %v", err)
+	}
+	want, err := mail.Render(mail.KindTest, "en", "olga@example.com", mail.TestData{
+		SentBy: "Olga", BaseURL: "https://yalkos.example.com", SentAt: start,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.sent) != 1 || sender.sent[0] != want {
+		t.Fatalf("sent %+v, want the test email %+v", sender.sent, want)
+	}
+
+	// A failure comes back as the safe text of the sender's error.
+	sendErr := &textproto.Error{Code: 535, Msg: "5.7.8 Authentication failed\nfor olga@example.com"}
+	wrapped := fmt.Errorf("smtp auth: %w", sendErr)
+	sender.errs = []error{wrapped}
+	err = svc.SendTest(ctx, "olga@example.com", "Olga")
+	if want := mail.SafeError(wrapped); err == nil || err.Error() != want {
+		t.Fatalf("SendTest error = %v, want %q", err, want)
+	}
+	var se *email.SendError
+	if !errors.As(err, &se) {
+		t.Errorf("SendTest error %T is not a *SendError", err)
+	}
+	if strings.Contains(logs.String(), "olga@") || !strings.Contains(logs.String(), "example.com") {
+		t.Errorf("logs name more or less than the recipient's domain:\n%s", logs)
+	}
+
+	// Each user may send five test emails in ten minutes.
+	user, other := uuid.New(), uuid.New()
+	for i := range 5 {
+		if err := svc.SendTestAs(ctx, user, "olga@example.com", "Olga"); err != nil {
+			t.Fatalf("SendTestAs %d: %v", i+1, err)
+		}
+	}
+	if err := svc.SendTestAs(ctx, user, "olga@example.com", "Olga"); !errors.Is(err, email.ErrRateLimited) {
+		t.Fatalf("6th SendTestAs: %v, want ErrRateLimited", err)
+	}
+	if err := svc.SendTestAs(ctx, other, "ann@example.com", "Ann"); err != nil {
+		t.Fatalf("another user: %v", err)
+	}
+
+	// Email off.
+	off := email.New(nil, email.Options{BaseURL: "https://yalkos.example.com"})
+	if err := off.SendTestAs(ctx, user, "olga@example.com", "Olga"); !errors.Is(err, email.ErrOff) {
+		t.Fatalf("SendTestAs with email off: %v, want ErrOff", err)
+	}
+}
+
+// blockingSender hangs like an SMTP server that never answers, until the
+// send is canceled.
+type blockingSender struct{}
+
+func (blockingSender) Send(ctx context.Context, _ mail.Message) error {
+	<-ctx.Done()
+	return fmt.Errorf("smtp dial: %w", ctx.Err())
+}
+
+// A hung server gives its error within the test email's own bound, well
+// before the browser gives up on the request.
+func TestSendTestHungServer(t *testing.T) {
+	svc := email.New(nil, email.Options{Sender: blockingSender{}, BaseURL: "https://yalkos.example.com"})
+	email.SetTestTimeout(svc, 50*time.Millisecond)
+	began := time.Now()
+	err := svc.SendTest(context.Background(), "olga@example.com", "Olga")
+	var se *email.SendError
+	if !errors.As(err, &se) || se.Text != "smtp dial: context deadline exceeded" {
+		t.Fatalf("SendTest error = %#v, want a *SendError with the timeout", err)
+	}
+	if d := time.Since(began); d > 5*time.Second {
+		t.Errorf("SendTest took %v", d)
+	}
+}
+
+func TestTestSendTimeout(t *testing.T) {
+	// The browser gives up after 30 s; the test email must answer before that.
+	if got := email.TestSendTimeout; got != 20*time.Second {
+		t.Errorf("testSendTimeout = %v, want 20s", got)
 	}
 }

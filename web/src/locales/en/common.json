@@ -61,6 +61,7 @@
     "apiKeys": "API keys",
     "webhooks": "Webhooks",
     "integrations": "Integrations",
+    "email": "Email",
     "collapseSidebar": "Collapse sidebar",
     "expandSidebar": "Show sidebar",
     "userMenu": "Account",

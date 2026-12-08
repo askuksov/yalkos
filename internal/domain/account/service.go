@@ -20,6 +20,7 @@ import (
 	"github.com/askuksov/yalkos/internal/auth"
 	"github.com/askuksov/yalkos/internal/domain/email"
 	"github.com/askuksov/yalkos/internal/domain/kit"
+	"github.com/askuksov/yalkos/internal/ratelimit"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
 
@@ -61,17 +62,17 @@ type Service struct {
 	mailer    Mailer
 
 	// Login: 10 failures per (email, client network) per 15 min, and 100 per email per hour.
-	loginPair  *attemptLimiter
-	loginEmail *attemptLimiter
+	loginPair  *ratelimit.Attempts
+	loginEmail *ratelimit.Attempts
 	// Setup code: 10 failures per client network per 15 min, 100 in total per hour.
-	setupFails  *attemptLimiter
-	setupGlobal *attemptLimiter
+	setupFails  *ratelimit.Attempts
+	setupGlobal *ratelimit.Attempts
 	// Current-password check in ChangePassword: 10 failures per user per 15 min.
-	passwordFails *attemptLimiter
+	passwordFails *ratelimit.Attempts
 	// Password reset requests (every request counts): 5 per client network
 	// per 15 min, 3 per email address per hour.
-	resetIP    *attemptLimiter
-	resetEmail *attemptLimiter
+	resetIP    *ratelimit.Attempts
+	resetEmail *ratelimit.Attempts
 
 	// background runs work that outlives the request; bg tracks it.
 	// resetJobs bounds the reset requests in the background at once.
@@ -89,13 +90,13 @@ func New(pool *pgxpool.Pool, now func() time.Time, baseURL string) *Service {
 		q:             q.New(pool),
 		now:           now,
 		baseURL:       strings.TrimRight(baseURL, "/"),
-		loginPair:     newAttemptLimiter(10, 15*time.Minute),
-		loginEmail:    newAttemptLimiter(100, time.Hour),
-		setupFails:    newAttemptLimiter(10, 15*time.Minute),
-		setupGlobal:   newAttemptLimiter(100, time.Hour),
-		passwordFails: newAttemptLimiter(10, 15*time.Minute),
-		resetIP:       newAttemptLimiter(5, 15*time.Minute),
-		resetEmail:    newAttemptLimiter(3, time.Hour),
+		loginPair:     ratelimit.NewAttempts(10, 15*time.Minute, time.Now),
+		loginEmail:    ratelimit.NewAttempts(100, time.Hour, time.Now),
+		setupFails:    ratelimit.NewAttempts(10, 15*time.Minute, time.Now),
+		setupGlobal:   ratelimit.NewAttempts(100, time.Hour, time.Now),
+		passwordFails: ratelimit.NewAttempts(10, 15*time.Minute, time.Now),
+		resetIP:       ratelimit.NewAttempts(5, 15*time.Minute, time.Now),
+		resetEmail:    ratelimit.NewAttempts(3, time.Hour, time.Now),
 		resetJobs:     make(chan struct{}, maxResetJobs),
 		logger:        slog.Default(),
 	}

@@ -11,6 +11,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
+	"net/textproto"
 	"net/url"
 	"regexp"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/askuksov/yalkos/db"
 	"github.com/askuksov/yalkos/internal/authn"
 	"github.com/askuksov/yalkos/internal/blob"
+	"github.com/askuksov/yalkos/internal/config"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
@@ -36,6 +38,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/timeline"
 	"github.com/askuksov/yalkos/internal/domain/webhook"
 	"github.com/askuksov/yalkos/internal/graphql/native"
+	"github.com/askuksov/yalkos/internal/mail"
 	"github.com/askuksov/yalkos/internal/store"
 	"github.com/askuksov/yalkos/internal/store/q"
 	"github.com/askuksov/yalkos/internal/testdb"
@@ -107,6 +110,7 @@ func testDeps(t *testing.T, pool *pgxpool.Pool, accounts *account.Service) nativ
 		Milestones: milestone.New(pool, projects, time.Now), Labels: label.New(pool, time.Now),
 		Comments: comment.New(pool, issues, attachments, time.Now), Attachments: attachments,
 		Timeline: timeline.New(pool), Webhooks: webhooks, Git: gitlink.New(pool, gitlink.Options{BaseURL: "http://yalkos.test"}),
+		Email:   email.New(pool, email.Options{BaseURL: "http://yalkos.test", Logger: quiet}),
 		BaseURL: "http://yalkos.test", Logger: quiet,
 	}
 }
@@ -570,4 +574,119 @@ func TestRootFieldLimit(t *testing.T) {
 	if r := s.browser(t).do(`{ a: setupStatus { needed } b: setupStatus { needed } }`, nil); len(r.Errors) > 0 {
 		t.Fatalf("2 root fields: %s", r.raw)
 	}
+}
+
+// failingSender is an SMTP server that refuses the login.
+type failingSender struct{}
+
+func (failingSender) Send(context.Context, mail.Message) error {
+	return fmt.Errorf("smtp auth: %w", &textproto.Error{Code: 535, Msg: "5.7.8 Authentication failed"})
+}
+
+// mailOn turns email on in the API with sender and a full configuration.
+func mailOn(sender mail.Sender) func(*native.Deps) {
+	return func(d *native.Deps) {
+		d.Email = email.New(nil, email.Options{
+			Sender: sender, BaseURL: "http://localhost:8080", Logger: quiet,
+			SMTP: config.SMTP{
+				Host: "smtp.example.com", Port: 587, TLS: config.SMTPStartTLS,
+				Username: "yalkos", Password: "smtp-password-123", From: "yalkos@example.com",
+			},
+		})
+	}
+}
+
+const emailSettingsQuery = `{ emailSettings { enabled host port tls usernameSet from baseUrl baseUrlIsLocal } }`
+
+func TestEmailSettingsForbiddenForMember(t *testing.T) {
+	s := newServerWith(t, mailOn(failingSender{}))
+	owner := ownerBrowser(t, s)
+	member := userBrowser(t, s, owner, "MEMBER")
+	if r := member.do(emailSettingsQuery, nil); r.code() != "FORBIDDEN" {
+		t.Errorf("member emailSettings: %s", r.raw)
+	}
+	if r := member.do(`mutation { sendTestEmail { ok } }`, nil); r.code() != "FORBIDDEN" {
+		t.Errorf("member sendTestEmail: %s", r.raw)
+	}
+
+	admin := userBrowser(t, s, owner, "ADMIN")
+	r := admin.do(emailSettingsQuery, nil)
+	want := `{"emailSettings":{"enabled":true,"host":"smtp.example.com","port":587,"tls":"STARTTLS","usernameSet":true,` +
+		`"from":"yalkos@example.com","baseUrl":"http://localhost:8080","baseUrlIsLocal":true}}`
+	if len(r.Errors) > 0 || string(mustJSON(t, r.Data)) != want {
+		t.Errorf("admin emailSettings: %s", r.raw)
+	}
+	if strings.Contains(r.raw, "smtp-password-123") {
+		t.Errorf("emailSettings shows the password: %s", r.raw)
+	}
+
+	// API keys carry their user's role: an admin's key may, a member's may not.
+	apiKey := func(b *client) *client {
+		r := b.do(`mutation { createApiKey(name: "bot") { key } }`, nil)
+		return s.apiClient(t, r.str(t, "createApiKey", "key"))
+	}
+	adminKey, memberKey := apiKey(admin), apiKey(member)
+	if r := adminKey.do(emailSettingsQuery, nil); len(r.Errors) > 0 || string(mustJSON(t, r.Data)) != want {
+		t.Errorf("admin key emailSettings: %s", r.raw)
+	}
+	r = adminKey.do(`mutation { sendTestEmail { ok sentTo error } }`, nil)
+	if len(r.Errors) > 0 || !strings.Contains(r.raw, `"ok":false`) || !strings.HasPrefix(r.str(t, "sendTestEmail", "sentTo"), "user") {
+		t.Errorf("admin key sendTestEmail: %s", r.raw)
+	}
+	if r := memberKey.do(emailSettingsQuery, nil); r.code() != "FORBIDDEN" {
+		t.Errorf("member key emailSettings: %s", r.raw)
+	}
+	if r := memberKey.do(`mutation { sendTestEmail { ok } }`, nil); r.code() != "FORBIDDEN" {
+		t.Errorf("member key sendTestEmail: %s", r.raw)
+	}
+}
+
+func TestSendTestEmailResult(t *testing.T) {
+	s := newServerWith(t, mailOn(failingSender{}))
+	owner := ownerBrowser(t, s)
+	r := owner.do(`mutation { sendTestEmail { ok sentTo error } }`, nil)
+	want := `{"sendTestEmail":{"ok":false,"sentTo":"owner@example.com","error":"smtp auth: 535 5.7.8 Authentication failed"}}`
+	if len(r.Errors) > 0 || string(mustJSON(t, r.Data)) != want {
+		t.Fatalf("sendTestEmail: %s", r.raw)
+	}
+
+	ok := newServerWith(t, mailOn(&recordingSender{}))
+	r = ownerBrowser(t, ok).do(`mutation { sendTestEmail { ok sentTo error } }`, nil)
+	if want := `{"sendTestEmail":{"ok":true,"sentTo":"owner@example.com","error":null}}`; string(mustJSON(t, r.Data)) != want {
+		t.Fatalf("sendTestEmail that went out: %s", r.raw)
+	}
+
+	off := newServer(t)
+	offOwner := ownerBrowser(t, off)
+	if r := offOwner.do(`mutation { sendTestEmail { ok } }`, nil); r.code() != "EMAIL_NOT_CONFIGURED" {
+		t.Errorf("sendTestEmail with email off: %s", r.raw)
+	}
+	r = offOwner.do(emailSettingsQuery, nil)
+	want = `{"emailSettings":{"enabled":false,"host":null,"port":null,"tls":null,"usernameSet":false,` +
+		`"from":null,"baseUrl":"http://yalkos.test","baseUrlIsLocal":false}}`
+	if string(mustJSON(t, r.Data)) != want {
+		t.Errorf("emailSettings with email off: %s", r.raw)
+	}
+
+	// The sixth test email in ten minutes is refused.
+	for range 4 {
+		owner.do(`mutation { sendTestEmail { ok } }`, nil)
+	}
+	if r := owner.do(`mutation { sendTestEmail { ok } }`, nil); r.code() != "RATE_LIMITED" {
+		t.Errorf("sixth sendTestEmail: %s", r.raw)
+	}
+}
+
+// recordingSender accepts every message.
+type recordingSender struct{}
+
+func (*recordingSender) Send(context.Context, mail.Message) error { return nil }
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

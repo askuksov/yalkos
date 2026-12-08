@@ -5,6 +5,7 @@ import { LabelsSettingsPage } from '../features/labels/LabelsSettingsPage'
 import { MilestonePage } from '../features/milestones/MilestonePage'
 import { MilestonesPage } from '../features/milestones/MilestonesPage'
 import { ApiKeysPage } from '../pages/ApiKeysPage'
+import { EmailSettingsPage } from '../pages/EmailSettingsPage'
 import { ForgotPasswordPage } from '../pages/ForgotPasswordPage'
 import { IntegrationPage } from '../pages/IntegrationPage'
 import { IntegrationsPage } from '../pages/IntegrationsPage'
@@ -64,6 +65,7 @@ export const routes: RouteObject[] = [
           { path: 'settings/webhooks/:id', element: <AdminOnly><WebhookPage /></AdminOnly> },
           { path: 'settings/integrations', element: <AdminOnly><IntegrationsPage /></AdminOnly> },
           { path: 'settings/integrations/:id', element: <AdminOnly><IntegrationPage /></AdminOnly> },
+          { path: 'settings/email', element: <AdminOnly><EmailSettingsPage /></AdminOnly> },
           { path: '*', element: <NotFound what="page" /> },
         ],
       },

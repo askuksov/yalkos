@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"strings"
 	"sync"
 	"time"
 
@@ -174,7 +173,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 			return err
 		}
 		mailer.SetQueue(mailQueue)
-		if isLocalHost(baseURL.Hostname()) {
+		if mailer.Settings().BaseURLLocal {
 			logger.Warn("links in emails point to a local address; set BASE_URL", slog.String("base_url", baseURL.String()))
 		}
 		// Hourly: waiting messages whose job is gone are failed, finished
@@ -194,7 +193,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		NativeGraphQL: native.NewHandler(native.Deps{
 			Accounts: accounts, Projects: projects, Issues: issues, Audit: audit.New(pool),
 			Milestones: milestones, Labels: labels, Comments: comments, Attachments: attachments,
-			Timeline: timeline.New(pool), Webhooks: webhooks, Git: gits, BaseURL: baseURL.String(), Logger: logger,
+			Timeline: timeline.New(pool), Webhooks: webhooks, Git: gits, Email: mailer, BaseURL: baseURL.String(), Logger: logger,
 		}),
 		LinearGraphQL: linear.NewHandler(linear.Deps{
 			Accounts: accounts, Projects: projects, Issues: issues, Milestones: milestones,
@@ -300,17 +299,6 @@ func stopQueue(q queueStopper, soft, hard time.Duration, logger *slog.Logger) {
 	if err := q.StopAndCancel(ctx); err != nil {
 		logger.Error("delivery queue hard stop failed", slog.String("error", err.Error()))
 	}
-}
-
-// isLocalHost reports whether host is "localhost", a loopback address or an
-// unspecified one (0.0.0.0, ::): links built from such a base URL work only
-// on the server itself, if at all.
-func isLocalHost(host string) bool {
-	if strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 }
 
 // newServer builds the HTTP server with connection timeouts, so slow or idle
