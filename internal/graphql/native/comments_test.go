@@ -1,6 +1,7 @@
 package native_test
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 
@@ -8,7 +9,7 @@ import (
 )
 
 func TestCommentURLUsesBaseURL(t *testing.T) {
-	s := newServerWith(t, func(d *native.Deps) { d.BaseURL = "https://yalkos.example/" })
+	s := newServerWith(t, func(d *native.Deps) { d.BaseURL = &url.URL{Scheme: "https", Host: "yalkos.example", Path: "/"} })
 	owner := ownerBrowser(t, s)
 	p := createProject(t, owner, "ENG", "Engineering")
 	w := createProject(t, owner, "WEB", "Web")
@@ -32,17 +33,12 @@ func TestCommentURLUsesBaseURL(t *testing.T) {
 	}
 	owner.do(`query($i: String!) { issue(id: $i) { timeline(first: 10) { nodes { ... on Comment { url } } } } }`,
 		map[string]any{"i": i.ID}).decode(t, "issue", &tl)
-	found := false
-	for _, n := range tl.Timeline.Nodes {
-		if n.URL != "" {
-			found = true
-			if want := "https://yalkos.example/issue/WEB-1#comment-" + c.ID; n.URL != want {
-				t.Errorf("after move url = %q, want %q", n.URL, want)
-			}
-		}
+	// The timeline holds the creation entry, the comment, then the move entry.
+	if len(tl.Timeline.Nodes) < 2 {
+		t.Fatalf("timeline = %+v, want the comment as its second node", tl)
 	}
-	if !found {
-		t.Fatalf("no comment in timeline: %+v", tl)
+	if want := "https://yalkos.example/issue/WEB-1#comment-" + c.ID; tl.Timeline.Nodes[1].URL != want {
+		t.Errorf("after move url = %q, want %q", tl.Timeline.Nodes[1].URL, want)
 	}
 }
 

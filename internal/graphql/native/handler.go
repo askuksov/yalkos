@@ -5,7 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"strings"
+	"net/url"
 
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/extension"
@@ -24,6 +24,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/timeline"
 	"github.com/askuksov/yalkos/internal/domain/webhook"
 	"github.com/askuksov/yalkos/internal/graphql/gqlerr"
+	"github.com/askuksov/yalkos/internal/webhook/linearpayload"
 )
 
 // Deps are the services behind the native API.
@@ -42,7 +43,7 @@ type Deps struct {
 	// Email sends the test email and shows the email configuration.
 	Email *email.Service
 	// BaseURL is the public URL of the app (BASE_URL), used in links.
-	BaseURL string
+	BaseURL *url.URL
 	Logger  *slog.Logger
 }
 
@@ -54,7 +55,7 @@ func NewHandler(d Deps) http.Handler {
 		Accounts: d.Accounts, Projects: d.Projects, Issues: d.Issues, Audit: d.Audit,
 		Milestones: d.Milestones, Labels: d.Labels, Comments: d.Comments, Attachments: d.Attachments,
 		Timeline: d.Timeline, Webhooks: d.Webhooks, Git: d.Git, Email: d.Email,
-		BaseURL: strings.TrimSuffix(d.BaseURL, "/"), Logger: logger,
+		BaseURL: linearpayload.BaseURL(d.BaseURL), Logger: logger,
 	}, Complexity: complexity()}))
 	srv.AddTransport(transport.POST{})
 	srv.Use(extension.Introspection{})
