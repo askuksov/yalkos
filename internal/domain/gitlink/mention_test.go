@@ -78,6 +78,67 @@ func TestFinderCapsMentions(t *testing.T) {
 	}
 }
 
+func TestFinderCapsMentionsWithURLs(t *testing.T) {
+	const base = "http://y.test"
+	f := gitlink.NewFinder(base)
+	var parts []string
+	for i := 1; i <= 99; i++ {
+		parts = append(parts, fmt.Sprintf("YAL-%d", i))
+	}
+	for i := 1; i <= 3; i++ {
+		parts = append(parts, fmt.Sprintf("%s/issue/ENG-%d", base, i))
+	}
+	got := f.Find(strings.Join(parts, " "), gitlink.SourcePRBody)
+	if len(got) != 100 {
+		t.Fatalf("got %d mentions, want 100", len(got))
+	}
+	for i, m := range got[:99] {
+		if m.Key != "YAL" || m.Number != i+1 {
+			t.Fatalf("mention %d is %s-%d, want YAL-%d", i, m.Key, m.Number, i+1)
+		}
+	}
+	if last := got[99]; last.Kind != gitlink.MentionIssue || last.Key != "ENG" || last.Number != 1 {
+		t.Fatalf("last mention = %+v, want the first URL (ENG-1)", last)
+	}
+}
+
+func TestFinderCapsInterleaved(t *testing.T) {
+	const base = "http://y.test"
+	f := gitlink.NewFinder(base)
+	var parts, want []string
+	for i := 1; i <= 80; i++ {
+		parts = append(parts, fmt.Sprintf("YAL-%d", i), fmt.Sprintf("%s/issue/ENG-%d", base, i))
+		want = append(want, fmt.Sprintf("YAL-%d", i), fmt.Sprintf("ENG-%d", i))
+	}
+	got := f.Find(strings.Join(parts, " "), gitlink.SourcePRBody)
+	if len(got) != 100 {
+		t.Fatalf("got %d mentions, want 100", len(got))
+	}
+	for i, m := range got {
+		if id := fmt.Sprintf("%s-%d", m.Key, m.Number); id != want[i] {
+			t.Fatalf("mention %d is %s, want %s: order of appearance lost", i, id, want[i])
+		}
+	}
+}
+
+func TestFinderCapsURLsOnly(t *testing.T) {
+	const base = "http://y.test"
+	f := gitlink.NewFinder(base)
+	var parts []string
+	for i := 1; i <= 150; i++ {
+		parts = append(parts, fmt.Sprintf("%s/issue/ENG-%d", base, i))
+	}
+	got := f.Find(strings.Join(parts, " "), gitlink.SourcePRBody)
+	if len(got) != 100 {
+		t.Fatalf("got %d mentions, want 100", len(got))
+	}
+	for i, m := range got {
+		if m.Kind != gitlink.MentionIssue || m.Key != "ENG" || m.Number != i+1 {
+			t.Fatalf("mention %d = %+v, want ENG-%d: the first URLs in text order", i, m, i+1)
+		}
+	}
+}
+
 func TestFinderCompilesOnce(t *testing.T) {
 	const text = "Fix YAL-6"
 	f := gitlink.NewFinder("http://y.test")

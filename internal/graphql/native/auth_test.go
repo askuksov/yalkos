@@ -111,7 +111,7 @@ func testDeps(t *testing.T, pool *pgxpool.Pool, accounts *account.Service) nativ
 		Comments: comment.New(pool, issues, attachments, time.Now), Attachments: attachments,
 		Timeline: timeline.New(pool), Webhooks: webhooks, Git: gitlink.New(pool, gitlink.Options{BaseURL: "http://yalkos.test"}),
 		Email:   email.New(pool, email.Options{BaseURL: "http://yalkos.test", Logger: quiet}),
-		BaseURL: "http://yalkos.test", Logger: quiet,
+		BaseURL: &url.URL{Scheme: "http", Host: "yalkos.test"}, Logger: quiet,
 	}
 }
 

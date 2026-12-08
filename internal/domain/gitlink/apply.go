@@ -99,7 +99,7 @@ func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error 
 		return errors.New("payload has no events")
 	}
 	for _, ev := range events {
-		if err := s.applyEvent(ctx, tx, e.ConnectionID, p, ev); err != nil {
+		if err := s.applyEvent(ctx, tx, e.ConnectionID, p, ev, now); err != nil {
 			return err
 		}
 	}
@@ -108,9 +108,9 @@ func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error 
 	return tx.FinishGitEvent(ctx, q.FinishGitEventParams{ID: id, Status: statusProcessed, Repository: &repoName, Now: &now})
 }
 
-// applyEvent stores one parsed event of a connection.
-func (s *Service) applyEvent(ctx context.Context, tx *q.Queries, connID uuid.UUID, p githost.Provider, ev githost.Event) error {
-	now := s.opts.Now()
+// applyEvent stores one parsed event of a connection; now is the time of the
+// whole apply.
+func (s *Service) applyEvent(ctx context.Context, tx *q.Queries, connID uuid.UUID, p githost.Provider, ev githost.Event, now time.Time) error {
 	repoID, err := tx.UpsertGitRepository(ctx, q.UpsertGitRepositoryParams{
 		ConnectionID: connID, ExternalID: cleanText(ev.Repo.ExternalID, maxTitle), FullName: cleanText(ev.Repo.FullName, maxTitle),
 		Url: cleanText(ev.Repo.URL, maxText), Now: now,
@@ -118,7 +118,7 @@ func (s *Service) applyEvent(ctx context.Context, tx *q.Queries, connID uuid.UUI
 	if err != nil {
 		return fmt.Errorf("upsert repository: %w", err)
 	}
-	a := applier{s: s, tx: tx, repo: repoID, repoURL: ev.Repo.URL, provider: p}
+	a := applier{s: s, tx: tx, repo: repoID, repoURL: ev.Repo.URL, provider: p, now: now}
 	switch ev.Kind {
 	case githost.KindPush, githost.KindBranchCreate:
 		return a.push(ctx, ev)
@@ -147,14 +147,14 @@ type applier struct {
 	repo     uuid.UUID
 	repoURL  string
 	provider githost.Provider
+	now      time.Time // one reading of the clock for the whole apply
 }
 
 func (a applier) push(ctx context.Context, ev githost.Event) error {
-	now := a.s.opts.Now()
 	name, head := branchName(ev.Branch), cleanText(ev.HeadSHA, maxSHALen)
 	branchID, err := a.tx.UpsertGitBranch(ctx, q.UpsertGitBranchParams{
 		RepositoryID: a.repo, Name: name, HeadSha: head,
-		Url: cleanText(a.provider.BranchURL(a.repoURL, ev.Branch), maxText), Now: now,
+		Url: cleanText(a.provider.BranchURL(a.repoURL, ev.Branch), maxText), Now: a.now,
 	})
 	if err != nil {
 		return fmt.Errorf("upsert branch: %w", err)
@@ -171,7 +171,7 @@ func (a applier) push(ctx context.Context, ev githost.Event) error {
 	for _, c := range ev.Commits {
 		at := c.At
 		if at.IsZero() {
-			at = now
+			at = a.now
 		}
 		title, _, _ := strings.Cut(c.Message, "\n")
 		id, err := a.tx.InsertGitCommit(ctx, q.InsertGitCommitParams{
@@ -263,9 +263,8 @@ type target struct{ branch, commit, pr *uuid.UUID }
 // link resolves mentions to issues, milestones and comments and links the
 // object to each; mentions of nothing are dropped.
 func (a applier) link(ctx context.Context, t target, ms []Mention) error {
-	now := a.s.opts.Now()
 	for _, m := range ms {
-		p := q.InsertGitLinkParams{BranchID: t.branch, CommitID: t.commit, PullRequestID: t.pr, Source: string(m.Source), Now: now}
+		p := q.InsertGitLinkParams{BranchID: t.branch, CommitID: t.commit, PullRequestID: t.pr, Source: string(m.Source), Now: a.now}
 		var err error
 		switch m.Kind {
 		case MentionIssue:
