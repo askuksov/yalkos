@@ -14,7 +14,8 @@ import (
 
 const completeGitPullRequestHeads = `-- name: CompleteGitPullRequestHeads :exec
 UPDATE git_pull_requests SET head_sha = $1::text
-WHERE repository_id = $2 AND head_branch = $3 AND length(head_sha) < 40
+WHERE repository_id = $2 AND head_branch = $3
+  AND length(head_sha) >= 7 AND length(head_sha) < length($1::text)
   AND starts_with($1::text, head_sha)
 `
 
@@ -25,7 +26,8 @@ type CompleteGitPullRequestHeadsParams struct {
 }
 
 // Gives the pull requests of a branch that hold an abbreviated head the full
-// one, when it starts with that head.
+// one (SHA-1 or SHA-256), when it starts with that head. A head shorter than 7
+// characters, an empty one included, is no reliable start of a commit.
 func (q *Queries) CompleteGitPullRequestHeads(ctx context.Context, arg CompleteGitPullRequestHeadsParams) error {
 	_, err := q.db.Exec(ctx, completeGitPullRequestHeads, arg.FullSha, arg.RepositoryID, arg.Name)
 	return err
@@ -916,6 +918,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (repository_id, number) DO UPDATE
 SET title = excluded.title, state = excluded.state, head_branch = excluded.head_branch,
     head_sha = CASE
+        WHEN excluded.head_sha = '' THEN git_pull_requests.head_sha
         WHEN length(excluded.head_sha) < length(git_pull_requests.head_sha) AND excluded.head_sha <> ''
              AND starts_with(git_pull_requests.head_sha, excluded.head_sha)
         THEN git_pull_requests.head_sha
@@ -937,7 +940,8 @@ type UpsertGitPullRequestParams struct {
 }
 
 // An abbreviated head that starts the stored full one names the same commit:
-// the full one is kept, so its CI runs are still found.
+// the full one is kept, so its CI runs are still found. An empty head (a
+// GitLab webhook without its last commit) keeps the stored one.
 func (q *Queries) UpsertGitPullRequest(ctx context.Context, arg UpsertGitPullRequestParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, upsertGitPullRequest,
 		arg.RepositoryID,

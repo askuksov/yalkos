@@ -186,3 +186,57 @@ func TestBitbucketKeepsResolvedHeadOnLateEvent(t *testing.T) {
 		t.Fatalf("after an event for the new commit head = %q, want %q", got, b)
 	}
 }
+
+func bbPush(branch, sha string) map[string]any {
+	return map[string]any{"repository": bitbucketRepo, "push": map[string]any{"changes": []any{
+		map[string]any{"old": nil, "new": map[string]any{"type": "branch", "name": branch, "target": map[string]any{"hash": sha}}},
+	}}}
+}
+
+func bbPullRequest(number int, branch, sha string) map[string]any {
+	return map[string]any{"repository": bitbucketRepo, "pullrequest": map[string]any{
+		"id": number, "title": "t", "state": "OPEN", "updated_on": "2026-12-05T10:00:00+00:00",
+		"source": map[string]any{"branch": map[string]any{"name": branch}, "commit": map[string]any{"hash": sha}},
+	}}
+}
+
+// A head shorter than seven characters is no reliable start of a commit: a
+// push whose head begins with it does not complete it, and a pull request
+// event that comes after the push does not either.
+func TestPullRequestHeadBelowMinimumNotCompleted(t *testing.T) {
+	h := newHookEnv(t)
+	c, secret, err := h.svc.Create(context.Background(), h.users.Admin, gitlink.CreateInput{Name: "bb", Provider: gitlink.ProviderBitbucket})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const full = "abc12f0ca3d65c7f6654eea129d6bf0cf0ee08e1"
+	h.sendBitbucket(t, c, secret, "pullrequest:created", bbPullRequest(1, "early", "abc12"))
+	h.sendBitbucket(t, c, secret, "repo:push", bbPush("early", full))
+	h.sendBitbucket(t, c, secret, "repo:push", bbPush("late", full))
+	h.sendBitbucket(t, c, secret, "pullrequest:created", bbPullRequest(2, "late", "abc12"))
+	for _, n := range []int{1, 2} {
+		if got, _ := h.pullRequestHead(t, n); got != "abc12" {
+			t.Errorf("pull request %d: head = %q, want abc12", n, got)
+		}
+	}
+}
+
+// A repository with SHA-256 object names has 64-character heads: they are as
+// full as a SHA-1 head and complete an abbreviated one.
+func TestPullRequestHeadCompletedBySHA256Push(t *testing.T) {
+	h := newHookEnv(t)
+	c, secret, err := h.svc.Create(context.Background(), h.users.Admin, gitlink.CreateInput{Name: "bb", Provider: gitlink.ProviderBitbucket})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const full = "d3022fc0ca3d65c7f6654eea129d6bf0cf0ee08e1a2b3c4d5e6f708192a3b4c5"
+	h.sendBitbucket(t, c, secret, "pullrequest:created", bbPullRequest(1, "early", full[:12]))
+	h.sendBitbucket(t, c, secret, "repo:push", bbPush("early", full))
+	h.sendBitbucket(t, c, secret, "repo:push", bbPush("late", full))
+	h.sendBitbucket(t, c, secret, "pullrequest:created", bbPullRequest(2, "late", full[:12]))
+	for _, n := range []int{1, 2} {
+		if got, _ := h.pullRequestHead(t, n); got != full {
+			t.Errorf("pull request %d: head = %q, want %q", n, got, full)
+		}
+	}
+}

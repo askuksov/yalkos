@@ -289,6 +289,33 @@ func TestMergeRequestMapping(t *testing.T) {
 	}
 }
 
+// A merge request without its last commit still has a state to apply: the
+// head is empty and the stored one stays. Without a source branch it is broken.
+func TestMergeRequestWithoutLastCommit(t *testing.T) {
+	body := string(fixture(t, "mr_closed.json"))
+	start, end := strings.Index(body, `"last_commit": {`), strings.Index(body, `"action"`)
+	if start < 0 || end < start {
+		t.Fatal("fixture has no last_commit")
+	}
+	for name, mr := range map[string]string{
+		"null":    body[:start] + `"last_commit": null,` + "\n    " + body[end:],
+		"missing": body[:start] + body[end:],
+		"empty":   body[:start] + `"last_commit": {},` + "\n    " + body[end:],
+	} {
+		evs, err := provider(t).Parse("Merge Request Hook", []byte(mr))
+		if err != nil || len(evs) != 1 || evs[0].PR == nil {
+			t.Fatalf("%s: evs = %+v, err = %v", name, evs, err)
+		}
+		if pr := evs[0].PR; pr.HeadSHA != "" || pr.State != githost.PRClosed || pr.HeadBranch != "feature/booking-validation" {
+			t.Errorf("%s: pr = %+v, want closed with an empty head", name, pr)
+		}
+	}
+	noBranch := strings.Replace(body, `"source_branch": "feature/booking-validation"`, `"source_branch": ""`, 1)
+	if _, err := provider(t).Parse("Merge Request Hook", []byte(noBranch)); err == nil || errors.Is(err, githost.ErrIgnored) {
+		t.Errorf("no source branch: err = %v, want an error", err)
+	}
+}
+
 func TestPipelineMapping(t *testing.T) {
 	run := func(status, extra string) []byte {
 		return []byte(`{"object_kind":"pipeline","project":{"id":1,"path_with_namespace":"a/b","web_url":"http://h/a/b/"},` +

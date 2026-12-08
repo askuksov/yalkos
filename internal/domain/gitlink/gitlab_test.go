@@ -94,3 +94,70 @@ func TestCIFinalStatusKeptOnTie(t *testing.T) {
 		t.Fatalf("run = %q %q, want running with the later url", s, u)
 	}
 }
+
+// sendGitLab receives one GitLab delivery of an event type and applies it.
+func (h *hookEnv) sendGitLab(t *testing.T, conn gitlink.Connection, secret, eventType string, payload map[string]any) {
+	t.Helper()
+	h.n++
+	payload["project"] = map[string]any{"id": 1, "web_url": "https://gitlab.test/acme/app", "path_with_namespace": "acme/app"}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr := http.Header{
+		"X-Gitlab-Event": {eventType}, "X-Gitlab-Token": {secret},
+		"Idempotency-Key": {fmt.Sprint("gl-", h.n)},
+	}
+	if res, err := h.svc.Receive(context.Background(), conn.ID, hdr, body); err != nil || res != gitlink.Accepted {
+		t.Fatalf("Receive = %v, %v", res, err)
+	}
+	h.applyQueued(t)
+}
+
+// glMergeRequest is a merge request delivery; a nil lastCommit is a null one.
+func glMergeRequest(state, action, updatedAt string, lastCommit any) map[string]any {
+	return map[string]any{"object_kind": "merge_request", "object_attributes": map[string]any{
+		"iid": 3, "title": "Do it", "state": state, "action": action, "source_branch": "eng-1-feat",
+		"url": "https://gitlab.test/acme/app/-/merge_requests/3", "updated_at": updatedAt, "last_commit": lastCommit,
+	}}
+}
+
+func glPush(branch, sha string) map[string]any {
+	return map[string]any{"object_kind": "push", "ref": "refs/heads/" + branch, "after": sha}
+}
+
+func (h *hookEnv) pullRequestHead(t *testing.T, number int) (head, state string) {
+	t.Helper()
+	if err := h.pool.QueryRow(context.Background(), `SELECT head_sha, state FROM git_pull_requests WHERE number = $1`, number).Scan(&head, &state); err != nil {
+		t.Fatal(err)
+	}
+	return head, state
+}
+
+// Closing or merging a merge request whose webhook has no last commit is
+// applied: the state changes and the stored head stays.
+func TestGitLabMergeRequestWithoutLastCommitKeepsHead(t *testing.T) {
+	h := newHookEnv(t)
+	c, secret := h.gitlabConnection(t)
+	const head = "e59094b8de0f2f91abbe4760a52d9137260252d8"
+	h.sendGitLab(t, c, secret, "Merge Request Hook", glMergeRequest("opened", "open", "2026-12-08T10:00:00Z", map[string]any{"id": head}))
+	h.sendGitLab(t, c, secret, "Merge Request Hook", glMergeRequest("closed", "close", "2026-12-08T10:05:00Z", nil))
+	if got, state := h.pullRequestHead(t, 3); got != head || state != "closed" {
+		t.Fatalf("head, state = %q, %q, want %q, closed", got, state, head)
+	}
+	h.sendGitLab(t, c, secret, "Merge Request Hook", glMergeRequest("merged", "merge", "2026-12-08T10:10:00Z", map[string]any{}))
+	if got, state := h.pullRequestHead(t, 3); got != head || state != "merged" {
+		t.Fatalf("head, state = %q, %q, want %q, merged", got, state, head)
+	}
+}
+
+// A head that is empty is not the start of any commit: a push never fills it.
+func TestEmptyPullRequestHeadNotCompletedByPush(t *testing.T) {
+	h := newHookEnv(t)
+	c, secret := h.gitlabConnection(t)
+	h.sendGitLab(t, c, secret, "Merge Request Hook", glMergeRequest("opened", "open", "2026-12-08T10:00:00Z", nil))
+	h.sendGitLab(t, c, secret, "Push Hook", glPush("eng-1-feat", "e59094b8de0f2f91abbe4760a52d9137260252d8"))
+	if got, _ := h.pullRequestHead(t, 3); got != "" {
+		t.Fatalf("head = %q, want empty", got)
+	}
+}

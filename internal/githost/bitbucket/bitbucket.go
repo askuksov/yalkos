@@ -349,7 +349,9 @@ func parseStatus(body []byte) (githost.Event, error) {
 	}
 	if sha == "" {
 		href := strings.TrimSuffix(cs.Links.Commit.Href, "/")
-		sha = href[strings.LastIndex(href, "/")+1:]
+		if last := href[strings.LastIndex(href, "/")+1:]; isCommitHash(last) {
+			sha = last
+		}
 	}
 	if sha == "" || cs.Key == "" {
 		return githost.Event{}, errors.New("payload has no commit status")
@@ -370,4 +372,18 @@ func parseStatus(body []byte) (githost.Event, error) {
 		ExternalID: sha + ":" + cs.Key, Name: name, CommitSHA: sha, URL: cs.URL,
 		Kind: githost.CIKindStatus, Status: status, UpdatedAt: updated,
 	}}, nil
+}
+
+// isCommitHash tells a hexadecimal commit hash of 7 to 64 characters (an
+// abbreviated or a full SHA-1 or SHA-256 name) from any other path segment.
+func isCommitHash(s string) bool {
+	if len(s) < 7 || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
 }
