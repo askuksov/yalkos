@@ -20,11 +20,10 @@ func init() { githost.Register("github", Provider{}) }
 // Provider implements githost.Provider for GitHub.
 type Provider struct{}
 
-// handled lists the event types Parse reads (a ping is read to be logged as
-// ignored). A push already says whether a
+// handled lists the event types Parse reads. A push already says whether a
 // branch was created or deleted and carries its head, so create and delete
-// events are left out.
-var handled = map[string]bool{"push": true, "pull_request": true, "workflow_run": true, "status": true, "ping": true}
+// events are left out. A ping is logged on receipt (see IsPing).
+var handled = map[string]bool{"push": true, "pull_request": true, "workflow_run": true, "status": true}
 
 // prActions are the pull request actions that change what Yalkos shows;
 // closed is decided by the merged flag.
@@ -75,6 +74,10 @@ func (Provider) BranchURL(repoURL, branch string) string {
 
 // Handles reports the event types Parse reads.
 func (Provider) Handles(eventType string) bool { return handled[eventType] }
+
+// IsPing reports a ping, which GitHub sends when a webhook is created or
+// tested.
+func (Provider) IsPing(eventType string) bool { return eventType == "ping" }
 
 type repository struct {
 	ID       int64  `json:"id"`
@@ -180,6 +183,8 @@ func parse(eventType string, body []byte) (githost.Event, error) {
 	case "status":
 		return parseStatus(body)
 	case "ping":
+		// Receive logs pings without queuing them; this reads one queued
+		// before it did.
 		return githost.Event{}, githost.Ignore("ping")
 	}
 	return githost.Event{}, githost.Ignore("event type not handled")

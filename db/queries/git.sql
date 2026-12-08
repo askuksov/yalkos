@@ -16,6 +16,11 @@ WHERE c.id = $1;
 -- name: GetGitConnectionForUpdate :one
 SELECT * FROM git_connections WHERE id = $1 FOR UPDATE;
 
+-- name: GetGitConnectionForNoKeyUpdate :one
+-- For edits (Update, RotateSecret), which never change the key: unlike FOR
+-- UPDATE it does not wait for the key share of events being applied.
+SELECT * FROM git_connections WHERE id = $1 FOR NO KEY UPDATE;
+
 -- name: CountGitConnections :one
 SELECT count(*) FROM git_connections;
 
@@ -53,8 +58,9 @@ RETURNING id;
 -- name: LockGitConnectionOfEvent :one
 -- Taken before the event is locked: Delete locks the connection and then its
 -- events (by the cascade), so apply must lock in the same order. No row when
--- the event or its connection is gone. KEY SHARE still conflicts with Delete
--- but not with the updates of TouchGitConnection and Update.
+-- the event or its connection is gone. KEY SHARE conflicts with Delete only,
+-- not with TouchGitConnection or with Update and RotateSecret, which take NO
+-- KEY UPDATE.
 SELECT id FROM git_connections WHERE id = (SELECT connection_id FROM git_events WHERE git_events.id = $1) FOR KEY SHARE;
 
 -- name: GetGitEventForApply :one

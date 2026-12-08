@@ -145,7 +145,7 @@ func (s *Service) change(ctx context.Context, actor account.User, id uuid.UUID, 
 	}
 	var out Connection
 	err := s.inTx(ctx, func(tx *q.Queries) error {
-		cur, err := tx.GetGitConnectionForUpdate(ctx, id)
+		cur, err := tx.GetGitConnectionForNoKeyUpdate(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNotFound
 		}

@@ -75,6 +75,21 @@ func (l *Limiter) Take(user uuid.UUID) Result {
 	return r
 }
 
+// Refund gives back one token taken by Take, for a request that left no
+// trace after all. A full bucket stays full; an unknown user is left alone.
+func (l *Limiter) Refund(user uuid.UUID) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b := l.buckets[user]
+	if b == nil {
+		return
+	}
+	b.full = b.full.Add(-l.interval)
+	if now := l.now(); b.full.Before(now) {
+		b.full = now
+	}
+}
+
 // sweep drops buckets idle for over an hour (they are full again), at most
 // once a minute.
 func (l *Limiter) sweep(now time.Time) {
