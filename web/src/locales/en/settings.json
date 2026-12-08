@@ -20,6 +20,7 @@
     "inviteRole": "Role",
     "inviteEmail": "Email",
     "inviteEmailHint": "Optional: the link is emailed to this address.",
+    "inviteEmailHintOff": "Optional: saved for the invite page; email is not configured.",
     "createInvite": "Create invite link",
     "inviteLink": "Send this link (valid 7 days, single use):",
     "inviteSent": "Invite sent to {{email}}",

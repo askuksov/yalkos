@@ -331,6 +331,8 @@ type SetupInput struct {
 
 type SetupStatus struct {
 	Needed bool `json:"needed"`
+	// True when the server can send email (invites, password reset links).
+	EmailEnabled bool `json:"emailEnabled"`
 }
 
 type StateTypeComparator struct {

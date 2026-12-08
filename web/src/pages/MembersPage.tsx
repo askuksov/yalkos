@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { PageHeader } from '../app/PageHeader'
 import st from '../app/settings.module.css'
 import { errorMessage, request } from '../api/client'
-import { useViewer } from '../api/hooks'
+import { useEmailEnabled, useViewer } from '../api/hooks'
 import {
   CreateInviteMutation, InvitesQuery, MembersQuery, RevokeInviteMutation, SetMemberDisabledMutation,
   UpdateMemberRoleMutation,
@@ -21,6 +21,7 @@ export function MembersPage() {
   const me = useViewer().data
   const isOwner = me?.role === 'OWNER'
   const isAdmin = isOwner || me?.role === 'ADMIN'
+  const emailEnabled = useEmailEnabled()
   const members = useQuery({ queryKey: ['members'], queryFn: () => request(MembersQuery) })
   const invites = useQuery({
     queryKey: ['invites'],
@@ -138,7 +139,7 @@ export function MembersPage() {
                 {t('members.createInvite')}
               </Button>
             </form>
-            <p id={emailHintId} className={st.hint}>{t('members.inviteEmailHint')}</p>
+            <p id={emailHintId} className={st.hint}>{emailEnabled ? t('members.inviteEmailHint') : t('members.inviteEmailHintOff')}</p>
             {created && (
               <div className={st.banner} data-stack="">
                 {created.sentTo && <p role="status">{t('members.inviteSent', { email: created.sentTo })}</p>}

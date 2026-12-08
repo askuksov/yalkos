@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -359,6 +360,97 @@ func TestInviteQueryPublic(t *testing.T) {
 	r = anon.do(query, map[string]any{"t": "bogus"})
 	if len(r.Errors) > 0 || string(r.Data["invite"]) != "null" {
 		t.Errorf("bogus token: %s", r.raw)
+	}
+}
+
+func TestSetupStatusEmailEnabled(t *testing.T) {
+	s := newServer(t)
+	anon := s.browser(t)
+	if r := anon.do(`{ setupStatus { emailEnabled } }`, nil); !strings.Contains(r.raw, `"emailEnabled":false`) {
+		t.Fatalf("without a mailer: %s", r.raw)
+	}
+	s.svc.SetMailer(queueMailer{})
+	if r := anon.do(`{ setupStatus { emailEnabled } }`, nil); !strings.Contains(r.raw, `"emailEnabled":true`) {
+		t.Fatalf("with a mailer: %s", r.raw)
+	}
+}
+
+// resetMailer is a mailer that is on and keeps the reset links it is given.
+type resetMailer struct{ links chan string }
+
+func (resetMailer) Enabled() bool { return true }
+
+func (m resetMailer) Queue(_ context.Context, _ pgx.Tx, _ *q.Queries, o email.Outgoing) (bool, error) {
+	m.links <- resetLinkIn.FindString(o.Message.Text)
+	return true, nil
+}
+
+var resetLinkIn = regexp.MustCompile(`http://yalkos\.test/reset-password/[A-Za-z0-9_-]+`)
+
+const requestReset = `mutation($e: String!) { requestPasswordReset(email: $e) }`
+
+func TestResetPasswordSetsCookie(t *testing.T) {
+	s := newServer(t)
+	owner := ownerBrowser(t, s)
+	m := resetMailer{links: make(chan string, 1)}
+	s.svc.SetMailer(m)
+
+	anon := s.browser(t)
+	if r := anon.do(requestReset, map[string]any{"e": "owner@example.com"}); len(r.Errors) > 0 || string(r.Data["requestPasswordReset"]) != "true" {
+		t.Fatalf("requestPasswordReset: %s", r.raw)
+	}
+	s.svc.WaitBackground()
+	var link string
+	select {
+	case link = <-m.links:
+	default:
+		t.Fatal("no reset email queued")
+	}
+	token := link[strings.LastIndex(link, "/")+1:]
+
+	const valid = `query($t: String!) { passwordReset(token: $t) }`
+	if r := anon.do(valid, map[string]any{"t": token}); string(r.Data["passwordReset"]) != "true" {
+		t.Fatalf("passwordReset: %s", r.raw)
+	}
+	if r := anon.do(valid, map[string]any{"t": "bogus"}); len(r.Errors) > 0 || string(r.Data["passwordReset"]) != "false" {
+		t.Fatalf("passwordReset of a bogus token: %s", r.raw)
+	}
+	const reset = `mutation($t: String!, $p: String!) { resetPassword(token: $t, password: $p) { email } }`
+	if r := anon.do(reset, map[string]any{"t": token, "p": "new-owner-password"}); r.str(t, "resetPassword", "email") != "owner@example.com" {
+		t.Fatalf("resetPassword: %s", r.raw)
+	}
+	if r := anon.do(`{ viewer { email } }`, nil); r.str(t, "viewer", "email") != "owner@example.com" {
+		t.Fatalf("viewer after reset: %s", r.raw)
+	}
+	if r := owner.do(`{ viewer { email } }`, nil); r.code() != "AUTHENTICATION_ERROR" {
+		t.Errorf("session from before the reset: %s", r.raw)
+	}
+	r := s.browser(t).do(reset, map[string]any{"t": token, "p": "other-password"})
+	if r.code() != "RESET_LINK_INVALID" || r.Errors[0].Message != "This password reset link is invalid or has expired." {
+		t.Errorf("second use: %s", r.raw)
+	}
+}
+
+func TestRequestPasswordResetUnknownEmail(t *testing.T) {
+	s := newServer(t)
+	ownerBrowser(t, s)
+	anon := s.browser(t)
+	r := anon.do(requestReset, map[string]any{"e": "nobody@example.com"})
+	if r.code() != "EMAIL_NOT_CONFIGURED" || r.Errors[0].Message != "Email is not configured on this server." {
+		t.Errorf("without a mailer: %s", r.raw)
+	}
+
+	m := resetMailer{links: make(chan string, 1)}
+	s.svc.SetMailer(m)
+	if r := anon.do(requestReset, map[string]any{"e": "nobody@example.com"}); len(r.Errors) > 0 || string(r.Data["requestPasswordReset"]) != "true" {
+		t.Fatalf("unknown email: %s", r.raw)
+	}
+	s.svc.WaitBackground()
+	if len(m.links) != 0 {
+		t.Error("an email was queued for an unknown address")
+	}
+	if r := anon.do(requestReset, map[string]any{"e": "nope"}); r.code() != "INVALID_INPUT" || r.field() != "email" {
+		t.Errorf("invalid email: %s", r.raw)
 	}
 }
 

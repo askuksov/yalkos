@@ -2,7 +2,7 @@ import { graphql } from '../gql'
 
 export const SetupStatusQuery = graphql(`
   query SetupStatus {
-    setupStatus { needed }
+    setupStatus { needed emailEnabled }
   }
 `)
 
@@ -39,6 +39,24 @@ export const AcceptInviteMutation = graphql(`
 export const InviteByTokenQuery = graphql(`
   query InviteByToken($token: String!) {
     invite(token: $token) { email role expiresAt }
+  }
+`)
+
+export const RequestPasswordResetMutation = graphql(`
+  mutation RequestPasswordReset($email: String!) {
+    requestPasswordReset(email: $email)
+  }
+`)
+
+export const PasswordResetQuery = graphql(`
+  query PasswordReset($token: String!) {
+    passwordReset(token: $token)
+  }
+`)
+
+export const ResetPasswordMutation = graphql(`
+  mutation ResetPassword($token: String!, $password: String!) {
+    resetPassword(token: $token, password: $password) { id }
   }
 `)
 

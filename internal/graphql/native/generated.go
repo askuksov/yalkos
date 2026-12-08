@@ -323,6 +323,8 @@ type ComplexityRoot struct {
 		ReorderMilestones         func(childComplexity int, projectID string, milestoneIds []string) int
 		ReorderStates             func(childComplexity int, projectID string, stateIds []string) int
 		ReprocessGitEvent         func(childComplexity int, id string) int
+		RequestPasswordReset      func(childComplexity int, email string) int
+		ResetPassword             func(childComplexity int, token string, password string) int
 		RevokeAPIKey              func(childComplexity int, id string) int
 		RevokeInvite              func(childComplexity int, id string) int
 		RotateGitConnectionSecret func(childComplexity int, id string) int
@@ -395,6 +397,7 @@ type ComplexityRoot struct {
 		Limits         func(childComplexity int) int
 		Members        func(childComplexity int) int
 		Milestone      func(childComplexity int, id string) int
+		PasswordReset  func(childComplexity int, token string) int
 		Project        func(childComplexity int, id string) int
 		Projects       func(childComplexity int, includeArchived *bool, first *int, after *string, last *int, before *string) int
 		SetupStatus    func(childComplexity int) int
@@ -404,7 +407,8 @@ type ComplexityRoot struct {
 	}
 
 	SetupStatus struct {
-		Needed func(childComplexity int) int
+		EmailEnabled func(childComplexity int) int
+		Needed       func(childComplexity int) int
 	}
 
 	State struct {
@@ -541,6 +545,8 @@ type MutationResolver interface {
 	Logout(ctx context.Context) (bool, error)
 	ChangePassword(ctx context.Context, current string, next string) (bool, error)
 	AcceptInvite(ctx context.Context, input AcceptInviteInput) (*User, error)
+	RequestPasswordReset(ctx context.Context, email string) (bool, error)
+	ResetPassword(ctx context.Context, token string, password string) (*User, error)
 	CreateInvite(ctx context.Context, role Role, expiresInDays *int, email *string) (*CreatedInvite, error)
 	RevokeInvite(ctx context.Context, id string) (bool, error)
 	UpdateMemberRole(ctx context.Context, userID string, role Role) (*User, error)
@@ -597,6 +603,7 @@ type QueryResolver interface {
 	Members(ctx context.Context) ([]User, error)
 	Invites(ctx context.Context) ([]Invite, error)
 	Invite(ctx context.Context, token string) (*InviteDetails, error)
+	PasswordReset(ctx context.Context, token string) (bool, error)
 	APIKeys(ctx context.Context) ([]APIKey, error)
 	Limits(ctx context.Context) (*Limits, error)
 	GitConnections(ctx context.Context) ([]GitConnection, error)
@@ -1983,6 +1990,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ReprocessGitEvent(childComplexity, args["id"].(string)), true
+	case "Mutation.requestPasswordReset":
+		if e.ComplexityRoot.Mutation.RequestPasswordReset == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_requestPasswordReset_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RequestPasswordReset(childComplexity, args["email"].(string)), true
+	case "Mutation.resetPassword":
+		if e.ComplexityRoot.Mutation.ResetPassword == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_resetPassword_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ResetPassword(childComplexity, args["token"].(string), args["password"].(string)), true
 	case "Mutation.revokeApiKey":
 		if e.ComplexityRoot.Mutation.RevokeAPIKey == nil {
 			break
@@ -2434,6 +2463,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Milestone(childComplexity, args["id"].(string)), true
+	case "Query.passwordReset":
+		if e.ComplexityRoot.Query.PasswordReset == nil {
+			break
+		}
+
+		args, err := ec.field_Query_passwordReset_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.PasswordReset(childComplexity, args["token"].(string)), true
 	case "Query.project":
 		if e.ComplexityRoot.Query.Project == nil {
 			break
@@ -2486,6 +2526,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Webhooks(childComplexity), true
 
+	case "SetupStatus.emailEnabled":
+		if e.ComplexityRoot.SetupStatus.EmailEnabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SetupStatus.EmailEnabled(childComplexity), true
 	case "SetupStatus.needed":
 		if e.ComplexityRoot.SetupStatus.Needed == nil {
 			break
@@ -3653,6 +3699,8 @@ type CreatedApiKey {
 
 type SetupStatus {
   needed: Boolean!
+  "True when the server can send email (invites, password reset links)."
+  emailEnabled: Boolean!
 }
 
 type Query {
@@ -3663,6 +3711,8 @@ type Query {
   invites: [Invite!]!
   "Public: the invite behind a link; null when it is unknown, used, revoked or expired."
   invite(token: String!): InviteDetails
+  "Public: whether a password reset link can still be used."
+  passwordReset(token: String!): Boolean!
   apiKeys: [ApiKey!]!
 }
 
@@ -3687,6 +3737,10 @@ type Mutation {
   logout: Boolean!
   changePassword(current: String!, next: String!): Boolean!
   acceptInvite(input: AcceptInviteInput!): User!
+  "Public: emails a password reset link when the address belongs to an active account. The answer is the same either way."
+  requestPasswordReset(email: String!): Boolean!
+  "Public: sets a new password with a reset link, ends the user's other sessions and signs in."
+  resetPassword(token: String!, password: String!): User!
   "With email, the invite remembers the address and, when email is set up, sends the link to it."
   createInvite(role: Role!, expiresInDays: Int = 7, email: String): CreatedInvite!
   revokeInvite(id: ID!): Boolean!
@@ -4345,6 +4399,8 @@ func (ec *executionContext) childFields_SetupStatus(ctx context.Context, field g
 	switch field.Name {
 	case "needed":
 		return ec.fieldContext_SetupStatus_needed(ctx, field)
+	case "emailEnabled":
+		return ec.fieldContext_SetupStatus_emailEnabled(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SetupStatus", field.Name)
 }
@@ -5349,6 +5405,42 @@ func (ec *executionContext) field_Mutation_reprocessGitEvent_args(ctx context.Co
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_requestPasswordReset_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "email",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["email"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_resetPassword_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "token",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["token"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "password",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["password"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_revokeApiKey_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -5816,6 +5908,20 @@ func (ec *executionContext) field_Query_milestone_args(ctx context.Context, rawA
 		return nil, err
 	}
 	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_passwordReset_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "token",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["token"] = arg0
 	return args, nil
 }
 
@@ -10391,6 +10497,94 @@ func (ec *executionContext) fieldContext_Mutation_acceptInvite(ctx context.Conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_requestPasswordReset(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_requestPasswordReset(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RequestPasswordReset(ctx, fc.Args["email"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_requestPasswordReset(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_requestPasswordReset_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_resetPassword(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_resetPassword(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ResetPassword(ctx, fc.Args["token"].(string), fc.Args["password"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *User) graphql.Marshaler {
+			return ec.marshalNUser2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐUser(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_resetPassword(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_User(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_resetPassword_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_createInvite(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -13082,6 +13276,50 @@ func (ec *executionContext) fieldContext_Query_invite(ctx context.Context, field
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_passwordReset(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_passwordReset(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().PasswordReset(ctx, fc.Args["token"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_passwordReset(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_passwordReset_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_apiKeys(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -13678,6 +13916,29 @@ func (ec *executionContext) _SetupStatus_needed(ctx context.Context, field graph
 	)
 }
 func (ec *executionContext) fieldContext_SetupStatus_needed(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SetupStatus", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _SetupStatus_emailEnabled(ctx context.Context, field graphql.CollectedField, obj *SetupStatus) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SetupStatus_emailEnabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EmailEnabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SetupStatus_emailEnabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("SetupStatus", field, false, false, "Boolean")
 }
 
@@ -19348,6 +19609,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "requestPasswordReset":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_requestPasswordReset(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "resetPassword":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_resetPassword(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "createInvite":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_createInvite(ctx, field)
@@ -19979,6 +20254,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_invite(ctx, field)
 				})
+		case "passwordReset":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_passwordReset(ctx, field)
+				})
 		case "apiKeys":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -20101,6 +20382,11 @@ func (ec *executionContext) _SetupStatus(ctx context.Context, sel ast.SelectionS
 			out.Values[i] = graphql.MarshalString("SetupStatus")
 		case "needed":
 			out.Values[i] = ec._SetupStatus_needed(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "emailEnabled":
+			out.Values[i] = ec._SetupStatus_emailEnabled(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

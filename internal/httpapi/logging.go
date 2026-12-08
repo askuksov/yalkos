@@ -21,10 +21,16 @@ func (r *statusRecorder) WriteHeader(code int) {
 // Unwrap lets http.ResponseController reach the connection (read deadlines, flushing).
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
-// logPath hides secrets carried in URL paths (invite tokens).
+// secretPaths are the page routes whose last segment is a secret token.
+var secretPaths = []string{"/invite/", "/reset-password/"}
+
+// logPath hides secrets carried in URL paths (invite and password reset
+// tokens).
 func logPath(p string) string {
-	if strings.HasPrefix(p, "/invite/") {
-		return "/invite/[redacted]"
+	for _, prefix := range secretPaths {
+		if strings.HasPrefix(p, prefix) {
+			return prefix + "[redacted]"
+		}
 	}
 	return p
 }
@@ -33,7 +39,8 @@ func logPath(p string) string {
 func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		// Invite links carry a secret token in the path; keep it out of referrers.
+		// Invite and password reset links carry a secret token in the path;
+		// keep it out of referrers.
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)

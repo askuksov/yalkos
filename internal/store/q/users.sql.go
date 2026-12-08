@@ -158,6 +158,29 @@ func (q *Queries) ListUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]User, 
 	return items, nil
 }
 
+const lockUser = `-- name: LockUser :one
+SELECT id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at FROM users WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// Serializes the password reset changes of one user: callers lock the user
+// before they touch the user's password resets.
+func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, lockUser, id)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Email,
+		&i.Name,
+		&i.PasswordHash,
+		&i.Role,
+		&i.Disabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const setUserDisabled = `-- name: SetUserDisabled :one
 UPDATE users SET disabled = $2, updated_at = now() WHERE id = $1 RETURNING id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at
 `

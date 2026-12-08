@@ -5,6 +5,7 @@ import { LabelsSettingsPage } from '../features/labels/LabelsSettingsPage'
 import { MilestonePage } from '../features/milestones/MilestonePage'
 import { MilestonesPage } from '../features/milestones/MilestonesPage'
 import { ApiKeysPage } from '../pages/ApiKeysPage'
+import { ForgotPasswordPage } from '../pages/ForgotPasswordPage'
 import { IntegrationPage } from '../pages/IntegrationPage'
 import { IntegrationsPage } from '../pages/IntegrationsPage'
 import { InvitePage } from '../pages/InvitePage'
@@ -16,6 +17,7 @@ import { ProjectBoardPage } from '../pages/ProjectBoardPage'
 import { ProjectIssuesPage } from '../pages/ProjectIssuesPage'
 import { ProjectsPage } from '../pages/ProjectsPage'
 import { ProjectSettingsPage } from '../pages/ProjectSettingsPage'
+import { ResetPasswordPage } from '../pages/ResetPasswordPage'
 import { SetupPage } from '../pages/SetupPage'
 import { WebhookPage } from '../pages/WebhookPage'
 import { WebhooksPage } from '../pages/WebhooksPage'
@@ -30,6 +32,8 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/setup', element: <SetupPage /> },
       { path: '/login', element: <LoginPage /> },
+      { path: '/forgot-password', element: <ForgotPasswordPage /> },
+      { path: '/reset-password/:token', element: <ResetPasswordPage /> },
       { path: '/invite/:token', element: <InvitePage /> },
       {
         element: (

@@ -23,3 +23,8 @@ UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1;
 
 -- name: ListUsersByIDs :many
 SELECT * FROM users WHERE id = ANY(@ids::uuid[]);
+
+-- name: LockUser :one
+-- Serializes the password reset changes of one user: callers lock the user
+-- before they touch the user's password resets.
+SELECT * FROM users WHERE id = $1 FOR NO KEY UPDATE;
