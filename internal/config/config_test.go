@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"log/slog"
 	"net/netip"
 	"strings"
@@ -210,6 +211,133 @@ func TestTrustedProxies(t *testing.T) {
 			want := `TRUSTED_PROXIES: "` + tc.item + `" is not an IP address or CIDR range`
 			if err == nil || err.Error() != want {
 				t.Errorf("err = %v, want %s", err, want)
+			}
+		})
+	}
+}
+
+func TestLoadSMTP(t *testing.T) {
+	const host, from = "mail.example.com", "yalkos@example.com"
+	prev := readFile
+	t.Cleanup(func() { readFile = prev })
+	readFile = func(name string) ([]byte, error) {
+		switch name {
+		case "/run/secrets/x":
+			return []byte("s3cret\n"), nil
+		case "/run/secrets/crlf":
+			return []byte("s3cret\r\n"), nil
+		case "/run/secrets/cr":
+			return []byte("s3cret\r"), nil
+		case "/run/secrets/two":
+			return []byte("s3cret\n\n"), nil
+		}
+		return nil, errors.New("open " + name + ": no such file or directory")
+	}
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want SMTP
+		err  string
+	}{
+		{name: "off", env: map[string]string{}, want: SMTP{}},
+		{
+			name: "defaults",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": from},
+			want: SMTP{Host: host, Port: 587, TLS: SMTPStartTLS, From: from},
+		},
+		{
+			name: "implicit tls port",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_TLS": "tls"},
+			want: SMTP{Host: host, Port: 465, TLS: SMTPImplicitTLS, From: from},
+		},
+		{
+			name: "no tls port",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_TLS": "none"},
+			want: SMTP{Host: host, Port: 25, TLS: SMTPNoTLS, From: from},
+		},
+		{
+			name: "explicit port wins",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_TLS": "tls", "SMTP_PORT": "2525"},
+			want: SMTP{Host: host, Port: 2525, TLS: SMTPImplicitTLS, From: from},
+		},
+		{
+			name: "from with display name kept as given",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": "Yalkos <yalkos@example.com>"},
+			want: SMTP{Host: host, Port: 587, TLS: SMTPStartTLS, From: "Yalkos <yalkos@example.com>"},
+		},
+		{
+			name: "credentials",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_USERNAME": "u", "SMTP_PASSWORD": "p"},
+			want: SMTP{Host: host, Port: 587, TLS: SMTPStartTLS, Username: "u", Password: "p", From: from},
+		},
+		{
+			name: "password file",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_USERNAME": "u", "SMTP_PASSWORD_FILE": "/run/secrets/x"},
+			want: SMTP{Host: host, Port: 587, TLS: SMTPStartTLS, Username: "u", Password: "s3cret", From: from},
+		},
+		{
+			name: "password file crlf",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_USERNAME": "u", "SMTP_PASSWORD_FILE": "/run/secrets/crlf"},
+			want: SMTP{Host: host, Port: 587, TLS: SMTPStartTLS, Username: "u", Password: "s3cret", From: from},
+		},
+		{
+			name: "password file trims one newline only",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_USERNAME": "u", "SMTP_PASSWORD_FILE": "/run/secrets/two"},
+			want: SMTP{Host: host, Port: 587, TLS: SMTPStartTLS, Username: "u", Password: "s3cret\n", From: from},
+		},
+		{
+			name: "password file keeps lone carriage return",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_USERNAME": "u", "SMTP_PASSWORD_FILE": "/run/secrets/cr"},
+			want: SMTP{Host: host, Port: 587, TLS: SMTPStartTLS, Username: "u", Password: "s3cret\r", From: from},
+		},
+		{name: "bad tls", env: map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_TLS": "ssl"}, err: "SMTP_TLS must be starttls, tls or none"},
+		{name: "port zero", env: map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_PORT": "0"}, err: "SMTP_PORT must be a port number from 1 to 65535"},
+		{name: "port too big", env: map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_PORT": "70000"}, err: "SMTP_PORT must be a port number from 1 to 65535"},
+		{name: "port not a number", env: map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_PORT": "abc"}, err: "SMTP_PORT must be a port number from 1 to 65535"},
+		{name: "from missing", env: map[string]string{"SMTP_HOST": host}, err: "SMTP_FROM is required when SMTP_HOST is set"},
+		{name: "from invalid", env: map[string]string{"SMTP_HOST": host, "SMTP_FROM": "not an address"}, err: `SMTP_FROM: "not an address" is not an email address`},
+		{name: "username without password", env: map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_USERNAME": "u"}, err: "SMTP_USERNAME and SMTP_PASSWORD go together"},
+		{name: "password without username", env: map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_PASSWORD": "p"}, err: "SMTP_USERNAME and SMTP_PASSWORD go together"},
+		{
+			name: "credentials without tls",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_TLS": "none", "SMTP_USERNAME": "u", "SMTP_PASSWORD": "p"},
+			err:  "SMTP_TLS=none cannot be used with SMTP_USERNAME: credentials would be sent unencrypted",
+		},
+		{
+			name: "password and file",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_USERNAME": "u", "SMTP_PASSWORD": "p", "SMTP_PASSWORD_FILE": "/run/secrets/x"},
+			err:  "set SMTP_PASSWORD or SMTP_PASSWORD_FILE, not both",
+		},
+		{
+			name: "password file unreadable",
+			env:  map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_USERNAME": "u", "SMTP_PASSWORD_FILE": "/run/secrets/missing"},
+			err:  "SMTP_PASSWORD_FILE: open /run/secrets/missing: no such file or directory",
+		},
+		{name: "port without host", env: map[string]string{"SMTP_PORT": "25"}, err: "SMTP_PORT is set but SMTP_HOST is empty"},
+		{name: "tls without host", env: map[string]string{"SMTP_TLS": "tls", "SMTP_PORT": "25"}, err: "SMTP_TLS is set but SMTP_HOST is empty"},
+		{name: "from without host", env: map[string]string{"SMTP_FROM": from}, err: "SMTP_FROM is set but SMTP_HOST is empty"},
+		{name: "password file without host", env: map[string]string{"SMTP_PASSWORD_FILE": "/run/secrets/x", "SMTP_FROM": from}, err: "SMTP_PASSWORD_FILE is set but SMTP_HOST is empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := map[string]string{"DATABASE_URL": "postgres://x"}
+			for k, v := range tc.env {
+				e[k] = v
+			}
+			cfg, err := Load(env(e))
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("err = %v, want containing %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.SMTP != tc.want {
+				t.Errorf("SMTP = %+v, want %+v", cfg.SMTP, tc.want)
+			}
+			if got, want := cfg.SMTP.Enabled(), tc.want.Host != ""; got != want {
+				t.Errorf("Enabled() = %v, want %v", got, want)
 			}
 		})
 	}

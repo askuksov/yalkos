@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/mail"
 	"net/netip"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -16,6 +18,41 @@ import (
 // per hour gives an exact refill interval of 3.6 ms per token, so the
 // limiter's bucket capacity equals the limit.
 const MaxAPIRateLimit = 1_000_000
+
+// readFile reads SMTP_PASSWORD_FILE; tests replace it.
+var readFile = os.ReadFile
+
+// SMTPTLS is the transport security of the SMTP connection.
+type SMTPTLS string
+
+const (
+	// SMTPStartTLS connects in plain text and upgrades with STARTTLS (usually port 587).
+	SMTPStartTLS SMTPTLS = "starttls"
+	// SMTPImplicitTLS wraps the connection in TLS from the start (usually port 465).
+	SMTPImplicitTLS SMTPTLS = "tls"
+	// SMTPNoTLS sends everything unencrypted (a local relay; usually port 25).
+	SMTPNoTLS SMTPTLS = "none"
+)
+
+// SMTP is the outgoing mail server configuration.
+type SMTP struct {
+	// Host is the server name (SMTP_HOST); empty turns email off.
+	Host string
+	// Port is the server port (SMTP_PORT, default by TLS mode: 587, 465 or 25).
+	Port int
+	// TLS is the transport security (SMTP_TLS: starttls|tls|none, default starttls).
+	TLS SMTPTLS
+	// Username and Password are the optional login (SMTP_USERNAME, SMTP_PASSWORD
+	// or SMTP_PASSWORD_FILE). The password is never logged.
+	Username string
+	Password string
+	// From is the sender address as given (SMTP_FROM, required with SMTP_HOST);
+	// it parses with net/mail.ParseAddress.
+	From string
+}
+
+// Enabled reports whether an SMTP server is configured.
+func (s SMTP) Enabled() bool { return s.Host != "" }
 
 // Config is the process configuration.
 type Config struct {
@@ -44,6 +81,8 @@ type Config struct {
 	// empty: the header is ignored). A bare address means a single host; host bits
 	// of a range are cleared.
 	TrustedProxies []netip.Prefix
+	// SMTP is the outgoing mail server; email is off when SMTP.Host is empty.
+	SMTP SMTP
 }
 
 // Load reads the configuration through getenv (os.Getenv in production).
@@ -103,7 +142,75 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, err
 		}
 	}
+	cfg.SMTP, err = parseSMTP(getenv)
+	if err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+// parseSMTP reads the SMTP_* variables. Without SMTP_HOST email is off and any
+// other SMTP_* variable is an error, so a forgotten host is not silently ignored.
+func parseSMTP(getenv func(string) string) (SMTP, error) {
+	host := getenv("SMTP_HOST")
+	if host == "" {
+		for _, name := range []string{"SMTP_TLS", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_PASSWORD_FILE", "SMTP_FROM"} {
+			if getenv(name) != "" {
+				return SMTP{}, fmt.Errorf("%s is set but SMTP_HOST is empty", name)
+			}
+		}
+		return SMTP{}, nil
+	}
+	s := SMTP{Host: host, TLS: SMTPStartTLS, Username: getenv("SMTP_USERNAME"), Password: getenv("SMTP_PASSWORD"), From: getenv("SMTP_FROM")}
+	switch v := SMTPTLS(getenv("SMTP_TLS")); v {
+	case "":
+	case SMTPStartTLS, SMTPImplicitTLS, SMTPNoTLS:
+		s.TLS = v
+	default:
+		return SMTP{}, errors.New("SMTP_TLS must be starttls, tls or none")
+	}
+	switch s.TLS {
+	case SMTPImplicitTLS:
+		s.Port = 465
+	case SMTPNoTLS:
+		s.Port = 25
+	default:
+		s.Port = 587
+	}
+	if v := getenv("SMTP_PORT"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 65535 {
+			return SMTP{}, errors.New("SMTP_PORT must be a port number from 1 to 65535")
+		}
+		s.Port = n
+	}
+	if s.From == "" {
+		return SMTP{}, errors.New("SMTP_FROM is required when SMTP_HOST is set")
+	}
+	if _, err := mail.ParseAddress(s.From); err != nil {
+		return SMTP{}, fmt.Errorf("SMTP_FROM: %q is not an email address", s.From)
+	}
+	if file := getenv("SMTP_PASSWORD_FILE"); file != "" {
+		if s.Password != "" {
+			return SMTP{}, errors.New("set SMTP_PASSWORD or SMTP_PASSWORD_FILE, not both")
+		}
+		b, err := readFile(file)
+		if err != nil {
+			return SMTP{}, fmt.Errorf("SMTP_PASSWORD_FILE: %w", err)
+		}
+		// Editors and `echo` add one trailing newline; it is not part of the password.
+		s.Password = string(b)
+		if rest, ok := strings.CutSuffix(s.Password, "\n"); ok {
+			s.Password = strings.TrimSuffix(rest, "\r")
+		}
+	}
+	if (s.Username == "") != (s.Password == "") {
+		return SMTP{}, errors.New("SMTP_USERNAME and SMTP_PASSWORD go together")
+	}
+	if s.TLS == SMTPNoTLS && s.Username != "" {
+		return SMTP{}, errors.New("SMTP_TLS=none cannot be used with SMTP_USERNAME: credentials would be sent unencrypted")
+	}
+	return s, nil
 }
 
 // parseTrustedProxies splits a comma-separated list of IP addresses and CIDR ranges.
