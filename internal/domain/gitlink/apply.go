@@ -1,6 +1,7 @@
 package gitlink
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -129,7 +130,7 @@ func (s *Service) applyEvent(ctx context.Context, tx *q.Queries, connID uuid.UUI
 		r := ev.Run
 		params := q.UpsertGitCIRunParams{
 			RepositoryID: repoID, ExternalID: cleanText(r.ExternalID, maxTitle), Name: cleanText(r.Name, maxTitle),
-			Status: string(r.Status), CommitSha: cleanText(r.CommitSHA, maxSHALen), Url: cleanText(r.URL, maxText),
+			Kind: string(cmp.Or(r.Kind, githost.CIKindRun)), Status: string(r.Status), CommitSha: cleanText(r.CommitSHA, maxSHALen), Url: cleanText(r.URL, maxText),
 			SourceUpdatedAt: r.UpdatedAt,
 		}
 		if r.Legacy {

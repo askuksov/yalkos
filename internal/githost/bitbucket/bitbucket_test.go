@@ -149,7 +149,7 @@ func TestParse(t *testing.T) {
 	wantRun := func(status githost.CIStatus, sha, updated string) *githost.CIRun {
 		return &githost.CIRun{
 			ExternalID: statusSHA + ":mybuildtool", Name: "Unit Tests (Python)", CommitSHA: sha,
-			URL: "https://my-build-tool.com/builds/MY-PROJECT/BUILD-792", Status: status, UpdatedAt: at(updated),
+			URL: "https://my-build-tool.com/builds/MY-PROJECT/BUILD-792", Status: status, UpdatedAt: at(updated), Kind: githost.CIKindStatus,
 		}
 	}
 	cases := []struct {
@@ -231,7 +231,7 @@ func TestStatusMapping(t *testing.T) {
 		"INPROGRESS": githost.CIRunning, "SUCCESSFUL": githost.CIPassed, "FAILED": githost.CIFailed, "STOPPED": githost.CICanceled,
 	} {
 		evs, err := provider(t).Parse("repo:commit_status_created", body(state))
-		if err != nil || len(evs) != 1 || evs[0].Run.Status != want || evs[0].Run.ExternalID != "abc:k" {
+		if err != nil || len(evs) != 1 || evs[0].Run.Status != want || evs[0].Run.ExternalID != "abc:k" || evs[0].Run.Kind != githost.CIKindStatus {
 			t.Errorf("%s: evs = %+v, err = %v, want %s", state, evs, err, want)
 		}
 	}

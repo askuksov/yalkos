@@ -139,11 +139,11 @@ DELETE FROM git_links WHERE pull_request_id = $1;
 
 -- name: UpsertGitCIRun :exec
 -- An older report of the run than the stored one changes nothing.
-INSERT INTO git_ci_runs (repository_id, external_id, name, status, commit_sha, url, source_updated_at)
-VALUES (@repository_id, @external_id, @name, @status, @commit_sha, @url, @source_updated_at)
+INSERT INTO git_ci_runs (repository_id, external_id, name, kind, status, commit_sha, url, source_updated_at)
+VALUES (@repository_id, @external_id, @name, @kind, @status, @commit_sha, @url, @source_updated_at)
 ON CONFLICT (repository_id, external_id) DO UPDATE
-SET name = excluded.name, status = excluded.status, commit_sha = excluded.commit_sha, url = excluded.url,
-    source_updated_at = excluded.source_updated_at
+SET name = excluded.name, kind = excluded.kind, status = excluded.status, commit_sha = excluded.commit_sha,
+    url = excluded.url, source_updated_at = excluded.source_updated_at
 WHERE git_ci_runs.source_updated_at <= excluded.source_updated_at;
 
 -- name: InsertGitLink :exec
@@ -189,12 +189,13 @@ FROM l JOIN git_commits c ON c.id = l.commit_id JOIN git_repositories r ON r.id 
 JOIN git_connections gc ON gc.id = r.connection_id;
 
 -- name: GitCIRunsForCommits :many
--- The newest report of every workflow on the given commits of the given
--- repositories (the caller keeps the pairs it asked for).
-SELECT DISTINCT ON (g.repository_id, g.commit_sha, g.name) g.repository_id, g.commit_sha, g.name, g.status, g.url
+-- The newest report of every workflow run and every commit status on the
+-- given commits of the given repositories (the caller keeps the pairs it
+-- asked for). A status and a run of the same name are two reports.
+SELECT DISTINCT ON (g.repository_id, g.commit_sha, g.kind, g.name) g.repository_id, g.commit_sha, g.name, g.status, g.url
 FROM git_ci_runs g
 WHERE g.repository_id = ANY (@repository_ids::uuid[]) AND g.commit_sha = ANY (@shas::text[])
-ORDER BY g.repository_id, g.commit_sha, g.name, g.source_updated_at DESC, g.id DESC;
+ORDER BY g.repository_id, g.commit_sha, g.kind, g.name, g.source_updated_at DESC, g.id DESC;
 
 -- name: ListGitRepositories :many
 SELECT id, full_name, url, last_event_at FROM git_repositories
@@ -213,9 +214,9 @@ SELECT enabled FROM git_connections WHERE id = $1;
 -- name: UpsertGitCIRunLegacy :exec
 -- A report of the older kind replaces only a strictly older stored report, so
 -- it never overrides a newer kind's report of the same moment.
-INSERT INTO git_ci_runs (repository_id, external_id, name, status, commit_sha, url, source_updated_at)
-VALUES (@repository_id, @external_id, @name, @status, @commit_sha, @url, @source_updated_at)
+INSERT INTO git_ci_runs (repository_id, external_id, name, kind, status, commit_sha, url, source_updated_at)
+VALUES (@repository_id, @external_id, @name, @kind, @status, @commit_sha, @url, @source_updated_at)
 ON CONFLICT (repository_id, external_id) DO UPDATE
-SET name = excluded.name, status = excluded.status, commit_sha = excluded.commit_sha, url = excluded.url,
-    source_updated_at = excluded.source_updated_at
+SET name = excluded.name, kind = excluded.kind, status = excluded.status, commit_sha = excluded.commit_sha,
+    url = excluded.url, source_updated_at = excluded.source_updated_at
 WHERE git_ci_runs.source_updated_at < excluded.source_updated_at;

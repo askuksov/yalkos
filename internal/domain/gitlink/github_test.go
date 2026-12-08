@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/askuksov/yalkos/internal/domain/gitlink"
+	"github.com/askuksov/yalkos/internal/githost"
 	_ "github.com/askuksov/yalkos/internal/githost/github"
 )
 
@@ -71,5 +72,75 @@ func TestGitHubStatusSameContextOneRun(t *testing.T) {
 	}
 	if n := count(t, h.pool, `SELECT count(*) FROM git_events WHERE connection_id = $1 AND status = 'processed'`, c.ID); n != 3 {
 		t.Fatalf("processed events = %d, want 3", n)
+	}
+}
+
+// A commit status and a workflow run may share a name: they are two reports
+// of the commit, and a later status replaces only the earlier status.
+func TestCommitStatusAndWorkflowRunApart(t *testing.T) {
+	h := newHookEnv(t)
+	ctx := context.Background()
+	i := h.issue(t, "ENG")
+	c, secret, err := h.svc.Create(ctx, h.users.Admin, gitlink.CreateInput{Name: "gh", Provider: gitlink.ProviderGitHub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const sha = "6113728f27ae82c7b1a177c8d03f9e96e0adf246"
+	repo := map[string]any{"id": 77, "full_name": "acme/app", "html_url": "https://github.test/acme/app"}
+	send := func(event string, payload map[string]any) {
+		t.Helper()
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.sendGitHub(t, c, secret, event, body)
+	}
+	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	send("push", map[string]any{
+		"ref": "refs/heads/main", "before": "0000000000000000000000000000000000000000", "after": sha,
+		"commits": []any{map[string]any{
+			"id": sha, "message": "ENG-1 work", "timestamp": t0.Format(time.RFC3339),
+			"url": "https://github.test/acme/app/commit/" + sha, "author": map[string]any{"name": "Ann", "username": "ann"},
+		}},
+		"repository": repo, "pusher": map[string]any{"name": "ann"},
+	})
+	status := func(state string, at time.Time) map[string]any {
+		return map[string]any{
+			"sha": sha, "context": "build", "state": state, "updated_at": at.Format(time.RFC3339),
+			"target_url": nil, "repository": repo,
+		}
+	}
+	send("status", status("failure", t0))
+	send("workflow_run", map[string]any{
+		"action": "completed", "repository": repo,
+		"workflow_run": map[string]any{
+			"id": 9, "name": "build", "head_sha": sha, "status": "completed", "conclusion": "success",
+			"html_url": "https://github.test/acme/app/actions/runs/9", "updated_at": t0.Format(time.RFC3339),
+		},
+	})
+	ci := func() *gitlink.CISummary {
+		t.Helper()
+		for _, it := range h.development(t, i.ID) {
+			if it.Kind == gitlink.ItemCommit && it.SHA == sha {
+				return it.CI
+			}
+		}
+		t.Fatalf("commit %s is not in %q", sha, describe(h.development(t, i.ID)))
+		return nil
+	}
+	got := ci()
+	if got == nil || len(got.Runs) != 2 || got.Status != githost.CIFailed {
+		t.Fatalf("ci = %+v, want 2 runs and failed", got)
+	}
+	send("status", status("success", t0.Add(time.Minute)))
+	got = ci()
+	if got == nil || len(got.Runs) != 2 || got.Status != githost.CIPassed {
+		t.Fatalf("ci after the second status = %+v, want 2 runs and passed", got)
+	}
+	if n := count(t, h.pool, `SELECT count(*) FROM git_ci_runs WHERE kind = 'status'`); n != 1 {
+		t.Fatalf("status rows = %d, want 1", n)
+	}
+	if n := count(t, h.pool, `SELECT count(*) FROM git_ci_runs WHERE kind = 'run'`); n != 1 {
+		t.Fatalf("run rows = %d, want 1", n)
 	}
 }
