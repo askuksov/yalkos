@@ -179,6 +179,15 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		// Hourly: waiting messages whose job is gone are failed, finished
 		// messages older than 30 days are removed.
 		go mailer.RunCleanup(ctx, time.Hour, logger)
+	} else {
+		// Nothing sends messages left waiting from a run with email on:
+		// they are failed, so invites do not show them as sending forever.
+		// Their jobs end without sending if email is turned on again.
+		if n, err := mailer.FailUnsendable(ctx, email.ReasonNotConfigured); err != nil {
+			logger.Error("could not fail waiting email messages", slog.String("error", err.Error()))
+		} else if n > 0 {
+			logger.Info("waiting email messages failed: email is not configured", slog.Int64("count", n))
+		}
 	}
 	accounts.SetMailer(mailer)
 	var limiter *ratelimit.Limiter
@@ -215,19 +224,19 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	// The queue runs on a context that a shutdown signal does not cancel:
 	// running deliveries get their time to finish (see stopQueue). Whatever
 	// path leaves Run, the queue is stopped before the pool closes.
-	stopDeliveries := sync.OnceFunc(func() { stopQueue(queue, queueSoftStop, queueHardStop, logger) })
+	stopDeliveries := sync.OnceFunc(func() { stopQueue(queue, "delivery", queueSoftStop, queueHardStop, logger) })
 	if err := queue.Start(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("start delivery queue: %w", err)
 	}
 	defer stopDeliveries()
-	stopGit := sync.OnceFunc(func() { stopQueue(gitQueue, queueSoftStop, queueHardStop, logger) })
+	stopGit := sync.OnceFunc(func() { stopQueue(gitQueue, "git", queueSoftStop, queueHardStop, logger) })
 	if err := gitQueue.Start(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("start git queue: %w", err)
 	}
 	defer stopGit()
 	stopMail := func() {}
 	if mailQueue != nil {
-		stopMail = sync.OnceFunc(func() { stopQueue(mailQueue, queueSoftStop, queueHardStop, logger) })
+		stopMail = sync.OnceFunc(func() { stopQueue(mailQueue, "email", queueSoftStop, queueHardStop, logger) })
 		if err := mailQueue.Start(context.WithoutCancel(ctx)); err != nil {
 			return fmt.Errorf("start email queue: %w", err)
 		}
@@ -285,19 +294,20 @@ type queueStopper interface {
 
 // stopQueue stops taking new jobs and gives running ones soft to finish. If
 // they do not, they are canceled (a canceled attempt is put back and retried
-// later) and waited for up to hard.
-func stopQueue(q queueStopper, soft, hard time.Duration, logger *slog.Logger) {
+// later) and waited for up to hard. name tells the queue apart in the logs.
+func stopQueue(q queueStopper, name string, soft, hard time.Duration, logger *slog.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), soft)
 	defer cancel()
 	err := q.Stop(ctx)
 	if err == nil {
 		return
 	}
-	logger.Warn("delivery queue did not stop in time, canceling running attempts", slog.String("error", err.Error()))
+	logger.Warn("queue did not stop in time, canceling running attempts",
+		slog.String("queue", name), slog.String("error", err.Error()))
 	ctx, cancelHard := context.WithTimeout(context.Background(), hard)
 	defer cancelHard()
 	if err := q.StopAndCancel(ctx); err != nil {
-		logger.Error("delivery queue hard stop failed", slog.String("error", err.Error()))
+		logger.Error("queue hard stop failed", slog.String("queue", name), slog.String("error", err.Error()))
 	}
 }
 

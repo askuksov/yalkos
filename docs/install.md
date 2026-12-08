@@ -117,7 +117,7 @@ docker compose logs app | grep "setup required"
 
 Open the address from the `url` field. The code changes on every restart until setup is done, so use the newest line if you restarted. The link is built from `YALKOS_BASE_URL`: with the default, its host is `localhost`.
 
-After setup, invite people from **Members**. Invite links are single-use and expire after 7 days. There is no email in this version: you send the link yourself.
+After setup, invite people from **Members**. Invite links are single-use and expire after 7 days. Without [email](#email) you send the link yourself; with email configured, an invite can also go straight to an address.
 
 ## Domain and HTTPS
 
@@ -383,7 +383,7 @@ Links in emails use `YALKOS_BASE_URL`; set it to the address people open.
   It prints `ready` and exits 0 when the app is ready.
 - **Version**: `docker compose exec app /yalkos version`.
 - **Restarts**: containers use `restart: unless-stopped`, so they come back after a reboot as long as the Docker service starts at boot (the default after the install script above).
-- **Password reset**. There is no email in this version. Reset a password from the server:
+- **Password reset**. With [email](#email) configured, people reset a forgotten password themselves from the sign-in page. Without email, or when you have access to the server, reset any account's password there:
 
   ```sh
   docker compose exec -T app /yalkos user set-password --email you@example.com <<< 'new-password'

@@ -39,6 +39,13 @@ SET status = 'canceled', body_text = NULL, body_html = NULL, next_attempt_at = N
     finished_at = sqlc.arg(now)::timestamptz
 WHERE id = $1 AND status IN ('pending', 'retrying');
 
+-- name: FailWaitingEmails :execrows
+-- Fails every waiting message at once, with reason as its error.
+UPDATE email_messages
+SET status = 'failed', last_error = sqlc.arg(reason), body_text = NULL, body_html = NULL,
+    next_attempt_at = NULL, finished_at = sqlc.arg(now)::timestamptz
+WHERE status IN ('pending', 'retrying');
+
 -- name: CancelInviteEmails :exec
 UPDATE email_messages
 SET status = 'canceled', body_text = NULL, body_html = NULL, next_attempt_at = NULL, finished_at = now()

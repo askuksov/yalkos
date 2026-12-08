@@ -112,6 +112,27 @@ func (q *Queries) DeleteOldEmails(ctx context.Context, arg DeleteOldEmailsParams
 	return result.RowsAffected(), nil
 }
 
+const failWaitingEmails = `-- name: FailWaitingEmails :execrows
+UPDATE email_messages
+SET status = 'failed', last_error = $1, body_text = NULL, body_html = NULL,
+    next_attempt_at = NULL, finished_at = $2::timestamptz
+WHERE status IN ('pending', 'retrying')
+`
+
+type FailWaitingEmailsParams struct {
+	Reason *string
+	Now    time.Time
+}
+
+// Fails every waiting message at once, with reason as its error.
+func (q *Queries) FailWaitingEmails(ctx context.Context, arg FailWaitingEmailsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, failWaitingEmails, arg.Reason, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getEmailForSend = `-- name: GetEmailForSend :one
 SELECT m.id, m.kind, m.recipient, m.subject, m.body_text, m.body_html, m.status,
     (CASE

@@ -50,6 +50,21 @@ func (s *Service) RecoverInterrupted(ctx context.Context) (int64, error) {
 	return tag.RowsAffected(), nil
 }
 
+// ReasonNotConfigured is the error of messages failed because email is off.
+const ReasonNotConfigured = "email is not configured"
+
+// FailUnsendable fails every waiting message with reason, for a start with
+// email off: nothing would send them, and their invites would show the email
+// as sending forever. If email is turned on later, their old jobs find the
+// messages finished and end without sending.
+func (s *Service) FailUnsendable(ctx context.Context, reason string) (int64, error) {
+	n, err := s.q.FailWaitingEmails(ctx, q.FailWaitingEmailsParams{Reason: &reason, Now: s.opts.Now()})
+	if err != nil {
+		return 0, fmt.Errorf("fail waiting email messages: %w", err)
+	}
+	return n, nil
+}
+
 // RunCleanup fails interrupted messages and deletes old ones now and then
 // every interval until ctx ends.
 func (s *Service) RunCleanup(ctx context.Context, every time.Duration, logger *slog.Logger) {

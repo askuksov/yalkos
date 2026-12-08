@@ -190,6 +190,21 @@ func validateEmail(email string) (string, error) {
 	return email, nil
 }
 
+// bareAddress validates one email address and returns it without a display
+// name: "Bob <bob@example.com>" gives "bob@example.com". A list of addresses
+// is refused.
+func bareAddress(s string) (string, error) {
+	v, err := validateEmail(s)
+	if err != nil {
+		return "", err
+	}
+	a, err := mail.ParseAddress(v)
+	if err != nil {
+		return "", kit.Input("email", kit.ReasonInvalidFormat, "enter a valid email address")
+	}
+	return a.Address, nil
+}
+
 func validateText(field, v string) (string, error) {
 	v = strings.TrimSpace(v)
 	switch n := utf8.RuneCountInString(v); {
