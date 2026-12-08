@@ -196,7 +196,7 @@ type statusPayload struct {
 func (Provider) Parse(eventType string, body []byte) ([]githost.Event, error) {
 	kind, ok := eventKinds[eventType]
 	if !ok {
-		return nil, githost.Ignore("event type not handled")
+		return nil, githost.Ignore(githost.ReasonEventNotHandled)
 	}
 	switch kind {
 	case kindPush:

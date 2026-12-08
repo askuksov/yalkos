@@ -2,6 +2,7 @@
 package gitlab
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -49,7 +50,9 @@ func (Provider) Verify(secret string, h http.Header, _ []byte) bool {
 	if secret == "" || token == "" {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(token), []byte(secret)) == 1
+	// Hashing first makes the compare take the same time for any token length.
+	a, b := sha256.Sum256([]byte(token)), sha256.Sum256([]byte(secret))
+	return subtle.ConstantTimeCompare(a[:], b[:]) == 1
 }
 
 // DeliveryID returns Idempotency-Key, else webhook-id, else X-Gitlab-Event-UUID.
@@ -146,7 +149,7 @@ type pipelinePayload struct {
 func (Provider) Parse(eventType string, body []byte) ([]githost.Event, error) {
 	kind, ok := objectKind[eventType]
 	if !ok {
-		return nil, githost.Ignore("event type not handled")
+		return nil, githost.Ignore(githost.ReasonEventNotHandled)
 	}
 	var head struct {
 		ObjectKind string `json:"object_kind"`
@@ -182,10 +185,12 @@ func decode(body []byte, v any) error {
 	return nil
 }
 
-// parseTime reads RFC 3339 and the two forms older GitLab versions write:
-// "2006-01-02 15:04:05 UTC" and "2006-01-02 15:04:05 +0200".
+// parseTime reads RFC 3339 and the two forms older GitLab versions write: a
+// literal "UTC" ("2016-08-12 15:23:28 UTC") and a numeric offset
+// ("2016-08-12 17:23:28 +0200"). Other zone names are not read: they are
+// ambiguous.
 func parseTime(s string) (time.Time, error) {
-	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05 MST", "2006-01-02 15:04:05 -0700"} {
+	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05 UTC", "2006-01-02 15:04:05 -0700"} {
 		if t, err := time.Parse(layout, s); err == nil {
 			return t, nil
 		}
