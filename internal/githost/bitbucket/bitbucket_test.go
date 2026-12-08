@@ -221,6 +221,27 @@ func TestStatusCommitFromLink(t *testing.T) {
 	}
 }
 
+// The link to the commit stands in for the missing commit object only when
+// it ends with a hash.
+func TestStatusCommitLinkNeedsHexHash(t *testing.T) {
+	link := "http://api.bitbucket.org/2.0/repositories/tk/test/commit/"
+	body := func(last string) []byte {
+		return []byte(strings.Replace(string(fixture(t, "status_created.json")), link+statusSHA, link+last, 1))
+	}
+	for _, last := range []string{"not-a-sha", "zzzzzzzzzzzz", "abc123", strings.Repeat("a", 65), "commits"} {
+		_, err := provider(t).Parse("repo:commit_status_created", body(last))
+		if err == nil || err.Error() != "payload has no commit status" {
+			t.Errorf("segment %q: err = %v, want no commit status", last, err)
+		}
+	}
+	for _, last := range []string{"9fec847784ab", "9FEC847784AB", "abcdef1", strings.Repeat("a", 64)} {
+		evs, err := provider(t).Parse("repo:commit_status_created", body(last))
+		if err != nil || len(evs) != 1 || evs[0].Run == nil || evs[0].Run.CommitSHA != last {
+			t.Errorf("segment %q: evs = %+v, err = %v", last, evs, err)
+		}
+	}
+}
+
 func TestStatusMapping(t *testing.T) {
 	body := func(state string) []byte {
 		return []byte(`{"repository":{"uuid":"{r}","full_name":"a/b","links":{"html":{"href":"https://bitbucket.org/a/b"}}},` +

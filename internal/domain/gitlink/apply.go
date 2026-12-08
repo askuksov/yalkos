@@ -160,7 +160,7 @@ func (a applier) push(ctx context.Context, ev githost.Event) error {
 		return fmt.Errorf("upsert branch: %w", err)
 	}
 	// A pull request event that came before the push holds an abbreviated head.
-	if len(head) == fullSHALen {
+	if isFullSHA(head) {
 		if err := a.tx.CompleteGitPullRequestHeads(ctx, q.CompleteGitPullRequestHeadsParams{RepositoryID: a.repo, Name: name, FullSha: head}); err != nil {
 			return fmt.Errorf("complete pull request heads: %w", err)
 		}
@@ -223,15 +223,25 @@ func (a applier) pullRequest(ctx context.Context, pr *githost.PullRequest) error
 	return a.link(ctx, target{pr: &id}, ms)
 }
 
-// fullSHALen is the length of a full SHA-1 commit hash.
-const fullSHALen = 40
+const (
+	// minHeadLen is the shortest head taken as the start of a commit: a shorter
+	// one (an empty one included) is never completed.
+	minHeadLen = 7
+	// sha1Len and sha256Len are the lengths of a full commit hash.
+	sha1Len   = 40
+	sha256Len = 64
+)
+
+// isFullSHA tells a full commit hash, SHA-1 or SHA-256, from an abbreviated one.
+func isFullSHA(s string) bool { return len(s) == sha1Len || len(s) == sha256Len }
 
 // fullHeadSHA completes an abbreviated head of a pull request (Bitbucket
 // writes 12 characters, CI statuses come with the full hash) from the stored
 // branch it comes from: the branch's head when it starts with the given one.
-// A full hash, an unknown branch or another commit leave the head as it is.
+// A full hash (SHA-1 or SHA-256), a head shorter than minHeadLen, an unknown
+// branch or another commit leave the head as it is.
 func (a applier) fullHeadSHA(ctx context.Context, branch, sha string) (string, error) {
-	if sha == "" || len(sha) >= fullSHALen {
+	if len(sha) < minHeadLen || isFullSHA(sha) {
 		return sha, nil
 	}
 	head, err := a.tx.GetGitBranchHead(ctx, q.GetGitBranchHeadParams{RepositoryID: a.repo, Name: branch})

@@ -99,9 +99,11 @@ SELECT head_sha FROM git_branches WHERE repository_id = @repository_id AND name 
 
 -- name: CompleteGitPullRequestHeads :exec
 -- Gives the pull requests of a branch that hold an abbreviated head the full
--- one, when it starts with that head.
+-- one (SHA-1 or SHA-256), when it starts with that head. A head shorter than 7
+-- characters, an empty one included, is no reliable start of a commit.
 UPDATE git_pull_requests SET head_sha = @full_sha::text
-WHERE repository_id = @repository_id AND head_branch = @name AND length(head_sha) < 40
+WHERE repository_id = @repository_id AND head_branch = @name
+  AND length(head_sha) >= 7 AND length(head_sha) < length(@full_sha::text)
   AND starts_with(@full_sha::text, head_sha);
 
 -- name: DeleteGitBranch :exec
@@ -120,12 +122,14 @@ SELECT id, source_updated_at FROM git_pull_requests WHERE repository_id = @repos
 
 -- name: UpsertGitPullRequest :one
 -- An abbreviated head that starts the stored full one names the same commit:
--- the full one is kept, so its CI runs are still found.
+-- the full one is kept, so its CI runs are still found. An empty head (a
+-- GitLab webhook without its last commit) keeps the stored one.
 INSERT INTO git_pull_requests (repository_id, number, title, state, head_branch, head_sha, url, source_updated_at)
 VALUES (@repository_id, @number, @title, @state, @head_branch, @head_sha, @url, @source_updated_at)
 ON CONFLICT (repository_id, number) DO UPDATE
 SET title = excluded.title, state = excluded.state, head_branch = excluded.head_branch,
     head_sha = CASE
+        WHEN excluded.head_sha = '' THEN git_pull_requests.head_sha
         WHEN length(excluded.head_sha) < length(git_pull_requests.head_sha) AND excluded.head_sha <> ''
              AND starts_with(git_pull_requests.head_sha, excluded.head_sha)
         THEN git_pull_requests.head_sha

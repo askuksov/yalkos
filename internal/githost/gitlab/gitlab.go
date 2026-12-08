@@ -251,8 +251,14 @@ func parseMR(body []byte) (githost.Event, error) {
 	if approvalActions[a.Action] {
 		return githost.Event{}, githost.Ignore("merge request approval")
 	}
-	if a.SourceBranch == "" || a.LastCommit == nil || a.LastCommit.ID == "" {
-		return githost.Event{}, errors.New("payload has no merge request head")
+	if a.SourceBranch == "" {
+		return githost.Event{}, errors.New("payload has no merge request source branch")
+	}
+	// A webhook may come without the last commit (a close or a merge): the
+	// head stays empty, and the one stored before is kept.
+	headSHA := ""
+	if a.LastCommit != nil {
+		headSHA = a.LastCommit.ID
 	}
 	updated, err := parseTime(a.UpdatedAt)
 	if err != nil {
@@ -273,7 +279,7 @@ func parseMR(body []byte) (githost.Event, error) {
 		return githost.Event{}, githost.Ignore("merge request state " + a.State)
 	}
 	return githost.Event{Kind: githost.KindPullRequest, Repo: repo, PR: &githost.PullRequest{
-		Number: a.IID, Title: a.Title, Body: a.Description, HeadBranch: a.SourceBranch, HeadSHA: a.LastCommit.ID,
+		Number: a.IID, Title: a.Title, Body: a.Description, HeadBranch: a.SourceBranch, HeadSHA: headSHA,
 		URL: a.URL, State: state, UpdatedAt: updated,
 	}}, nil
 }
