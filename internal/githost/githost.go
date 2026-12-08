@@ -65,11 +65,23 @@ const (
 	CISkipped  CIStatus = "skipped"
 )
 
-// CIRun is a run of a CI workflow on a commit. Legacy marks a report of an
-// older, coarser kind (Forgejo's action run events): it does not replace a
-// report of the same time.
+// CIKind tells a workflow run from a commit status. A status and a run may
+// have the same name, so they are reported apart.
+type CIKind string
+
+// The kinds of CI report.
+const (
+	CIKindRun    CIKind = "run"
+	CIKindStatus CIKind = "status"
+)
+
+// CIRun is a run of a CI workflow on a commit, or a status a CI system set on
+// it (see Kind; empty means a run). Legacy marks a report of an older, coarser
+// kind (Forgejo's action run events): it does not replace a report of the same
+// time.
 type CIRun struct {
 	ExternalID, Name, CommitSHA, URL string
+	Kind                             CIKind
 	Status                           CIStatus
 	UpdatedAt                        time.Time
 	Legacy                           bool

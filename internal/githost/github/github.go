@@ -332,6 +332,6 @@ func parseStatus(body []byte) (githost.Event, error) {
 	}
 	return githost.Event{Kind: githost.KindCIRun, Repo: repo, Run: &githost.CIRun{
 		ExternalID: "status:" + p.SHA + ":" + p.Context, Name: p.Context, CommitSHA: p.SHA,
-		URL: target, Status: status, UpdatedAt: *p.Updated,
+		URL: target, Kind: githost.CIKindStatus, Status: status, UpdatedAt: *p.Updated,
 	}}, nil
 }

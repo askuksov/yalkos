@@ -72,6 +72,18 @@ func TestRollbackRevertsLatest(t *testing.T) {
 		}
 		return exists
 	}
+	ciKind := func() bool {
+		t.Helper()
+		var exists bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+			WHERE table_name = 'git_ci_runs' AND column_name = 'kind')`).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		return exists
+	}
+	if !ciKind() {
+		t.Error("git_ci_runs.kind is missing after migrating")
+	}
 	if !indexExists() {
 		t.Error("index git_pull_requests_branch is missing after migrating")
 	}
@@ -85,6 +97,22 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if version != latest {
 		t.Errorf("rolled back version = %d, want %d", version, latest)
 	}
+	if ciKind() {
+		t.Error("git_ci_runs.kind still exists after rolling back its migration")
+	}
+	if !tableExists("email_messages") || !tableExists("password_resets") || !inviteEmail() {
+		t.Error("email tables or invites.email are gone after rolling back the CI kind migration")
+	}
+	current, last, err := store.MigrationStatus(ctx, pool, db.Migrations())
+	if err != nil {
+		t.Fatalf("MigrationStatus: %v", err)
+	}
+	if current != latest-1 || last != latest {
+		t.Errorf("status = current %d, latest %d; want %d, %d", current, last, latest-1, latest)
+	}
+	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-1 {
+		t.Fatalf("second Rollback = %d, %v; want %d", version, err, latest-1)
+	}
 	for _, table := range []string{"email_messages", "password_resets"} {
 		if tableExists(table) {
 			t.Errorf("table %s still exists after rolling back the email migration", table)
@@ -96,15 +124,8 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if !indexExists() {
 		t.Error("index git_pull_requests_branch is gone after rolling back the email migration")
 	}
-	current, last, err := store.MigrationStatus(ctx, pool, db.Migrations())
-	if err != nil {
-		t.Fatalf("MigrationStatus: %v", err)
-	}
-	if current != latest-1 || last != latest {
-		t.Errorf("status = current %d, latest %d; want %d, %d", current, last, latest-1, latest)
-	}
-	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-1 {
-		t.Fatalf("second Rollback = %d, %v; want %d", version, err, latest-1)
+	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-2 {
+		t.Fatalf("third Rollback = %d, %v; want %d", version, err, latest-2)
 	}
 	if indexExists() {
 		t.Error("index git_pull_requests_branch still exists after rolling back its migration")
@@ -123,14 +144,14 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if def := constraint("git_events_status_check"); !strings.Contains(def, "limited") {
 		t.Errorf("git_events status check lost limited too early: %s", def)
 	}
-	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-2 {
-		t.Fatalf("third Rollback = %d, %v; want %d", version, err, latest-2)
+	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-3 {
+		t.Fatalf("fourth Rollback = %d, %v; want %d", version, err, latest-3)
 	}
 	if def := constraint("git_events_status_check"); strings.Contains(def, "limited") {
 		t.Errorf("git_events status check still allows limited after rolling back its migration: %s", def)
 	}
-	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-3 {
-		t.Fatalf("fourth Rollback = %d, %v; want %d", version, err, latest-3)
+	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-4 {
+		t.Fatalf("fifth Rollback = %d, %v; want %d", version, err, latest-4)
 	}
 	for table, wantExists := range map[string]bool{"webhooks": true, "river_job": true, "import_sources": true, "git_connections": false, "git_events": false} {
 		if exists := tableExists(table); exists != wantExists {
@@ -144,6 +165,73 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	}
 	if !names {
 		t.Error("audit_events.names is gone after rolling back the git hosting migration")
+	}
+}
+
+// Reports of a commit status are told from workflow runs by the external id
+// each hosting gives them: GitHub's start with "status:", Bitbucket reports
+// only build statuses.
+func TestCIKindBackfill(t *testing.T) {
+	ctx := context.Background()
+	_, pool := testdb.New(t)
+
+	if err := store.Migrate(ctx, pool, db.Migrations()); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	if _, err := store.Rollback(ctx, pool, db.Migrations()); err != nil {
+		t.Fatalf("Rollback: %v", err)
+	}
+	var workspace string
+	if err := pool.QueryRow(ctx, `INSERT INTO workspaces (name) VALUES ('w') RETURNING id::text`).Scan(&workspace); err != nil {
+		t.Fatal(err)
+	}
+	repository := func(provider string) string {
+		t.Helper()
+		var connection, repo string
+		if err := pool.QueryRow(ctx, `INSERT INTO git_connections (workspace_id, provider, name, secret, created_at, updated_at)
+			VALUES ($1, $2, $2, 's', now(), now()) RETURNING id::text`, workspace, provider).Scan(&connection); err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.QueryRow(ctx, `INSERT INTO git_repositories (connection_id, external_id, full_name, url, created_at, updated_at)
+			VALUES ($1, '1', 'a/b', 'https://x.test/a/b', now(), now()) RETURNING id::text`, connection).Scan(&repo); err != nil {
+			t.Fatal(err)
+		}
+		return repo
+	}
+	run := func(repo, externalID string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO git_ci_runs (repository_id, external_id, name, status, commit_sha, url, source_updated_at)
+			VALUES ($1, $2, 'build', 'passed', 'abc', 'https://x.test', now())`, repo, externalID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	github, bitbucket := repository("github"), repository("bitbucket")
+	run(github, "status:abc:build")
+	run(github, "123")
+	run(bitbucket, "abc:key")
+
+	if err := store.Migrate(ctx, pool, db.Migrations()); err != nil {
+		t.Fatalf("second Migrate: %v", err)
+	}
+	got := map[string]string{}
+	rows, err := pool.Query(ctx, `SELECT external_id, kind FROM git_ci_runs`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, kind string
+		if err := rows.Scan(&id, &kind); err != nil {
+			t.Fatal(err)
+		}
+		got[id] = kind
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"status:abc:build": "status", "123": "run", "abc:key": "status"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("kinds = %v, want %v", got, want)
 	}
 }
 

@@ -329,10 +329,10 @@ func (q *Queries) GetGitPullRequestForUpdate(ctx context.Context, arg GetGitPull
 }
 
 const gitCIRunsForCommits = `-- name: GitCIRunsForCommits :many
-SELECT DISTINCT ON (g.repository_id, g.commit_sha, g.name) g.repository_id, g.commit_sha, g.name, g.status, g.url
+SELECT DISTINCT ON (g.repository_id, g.commit_sha, g.kind, g.name) g.repository_id, g.commit_sha, g.name, g.status, g.url
 FROM git_ci_runs g
 WHERE g.repository_id = ANY ($1::uuid[]) AND g.commit_sha = ANY ($2::text[])
-ORDER BY g.repository_id, g.commit_sha, g.name, g.source_updated_at DESC, g.id DESC
+ORDER BY g.repository_id, g.commit_sha, g.kind, g.name, g.source_updated_at DESC, g.id DESC
 `
 
 type GitCIRunsForCommitsParams struct {
@@ -348,8 +348,9 @@ type GitCIRunsForCommitsRow struct {
 	Url          string
 }
 
-// The newest report of every workflow on the given commits of the given
-// repositories (the caller keeps the pairs it asked for).
+// The newest report of every workflow run and every commit status on the
+// given commits of the given repositories (the caller keeps the pairs it
+// asked for). A status and a run of the same name are two reports.
 func (q *Queries) GitCIRunsForCommits(ctx context.Context, arg GitCIRunsForCommitsParams) ([]GitCIRunsForCommitsRow, error) {
 	rows, err := q.db.Query(ctx, gitCIRunsForCommits, arg.RepositoryIds, arg.Shas)
 	if err != nil {
@@ -833,11 +834,11 @@ func (q *Queries) UpsertGitBranch(ctx context.Context, arg UpsertGitBranchParams
 }
 
 const upsertGitCIRun = `-- name: UpsertGitCIRun :exec
-INSERT INTO git_ci_runs (repository_id, external_id, name, status, commit_sha, url, source_updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO git_ci_runs (repository_id, external_id, name, kind, status, commit_sha, url, source_updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (repository_id, external_id) DO UPDATE
-SET name = excluded.name, status = excluded.status, commit_sha = excluded.commit_sha, url = excluded.url,
-    source_updated_at = excluded.source_updated_at
+SET name = excluded.name, kind = excluded.kind, status = excluded.status, commit_sha = excluded.commit_sha,
+    url = excluded.url, source_updated_at = excluded.source_updated_at
 WHERE git_ci_runs.source_updated_at <= excluded.source_updated_at
 `
 
@@ -845,6 +846,7 @@ type UpsertGitCIRunParams struct {
 	RepositoryID    uuid.UUID
 	ExternalID      string
 	Name            string
+	Kind            string
 	Status          string
 	CommitSha       string
 	Url             string
@@ -857,6 +859,7 @@ func (q *Queries) UpsertGitCIRun(ctx context.Context, arg UpsertGitCIRunParams) 
 		arg.RepositoryID,
 		arg.ExternalID,
 		arg.Name,
+		arg.Kind,
 		arg.Status,
 		arg.CommitSha,
 		arg.Url,
@@ -866,11 +869,11 @@ func (q *Queries) UpsertGitCIRun(ctx context.Context, arg UpsertGitCIRunParams) 
 }
 
 const upsertGitCIRunLegacy = `-- name: UpsertGitCIRunLegacy :exec
-INSERT INTO git_ci_runs (repository_id, external_id, name, status, commit_sha, url, source_updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO git_ci_runs (repository_id, external_id, name, kind, status, commit_sha, url, source_updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (repository_id, external_id) DO UPDATE
-SET name = excluded.name, status = excluded.status, commit_sha = excluded.commit_sha, url = excluded.url,
-    source_updated_at = excluded.source_updated_at
+SET name = excluded.name, kind = excluded.kind, status = excluded.status, commit_sha = excluded.commit_sha,
+    url = excluded.url, source_updated_at = excluded.source_updated_at
 WHERE git_ci_runs.source_updated_at < excluded.source_updated_at
 `
 
@@ -878,6 +881,7 @@ type UpsertGitCIRunLegacyParams struct {
 	RepositoryID    uuid.UUID
 	ExternalID      string
 	Name            string
+	Kind            string
 	Status          string
 	CommitSha       string
 	Url             string
@@ -891,6 +895,7 @@ func (q *Queries) UpsertGitCIRunLegacy(ctx context.Context, arg UpsertGitCIRunLe
 		arg.RepositoryID,
 		arg.ExternalID,
 		arg.Name,
+		arg.Kind,
 		arg.Status,
 		arg.CommitSha,
 		arg.Url,

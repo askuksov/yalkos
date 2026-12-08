@@ -264,6 +264,9 @@ func TestParseWorkflowRun(t *testing.T) {
 			Status: want.status, UpdatedAt: at(want.updated),
 		}
 		sameRun(t, file, *ev.Run, wantRun)
+		if ev.Run.Kind == githost.CIKindStatus {
+			t.Errorf("%s: a workflow run has kind %q", file, ev.Run.Kind)
+		}
 	}
 }
 
@@ -310,7 +313,7 @@ func TestParseStatus(t *testing.T) {
 		wantRun := githost.CIRun{
 			ExternalID: "status:" + pushSHA + ":default", Name: "default", CommitSHA: pushSHA,
 			URL:    "https://github.com/Codertocat/Hello-World/commit/" + pushSHA, // target_url is null
-			Status: want, UpdatedAt: at("2019-05-15T15:20:55Z"),
+			Status: want, UpdatedAt: at("2019-05-15T15:20:55Z"), Kind: githost.CIKindStatus,
 		}
 		sameRun(t, file, *ev.Run, wantRun)
 	}
