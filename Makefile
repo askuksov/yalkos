@@ -12,6 +12,7 @@ LDFLAGS := -s -w -X '$(MODULE)/internal/buildinfo.Version=$(VERSION)' \
 YALKOS_DB_PORT     ?= 54320
 YALKOS_PORT        ?= 8080
 YALKOS_WEB_PORT    ?= 5173
+YALKOS_MAIL_PORT   ?= 8025
 # Local development password only; production sets its own (see README).
 YALKOS_DB_PASSWORD ?= yalkos
 
@@ -69,7 +70,7 @@ warn = @printf '$(YELLOW)! %s$(NC)\n' '$(1)'
 ##@ Getting started
 # =============================================================================
 
-dev: up ## Start db, Go server and Vite in Docker (hot reload on save)
+dev: up ## Start db, Go server, Vite and Mailpit in Docker (hot reload on save)
 
 up: ## Build and start the whole development stack in Docker
 	$(call step,Building and starting the development stack)
@@ -78,6 +79,7 @@ up: ## Build and start the whole development stack in Docker
 	@printf '  $(GREEN)App (Vite):$(NC)  http://localhost:$(YALKOS_WEB_PORT)\n'
 	@printf '  $(GREEN)Go server:$(NC)   http://localhost:$(YALKOS_PORT)\n'
 	@printf '  $(GREEN)PostgreSQL:$(NC)  127.0.0.1:$(YALKOS_DB_PORT)\n'
+	@printf '  $(GREEN)Mailpit:$(NC)     http://localhost:$(YALKOS_MAIL_PORT)\n'
 	@printf '\n$(DIM)Everything runs in Docker — no local Go or Node needed.$(NC)\n'
 	@printf '$(DIM)Logs: make logs$(NC)\n\n'
 	$(call done,Development stack is running)

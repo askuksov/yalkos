@@ -2,6 +2,7 @@
 #   db   PostgreSQL (exposed on 127.0.0.1 for `make test` / `make db-shell`)
 #   app  Go server with air live reload (source bind-mounted)
 #   web  Vite dev server with HMR (source bind-mounted)
+#   mail Mailpit: catches every email the app sends (web UI on 127.0.0.1)
 #
 # Use `make dev` instead of calling docker compose directly; see `make help`.
 services:
@@ -31,6 +32,11 @@ services:
       # The browser talks to Vite; the app must answer requests with this origin.
       BASE_URL: http://localhost:${YALKOS_WEB_PORT:-5173}
       DATA_DIR: /data
+      # Every email goes to Mailpit; nothing leaves the machine.
+      SMTP_HOST: mail
+      SMTP_PORT: "1025"
+      SMTP_TLS: none
+      SMTP_FROM: Yalkos <yalkos@localhost>
     volumes:
       - type: bind
         source: ..
@@ -47,6 +53,9 @@ services:
       - type: volume
         source: yalkos-dev-gocache
         target: /root/.cache/go-build
+    depends_on:
+      mail:
+        condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
       interval: 2s
@@ -92,6 +101,11 @@ services:
       timeout: 3s
       retries: 30
       start_period: 60s
+
+  mail:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - "127.0.0.1:${YALKOS_MAIL_PORT:-8025}:8025"
 
 volumes:
   yalkos-dev-gomod:
