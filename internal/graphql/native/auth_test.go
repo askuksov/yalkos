@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/askuksov/yalkos/db"
@@ -25,6 +26,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/email"
 	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
@@ -34,6 +36,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/webhook"
 	"github.com/askuksov/yalkos/internal/graphql/native"
 	"github.com/askuksov/yalkos/internal/store"
+	"github.com/askuksov/yalkos/internal/store/q"
 	"github.com/askuksov/yalkos/internal/testdb"
 	"github.com/askuksov/yalkos/internal/webhook/delivery"
 	"github.com/askuksov/yalkos/internal/webhook/linearpayload"
@@ -302,6 +305,60 @@ func TestInviteAcceptFlow(t *testing.T) {
 	}
 	if r := owner.do(`{ members { email role } }`, nil); !strings.Contains(r.raw, "mia@example.com") {
 		t.Errorf("members: %s", r.raw)
+	}
+}
+
+// queueMailer is a mailer that is on and accepts every message.
+type queueMailer struct{}
+
+func (queueMailer) Enabled() bool { return true }
+
+func (queueMailer) Queue(context.Context, pgx.Tx, *q.Queries, email.Outgoing) (bool, error) {
+	return true, nil
+}
+
+func TestCreateInviteEmailField(t *testing.T) {
+	s := newServer(t)
+	owner := ownerBrowser(t, s)
+	const create = `mutation($e: String) { createInvite(role: MEMBER, email: $e) { emailQueued url invite { email emailStatus } } }`
+
+	r := owner.do(create, map[string]any{"e": "new@example.com"})
+	if len(r.Errors) > 0 || !strings.Contains(r.raw, `"emailQueued":false`) || r.str(t, "createInvite", "invite.email") != "new@example.com" {
+		t.Fatalf("createInvite without SMTP: %s", r.raw)
+	}
+	if r := owner.do(`{ invites { email emailStatus emailError } }`, nil); !strings.Contains(r.raw, `"email":"new@example.com","emailStatus":null,"emailError":null`) {
+		t.Errorf("invites: %s", r.raw)
+	}
+	if r := owner.do(create, map[string]any{"e": "nope"}); r.code() != "INVALID_INPUT" || r.field() != "email" {
+		t.Errorf("invalid email: %s", r.raw)
+	}
+	if r := owner.do(`mutation { createInvite(role: MEMBER) { emailQueued invite { email } } }`, nil); !strings.Contains(r.raw, `"emailQueued":false,"invite":{"email":null}`) {
+		t.Errorf("createInvite without email: %s", r.raw)
+	}
+
+	s.svc.SetMailer(queueMailer{})
+	if r := owner.do(create, map[string]any{"e": "other@example.com"}); !strings.Contains(r.raw, `"emailQueued":true`) {
+		t.Errorf("createInvite with SMTP: %s", r.raw)
+	}
+}
+
+// The accept page reads the invite before anyone signs in.
+func TestInviteQueryPublic(t *testing.T) {
+	s := newServer(t)
+	owner := ownerBrowser(t, s)
+	r := owner.do(`mutation { createInvite(role: ADMIN, email: "new@example.com") { url } }`, nil)
+	inviteURL := r.str(t, "createInvite", "url")
+	token := inviteURL[strings.LastIndex(inviteURL, "/")+1:]
+
+	const query = `query($t: String!) { invite(token: $t) { email role expiresAt } }`
+	anon := s.browser(t)
+	r = anon.do(query, map[string]any{"t": token})
+	if len(r.Errors) > 0 || r.str(t, "invite", "email") != "new@example.com" || r.str(t, "invite", "role") != "ADMIN" || r.str(t, "invite", "expiresAt") == "" {
+		t.Fatalf("invite: %s", r.raw)
+	}
+	r = anon.do(query, map[string]any{"t": "bogus"})
+	if len(r.Errors) > 0 || string(r.Data["invite"]) != "null" {
+		t.Errorf("bogus token: %s", r.raw)
 	}
 }
 

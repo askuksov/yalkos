@@ -36,6 +36,12 @@ export const AcceptInviteMutation = graphql(`
   }
 `)
 
+export const InviteByTokenQuery = graphql(`
+  query InviteByToken($token: String!) {
+    invite(token: $token) { email role expiresAt }
+  }
+`)
+
 export const MembersQuery = graphql(`
   query Members {
     members { id name email role disabled }
@@ -44,13 +50,13 @@ export const MembersQuery = graphql(`
 
 export const InvitesQuery = graphql(`
   query Invites {
-    invites { id role expiresAt }
+    invites { id role expiresAt email emailStatus emailError }
   }
 `)
 
 export const CreateInviteMutation = graphql(`
-  mutation CreateInvite($role: Role!, $days: Int) {
-    createInvite(role: $role, expiresInDays: $days) { url invite { id } }
+  mutation CreateInvite($role: Role!, $days: Int, $email: String) {
+    createInvite(role: $role, expiresInDays: $days, email: $email) { url emailQueued invite { id } }
   }
 `)
 

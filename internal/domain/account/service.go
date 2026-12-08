@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/askuksov/yalkos/internal/auth"
+	"github.com/askuksov/yalkos/internal/domain/email"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
@@ -56,6 +57,7 @@ type Service struct {
 
 	mu        sync.Mutex
 	setupCode string
+	mailer    Mailer
 
 	// Login: 10 failures per (email, client network) per 15 min, and 100 per email per hour.
 	loginPair  *attemptLimiter
@@ -82,6 +84,34 @@ func New(pool *pgxpool.Pool, now func() time.Time, baseURL string) *Service {
 		passwordFails: newAttemptLimiter(10, 15*time.Minute),
 	}
 }
+
+// Mailer is the part of email.Service account uses; nil = email off.
+type Mailer interface {
+	Enabled() bool
+	Queue(ctx context.Context, tx pgx.Tx, db *q.Queries, o email.Outgoing) (bool, error)
+}
+
+// SetMailer sets the outgoing email service; without one, invites are not
+// emailed.
+func (s *Service) SetMailer(m Mailer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mailer = m
+}
+
+// mailerOn returns the mailer when email can be sent, else nil.
+func (s *Service) mailerOn() Mailer {
+	s.mu.Lock()
+	m := s.mailer
+	s.mu.Unlock()
+	if m == nil || !m.Enabled() {
+		return nil
+	}
+	return m
+}
+
+// EmailEnabled reports whether invites can be emailed.
+func (s *Service) EmailEnabled() bool { return s.mailerOn() != nil }
 
 func toUser(u q.User) User {
 	return User{ID: u.ID, Email: u.Email, Name: u.Name, Role: Role(u.Role), Disabled: u.Disabled, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt}

@@ -116,6 +116,8 @@ type CreatedAPIKey struct {
 type CreatedInvite struct {
 	Invite *Invite `json:"invite"`
 	URL    string  `json:"url"`
+	// True when an email with the link was queued to the invite address.
+	EmailQueued bool `json:"emailQueued"`
 }
 
 type DateComparator struct {
@@ -235,6 +237,19 @@ type Invite struct {
 	ID        string    `json:"id"`
 	Role      Role      `json:"role"`
 	CreatedAt time.Time `json:"createdAt"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	// The address the invite is meant for; null when none was given.
+	Email *string `json:"email,omitempty"`
+	// Null when no email was sent for the invite.
+	EmailStatus *EmailStatus `json:"emailStatus,omitempty"`
+	// Why the invite email failed; null unless emailStatus is FAILED.
+	EmailError *string `json:"emailError,omitempty"`
+}
+
+// What the accept page shows before anyone signs in.
+type InviteDetails struct {
+	Email     *string   `json:"email,omitempty"`
+	Role      Role      `json:"role"`
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
@@ -427,6 +442,64 @@ type UserComparator struct {
 	Nin  graphql.Omittable[[]string] `json:"nin,omitempty"`
 	Null graphql.Omittable[*bool]    `json:"null,omitempty"`
 	IsMe graphql.Omittable[*bool]    `json:"isMe,omitempty"`
+}
+
+// How the invite email went. A message waiting for a retry is PENDING.
+type EmailStatus string
+
+const (
+	EmailStatusPending EmailStatus = "PENDING"
+	EmailStatusSent    EmailStatus = "SENT"
+	EmailStatusFailed  EmailStatus = "FAILED"
+)
+
+var AllEmailStatus = []EmailStatus{
+	EmailStatusPending,
+	EmailStatusSent,
+	EmailStatusFailed,
+}
+
+func (e EmailStatus) IsValid() bool {
+	switch e {
+	case EmailStatusPending, EmailStatusSent, EmailStatusFailed:
+		return true
+	}
+	return false
+}
+
+func (e EmailStatus) String() string {
+	return string(e)
+}
+
+func (e *EmailStatus) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = EmailStatus(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid EmailStatus", str)
+	}
+	return nil
+}
+
+func (e EmailStatus) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *EmailStatus) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e EmailStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
 }
 
 type GitCIStatus string

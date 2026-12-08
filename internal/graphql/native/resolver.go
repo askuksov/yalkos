@@ -78,7 +78,14 @@ func userOut(u account.User) *User {
 }
 
 func inviteOut(i account.Invite) *Invite {
-	return &Invite{ID: i.ID.String(), Role: roleOut(i.Role), CreatedAt: i.CreatedAt, ExpiresAt: i.ExpiresAt}
+	return &Invite{
+		ID: i.ID.String(), Role: roleOut(i.Role), CreatedAt: i.CreatedAt, ExpiresAt: i.ExpiresAt,
+		Email: optString(i.Email), EmailStatus: emailStatusOut(i.EmailStatus), EmailError: optString(i.EmailError),
+	}
+}
+
+func inviteDetailsOut(d account.InviteDetails) *InviteDetails {
+	return &InviteDetails{Email: optString(d.Email), Role: roleOut(d.Role), ExpiresAt: d.ExpiresAt}
 }
 
 func apiKeyOut(k account.APIKey) *APIKey {

@@ -177,6 +177,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		// messages older than 30 days are removed.
 		go mailer.RunCleanup(ctx, time.Hour, logger)
 	}
+	accounts.SetMailer(mailer)
 	var limiter *ratelimit.Limiter
 	if cfg.APIRateLimit > 0 {
 		limiter = ratelimit.New(cfg.APIRateLimit, time.Now)
