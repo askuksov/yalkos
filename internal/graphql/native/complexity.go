@@ -127,6 +127,8 @@ func complexity() ComplexityRoot {
 	c.Mutation.Setup = func(child int, _ SetupInput) int { return authCost + child }
 	c.Mutation.AcceptInvite = func(child int, _ AcceptInviteInput) int { return authCost + child }
 	c.Mutation.ChangePassword = func(child int, _, _ string) int { return authCost + child }
+	c.Mutation.ResetPassword = func(child int, _, _ string) int { return authCost + child }
+	c.Mutation.RequestPasswordReset = func(child int, _ string) int { return authCost + child }
 	return c
 }
 

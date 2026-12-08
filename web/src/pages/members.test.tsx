@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.mocked(request).mockReset()
   serve({
     Projects: () => ({ projects: { nodes: [] } }),
-    SetupStatus: () => ({ setupStatus: { needed: false } }),
+    SetupStatus: () => ({ setupStatus: { needed: false, emailEnabled: false } }),
     Viewer: () => ({ viewer: owner }),
     Members: () => ({ members: [owner] }),
     Invites: () => ({ invites: [{ id: 'i1', role: 'MEMBER', expiresAt }] }),
@@ -95,6 +95,27 @@ describe('MembersPage', () => {
     expect(await screen.findByText('Email is not configured. Copy the link and send it yourself.')).toBeInTheDocument()
     expect(screen.getByText(inviteURL)).toBeInTheDocument()
     expect(screen.queryByText(/Invite sent to/)).not.toBeInTheDocument()
+  })
+
+  it('says the invite email is sent when email is set up', async () => {
+    serve({
+      Projects: () => ({ projects: { nodes: [] } }),
+      SetupStatus: () => ({ setupStatus: { needed: false, emailEnabled: true } }),
+      Viewer: () => ({ viewer: owner }),
+      Members: () => ({ members: [owner] }),
+      Invites: () => ({ invites: [] }),
+    })
+    renderAt('/settings/members')
+    expect(await screen.findByText('Optional: the link is emailed to this address.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription('Optional: the link is emailed to this address.')
+  })
+
+  it('says the address is only saved when email is off', async () => {
+    renderAt('/settings/members')
+    const hint = 'Optional: saved for the invite page; email is not configured.'
+    expect(await screen.findByText(hint)).toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription(hint)
+    expect(screen.queryByText('Optional: the link is emailed to this address.')).not.toBeInTheDocument()
   })
 
   it('creates a link without an email', async () => {

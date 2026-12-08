@@ -14,13 +14,16 @@ import type { TypedDocumentNode as DocumentNode } from '@graphql-typed-document-
  * Learn more about it here: https://the-guild.dev/graphql/codegen/plugins/presets/preset-client#reducing-bundle-size
  */
 type Documents = {
-    "\n  query SetupStatus {\n    setupStatus { needed }\n  }\n": typeof types.SetupStatusDocument,
+    "\n  query SetupStatus {\n    setupStatus { needed emailEnabled }\n  }\n": typeof types.SetupStatusDocument,
     "\n  query Viewer {\n    viewer { id name email role }\n  }\n": typeof types.ViewerDocument,
     "\n  mutation Setup($input: SetupInput!) {\n    setup(input: $input) { id }\n  }\n": typeof types.SetupDocument,
     "\n  mutation Login($email: String!, $password: String!) {\n    login(email: $email, password: $password) { id }\n  }\n": typeof types.LoginDocument,
     "\n  mutation Logout {\n    logout\n  }\n": typeof types.LogoutDocument,
     "\n  mutation AcceptInvite($input: AcceptInviteInput!) {\n    acceptInvite(input: $input) { id }\n  }\n": typeof types.AcceptInviteDocument,
     "\n  query InviteByToken($token: String!) {\n    invite(token: $token) { email role expiresAt }\n  }\n": typeof types.InviteByTokenDocument,
+    "\n  mutation RequestPasswordReset($email: String!) {\n    requestPasswordReset(email: $email)\n  }\n": typeof types.RequestPasswordResetDocument,
+    "\n  query PasswordReset($token: String!) {\n    passwordReset(token: $token)\n  }\n": typeof types.PasswordResetDocument,
+    "\n  mutation ResetPassword($token: String!, $password: String!) {\n    resetPassword(token: $token, password: $password) { id }\n  }\n": typeof types.ResetPasswordDocument,
     "\n  query Members {\n    members { id name email role disabled }\n  }\n": typeof types.MembersDocument,
     "\n  query Invites {\n    invites { id role expiresAt email emailStatus emailError }\n  }\n": typeof types.InvitesDocument,
     "\n  mutation CreateInvite($role: Role!, $days: Int, $email: String) {\n    createInvite(role: $role, expiresInDays: $days, email: $email) { url emailQueued invite { id } }\n  }\n": typeof types.CreateInviteDocument,
@@ -100,13 +103,16 @@ type Documents = {
     "\n  query StateIssueCount($filter: IssueFilter) {\n    issues(filter: $filter, first: 1) { totalCount }\n  }\n": typeof types.StateIssueCountDocument,
 };
 const documents: Documents = {
-    "\n  query SetupStatus {\n    setupStatus { needed }\n  }\n": types.SetupStatusDocument,
+    "\n  query SetupStatus {\n    setupStatus { needed emailEnabled }\n  }\n": types.SetupStatusDocument,
     "\n  query Viewer {\n    viewer { id name email role }\n  }\n": types.ViewerDocument,
     "\n  mutation Setup($input: SetupInput!) {\n    setup(input: $input) { id }\n  }\n": types.SetupDocument,
     "\n  mutation Login($email: String!, $password: String!) {\n    login(email: $email, password: $password) { id }\n  }\n": types.LoginDocument,
     "\n  mutation Logout {\n    logout\n  }\n": types.LogoutDocument,
     "\n  mutation AcceptInvite($input: AcceptInviteInput!) {\n    acceptInvite(input: $input) { id }\n  }\n": types.AcceptInviteDocument,
     "\n  query InviteByToken($token: String!) {\n    invite(token: $token) { email role expiresAt }\n  }\n": types.InviteByTokenDocument,
+    "\n  mutation RequestPasswordReset($email: String!) {\n    requestPasswordReset(email: $email)\n  }\n": types.RequestPasswordResetDocument,
+    "\n  query PasswordReset($token: String!) {\n    passwordReset(token: $token)\n  }\n": types.PasswordResetDocument,
+    "\n  mutation ResetPassword($token: String!, $password: String!) {\n    resetPassword(token: $token, password: $password) { id }\n  }\n": types.ResetPasswordDocument,
     "\n  query Members {\n    members { id name email role disabled }\n  }\n": types.MembersDocument,
     "\n  query Invites {\n    invites { id role expiresAt email emailStatus emailError }\n  }\n": types.InvitesDocument,
     "\n  mutation CreateInvite($role: Role!, $days: Int, $email: String) {\n    createInvite(role: $role, expiresInDays: $days, email: $email) { url emailQueued invite { id } }\n  }\n": types.CreateInviteDocument,
@@ -203,7 +209,7 @@ export function graphql(source: string): unknown;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query SetupStatus {\n    setupStatus { needed }\n  }\n"): (typeof documents)["\n  query SetupStatus {\n    setupStatus { needed }\n  }\n"];
+export function graphql(source: "\n  query SetupStatus {\n    setupStatus { needed emailEnabled }\n  }\n"): (typeof documents)["\n  query SetupStatus {\n    setupStatus { needed emailEnabled }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -228,6 +234,18 @@ export function graphql(source: "\n  mutation AcceptInvite($input: AcceptInviteI
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query InviteByToken($token: String!) {\n    invite(token: $token) { email role expiresAt }\n  }\n"): (typeof documents)["\n  query InviteByToken($token: String!) {\n    invite(token: $token) { email role expiresAt }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RequestPasswordReset($email: String!) {\n    requestPasswordReset(email: $email)\n  }\n"): (typeof documents)["\n  mutation RequestPasswordReset($email: String!) {\n    requestPasswordReset(email: $email)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query PasswordReset($token: String!) {\n    passwordReset(token: $token)\n  }\n"): (typeof documents)["\n  query PasswordReset($token: String!) {\n    passwordReset(token: $token)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ResetPassword($token: String!, $password: String!) {\n    resetPassword(token: $token, password: $password) { id }\n  }\n"): (typeof documents)["\n  mutation ResetPassword($token: String!, $password: String!) {\n    resetPassword(token: $token, password: $password) { id }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

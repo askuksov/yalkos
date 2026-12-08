@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 
 import { errorMessage, request } from '../api/client'
+import { useEmailEnabled } from '../api/hooks'
 import { LoginMutation } from '../api/operations'
 import { startSession } from '../auth/session'
 import { Button } from '../ui/Button'
@@ -14,6 +15,7 @@ export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const qc = useQueryClient()
+  const emailEnabled = useEmailEnabled()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const login = useMutation({
@@ -47,6 +49,11 @@ export function LoginPage() {
           {t('login.submit')}
         </Button>
       </form>
+      {emailEnabled && (
+        <p>
+          <Link to="/forgot-password">{t('login.forgot')}</Link>
+        </p>
+      )}
     </Layout>
   )
 }

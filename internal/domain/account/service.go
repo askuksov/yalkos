@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"strings"
 	"sync"
@@ -67,12 +68,23 @@ type Service struct {
 	setupGlobal *attemptLimiter
 	// Current-password check in ChangePassword: 10 failures per user per 15 min.
 	passwordFails *attemptLimiter
+	// Password reset requests (every request counts): 5 per client network
+	// per 15 min, 3 per email address per hour.
+	resetIP    *attemptLimiter
+	resetEmail *attemptLimiter
+
+	// background runs work that outlives the request; bg tracks it.
+	// resetJobs bounds the reset requests in the background at once.
+	background func(func())
+	bg         sync.WaitGroup
+	resetJobs  chan struct{}
+	logger     *slog.Logger
 }
 
 // New builds the service; now is the clock (time.Now in production),
 // baseURL is the public URL used in invite links.
 func New(pool *pgxpool.Pool, now func() time.Time, baseURL string) *Service {
-	return &Service{
+	s := &Service{
 		pool:          pool,
 		q:             q.New(pool),
 		now:           now,
@@ -82,7 +94,30 @@ func New(pool *pgxpool.Pool, now func() time.Time, baseURL string) *Service {
 		setupFails:    newAttemptLimiter(10, 15*time.Minute),
 		setupGlobal:   newAttemptLimiter(100, time.Hour),
 		passwordFails: newAttemptLimiter(10, 15*time.Minute),
+		resetIP:       newAttemptLimiter(5, 15*time.Minute),
+		resetEmail:    newAttemptLimiter(3, time.Hour),
+		resetJobs:     make(chan struct{}, maxResetJobs),
+		logger:        slog.Default(),
 	}
+	s.background = func(f func()) { s.bg.Go(f) }
+	return s
+}
+
+// WaitBackground waits for the background work started so far (password
+// reset requests), so it ends before the database pool closes.
+func (s *Service) WaitBackground() { s.bg.Wait() }
+
+// SetLogger sets the logger of background work (slog.Default until set).
+func (s *Service) SetLogger(l *slog.Logger) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.logger = l
+}
+
+func (s *Service) log() *slog.Logger {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.logger
 }
 
 // Mailer is the part of email.Service account uses; nil = email off.
@@ -110,7 +145,7 @@ func (s *Service) mailerOn() Mailer {
 	return m
 }
 
-// EmailEnabled reports whether invites can be emailed.
+// EmailEnabled reports whether email can be sent (invites, password resets).
 func (s *Service) EmailEnabled() bool { return s.mailerOn() != nil }
 
 func toUser(u q.User) User {

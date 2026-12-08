@@ -84,6 +84,10 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		baseURL = &url.URL{Scheme: "http", Host: "localhost:8080"}
 	}
 	accounts := account.New(pool, time.Now, baseURL.String())
+	accounts.SetLogger(logger)
+	// Password reset requests finish their background work (bounded) before
+	// the pool closes.
+	defer accounts.WaitBackground()
 	if err := accounts.RefreshSetupCode(ctx); err != nil {
 		return err
 	}

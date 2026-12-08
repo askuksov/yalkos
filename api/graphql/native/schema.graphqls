@@ -68,6 +68,8 @@ type CreatedApiKey {
 
 type SetupStatus {
   needed: Boolean!
+  "True when the server can send email (invites, password reset links)."
+  emailEnabled: Boolean!
 }
 
 type Query {
@@ -78,6 +80,8 @@ type Query {
   invites: [Invite!]!
   "Public: the invite behind a link; null when it is unknown, used, revoked or expired."
   invite(token: String!): InviteDetails
+  "Public: whether a password reset link can still be used."
+  passwordReset(token: String!): Boolean!
   apiKeys: [ApiKey!]!
 }
 
@@ -102,6 +106,10 @@ type Mutation {
   logout: Boolean!
   changePassword(current: String!, next: String!): Boolean!
   acceptInvite(input: AcceptInviteInput!): User!
+  "Public: emails a password reset link when the address belongs to an active account. The answer is the same either way."
+  requestPasswordReset(email: String!): Boolean!
+  "Public: sets a new password with a reset link, ends the user's other sessions and signs in."
+  resetPassword(token: String!, password: String!): User!
   "With email, the invite remembers the address and, when email is set up, sends the link to it."
   createInvite(role: Role!, expiresInDays: Int = 7, email: String): CreatedInvite!
   revokeInvite(id: ID!): Boolean!

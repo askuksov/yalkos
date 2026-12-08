@@ -68,6 +68,24 @@ func (r *mutationResolver) AcceptInvite(ctx context.Context, input AcceptInviteI
 	return userOut(u), nil
 }
 
+// RequestPasswordReset is the resolver for the requestPasswordReset field.
+func (r *mutationResolver) RequestPasswordReset(ctx context.Context, email string) (bool, error) {
+	if err := r.Accounts.RequestPasswordReset(ctx, email, authn.ClientIP(ctx)); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ResetPassword is the resolver for the resetPassword field.
+func (r *mutationResolver) ResetPassword(ctx context.Context, token string, password string) (*User, error) {
+	u, session, err := r.Accounts.ResetPasswordWithToken(ctx, token, password)
+	if err != nil {
+		return nil, err
+	}
+	authn.SetSessionCookie(ctx, session)
+	return userOut(u), nil
+}
+
 // CreateInvite is the resolver for the createInvite field.
 func (r *mutationResolver) CreateInvite(ctx context.Context, role Role, expiresInDays *int, email *string) (*CreatedInvite, error) {
 	a, err := sessionActor(ctx)
@@ -189,7 +207,7 @@ func (r *queryResolver) SetupStatus(ctx context.Context) (*SetupStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &SetupStatus{Needed: needed}, nil
+	return &SetupStatus{Needed: needed, EmailEnabled: r.Accounts.EmailEnabled()}, nil
 }
 
 // Members is the resolver for the members field.
@@ -236,6 +254,11 @@ func (r *queryResolver) Invite(ctx context.Context, token string) (*InviteDetail
 		return nil, err
 	}
 	return inviteDetailsOut(d), nil
+}
+
+// PasswordReset is the resolver for the passwordReset field.
+func (r *queryResolver) PasswordReset(ctx context.Context, token string) (bool, error) {
+	return r.Accounts.PasswordResetValid(ctx, token)
 }
 
 // APIKeys is the resolver for the apiKeys field.

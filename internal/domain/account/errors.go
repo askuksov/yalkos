@@ -18,6 +18,8 @@ var (
 	ErrUnauthenticated    = errors.New("authentication required")
 	ErrNoSuchUser         = errors.New("no such user")
 	ErrBusy               = errors.New("server is busy")
+	ErrResetInvalid       = errors.New("password reset link is invalid or has expired")
+	ErrEmailOff           = errors.New("email is not configured")
 	// ErrSessionRequired: credential management needs a signed-in browser session, not an API key.
 	ErrSessionRequired = errors.New("signed-in session required")
 )
