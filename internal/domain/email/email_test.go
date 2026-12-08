@@ -1,0 +1,659 @@
+package email_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"log/slog"
+	"net/textproto"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
+
+	"github.com/askuksov/yalkos/internal/domain/email"
+	"github.com/askuksov/yalkos/internal/mail"
+	"github.com/askuksov/yalkos/internal/store/q"
+	"github.com/askuksov/yalkos/internal/testfx"
+)
+
+// fakeSender records the messages it is given and returns scripted errors,
+// one per call, then nil.
+type fakeSender struct {
+	mu   sync.Mutex
+	sent []mail.Message
+	errs []error
+	// during, when set, runs inside Send, as if something else changed the
+	// message while it was being sent.
+	during func()
+}
+
+func (f *fakeSender) Send(_ context.Context, m mail.Message) error {
+	if f.during != nil {
+		f.during()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sent = append(f.sent, m)
+	if len(f.errs) > 0 {
+		err := f.errs[0]
+		f.errs = f.errs[1:]
+		return err
+	}
+	return nil
+}
+
+func (f *fakeSender) calls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.sent)
+}
+
+// clock is a settable time source.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) set(t time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = t
+}
+
+var start = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+
+// recordingQueue passes jobs on to a River client and remembers the message
+// of the last one.
+type recordingQueue struct {
+	email.Inserter
+	mu   sync.Mutex
+	last uuid.UUID
+}
+
+func (r *recordingQueue) InsertTx(ctx context.Context, tx pgx.Tx, args river.JobArgs, opts *river.InsertOpts) (*rivertype.JobInsertResult, error) {
+	res, err := r.Inserter.InsertTx(ctx, tx, args, opts)
+	if a, ok := args.(email.SendArgs); ok && err == nil {
+		r.mu.Lock()
+		r.last = a.MessageID
+		r.mu.Unlock()
+	}
+	return res, err
+}
+
+func (r *recordingQueue) lastID() uuid.UUID {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.last
+}
+
+type env struct {
+	pool   *pgxpool.Pool
+	queued *recordingQueue
+	owner  uuid.UUID
+	clock  *clock
+	sender *fakeSender
+	logs   *bytes.Buffer
+	svc    *email.Service
+	worker *email.Worker
+}
+
+func newEnv(t *testing.T, sender mail.Sender) env {
+	t.Helper()
+	pool, users, _ := testfx.New(t)
+	c := &clock{t: start}
+	logs := &bytes.Buffer{}
+	svc := email.New(pool, email.Options{
+		Sender: sender, BaseURL: "http://yalkos.test", Now: c.now,
+		Logger: slog.New(slog.NewTextHandler(logs, nil)),
+	})
+	// A client that only queues; the tests work jobs by calling Work.
+	inserter, err := river.NewClient(riverpgxv5.New(pool), &river.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued := &recordingQueue{Inserter: inserter}
+	svc.SetQueue(queued)
+	fs, _ := sender.(*fakeSender)
+	return env{
+		pool: pool, queued: queued, owner: users.Owner.ID, clock: c, sender: fs, logs: logs, svc: svc,
+		worker: &email.Worker{Service: svc},
+	}
+}
+
+func message(to string) mail.Message {
+	return mail.Message{To: to, Subject: "You are invited", Text: "Open the link", HTML: "<p>Open the link</p>"}
+}
+
+// queue stores o in its own transaction and returns the new message's id.
+func (e env) queue(t *testing.T, o email.Outgoing) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		ok, err := e.svc.Queue(ctx, tx, q.New(e.pool).WithTx(tx), o)
+		if err == nil && !ok {
+			err = errors.New("Queue returned false with email on")
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("Queue: %v", err)
+	}
+	id := e.queued.lastID()
+	if id == uuid.Nil {
+		t.Fatal("no job queued")
+	}
+	return id
+}
+
+func token() []byte {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return b
+}
+
+// invite creates an invite that expires in seven days of the test clock.
+func (e env) invite(t *testing.T) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	err := e.pool.QueryRow(context.Background(), `INSERT INTO invites (token_hash, role, created_by, expires_at)
+		VALUES ($1, 'member', $2, $3) RETURNING id`, token(), e.owner, e.clock.now().Add(7*24*time.Hour)).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// reset creates a password reset of the owner valid for an hour of the test clock.
+func (e env) reset(t *testing.T) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	now := e.clock.now()
+	err := e.pool.QueryRow(context.Background(), `INSERT INTO password_resets (user_id, token_hash, created_at, expires_at)
+		VALUES ($1, $2, $3, $4) RETURNING id`, e.owner, token(), now, now.Add(time.Hour)).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (e env) exec(t *testing.T, sql string, args ...any) {
+	t.Helper()
+	if _, err := e.pool.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type row struct {
+	status          string
+	attempts        int
+	bodyText        *string
+	bodyHTML        *string
+	lastError       *string
+	lastAttemptAt   *time.Time
+	nextAttemptAt   *time.Time
+	finishedAt      *time.Time
+	recipient, subj string
+}
+
+// get returns the message row; ok is false when it does not exist.
+func (e env) get(t *testing.T, id uuid.UUID) (row, bool) {
+	t.Helper()
+	var r row
+	err := e.pool.QueryRow(context.Background(), `SELECT status, attempts, body_text, body_html, last_error,
+		last_attempt_at, next_attempt_at, finished_at, recipient, subject FROM email_messages WHERE id = $1`, id).
+		Scan(&r.status, &r.attempts, &r.bodyText, &r.bodyHTML, &r.lastError, &r.lastAttemptAt, &r.nextAttemptAt,
+			&r.finishedAt, &r.recipient, &r.subj)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row{}, false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, true
+}
+
+func (e env) mustGet(t *testing.T, id uuid.UUID) row {
+	t.Helper()
+	r, ok := e.get(t, id)
+	if !ok {
+		t.Fatalf("message %s does not exist", id)
+	}
+	return r
+}
+
+func count(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// job is a synthetic River job: attempt number attempt, started at at, with
+// one recorded error per earlier attempt.
+func job(id uuid.UUID, attempt int, at time.Time) *river.Job[email.SendArgs] {
+	return &river.Job[email.SendArgs]{
+		JobRow: &rivertype.JobRow{Attempt: attempt, MaxAttempts: 5, AttemptedAt: &at, Errors: make([]rivertype.AttemptError, attempt-1)},
+		Args:   email.SendArgs{MessageID: id},
+	}
+}
+
+func TestArgsAndSchedule(t *testing.T) {
+	args := email.SendArgs{MessageID: uuid.New()}
+	if args.Kind() != email.KindSend || email.KindSend != "email_send" {
+		t.Fatalf("Kind = %q", args.Kind())
+	}
+	if o := args.InsertOpts(); o.Queue != email.QueueEmail || email.QueueEmail != "email" || o.MaxAttempts != 5 {
+		t.Fatalf("InsertOpts = %+v", o)
+	}
+	want := []time.Duration{time.Minute, 10 * time.Minute, time.Hour, 6 * time.Hour}
+	if len(email.DefaultDelays) != len(want) {
+		t.Fatalf("DefaultDelays = %v", email.DefaultDelays)
+	}
+	w := &email.Worker{}
+	for i, d := range want {
+		if email.DefaultDelays[i] != d {
+			t.Fatalf("DefaultDelays = %v", email.DefaultDelays)
+		}
+		if got := w.NextRetry(job(args.MessageID, i+1, start)); !got.Equal(start.Add(d)) {
+			t.Fatalf("after %d failures: %v, want %v", i+1, got, start.Add(d))
+		}
+	}
+	if got := w.Timeout(job(args.MessageID, 1, start)); got != 45*time.Second {
+		t.Fatalf("Timeout = %v", got)
+	}
+}
+
+func TestNewClient(t *testing.T) {
+	e := newEnv(t, &fakeSender{})
+	c, err := email.NewClient(e.pool, e.worker)
+	if err != nil || c == nil {
+		t.Fatalf("NewClient = %v, %v", c, err)
+	}
+}
+
+func TestQueueDisabled(t *testing.T) {
+	e := newEnv(t, nil)
+	if e.svc.Enabled() {
+		t.Fatal("Enabled with no sender")
+	}
+	ctx := context.Background()
+	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		inv := uuid.New()
+		ok, err := e.svc.Queue(ctx, tx, q.New(e.pool).WithTx(tx), email.Outgoing{
+			Kind: mail.KindInvite, Message: message("ann@example.com"), InviteID: &inv,
+		})
+		if ok {
+			t.Error("Queue = true with email off")
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, e.pool, `SELECT count(*) FROM email_messages`); n != 0 {
+		t.Fatalf("%d messages stored with email off", n)
+	}
+	if n := count(t, e.pool, `SELECT count(*) FROM river_job`); n != 0 {
+		t.Fatalf("%d jobs queued with email off", n)
+	}
+}
+
+func TestQueueInTransaction(t *testing.T) {
+	e := newEnv(t, &fakeSender{})
+	if !e.svc.Enabled() {
+		t.Fatal("not Enabled with a sender")
+	}
+	ctx := context.Background()
+	rollback := errors.New("roll back")
+	inv := e.invite(t)
+	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		ok, err := e.svc.Queue(ctx, tx, q.New(e.pool).WithTx(tx), email.Outgoing{
+			Kind: mail.KindInvite, Message: message("ann@example.com"), InviteID: &inv,
+		})
+		if err != nil || !ok {
+			t.Fatalf("Queue = %v, %v", ok, err)
+		}
+		return rollback
+	})
+	if !errors.Is(err, rollback) {
+		t.Fatal(err)
+	}
+	if n := count(t, e.pool, `SELECT count(*) FROM email_messages`); n != 0 {
+		t.Fatalf("%d messages left after rollback", n)
+	}
+	if n := count(t, e.pool, `SELECT count(*) FROM river_job`); n != 0 {
+		t.Fatalf("%d jobs left after rollback", n)
+	}
+
+	// Committed: the row and its job exist together.
+	id := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("ann@example.com"), InviteID: &inv})
+	r := e.mustGet(t, id)
+	if r.status != "pending" || r.attempts != 0 || r.recipient != "ann@example.com" || r.subj != "You are invited" {
+		t.Fatalf("row = %+v", r)
+	}
+	if n := count(t, e.pool, `SELECT count(*) FROM river_job WHERE kind = 'email_send' AND queue = 'email'
+		AND args ->> 'messageId' = $1`, id.String()); n != 1 {
+		t.Fatalf("%d jobs for the message, want 1", n)
+	}
+	if strings.Contains(e.logs.String(), "ann@") {
+		t.Fatalf("queue log names the recipient:\n%s", e.logs.String())
+	}
+}
+
+func TestQueueRejectsMismatchedLink(t *testing.T) {
+	e := newEnv(t, &fakeSender{})
+	ctx := context.Background()
+	inv, reset := e.invite(t), e.reset(t)
+	for name, o := range map[string]email.Outgoing{
+		"test kind":           {Kind: mail.KindTest},
+		"unknown kind":        {Kind: "digest", InviteID: &inv},
+		"invite without link": {Kind: mail.KindInvite},
+		"invite with reset":   {Kind: mail.KindInvite, PasswordResetID: &reset},
+		"invite with both":    {Kind: mail.KindInvite, InviteID: &inv, PasswordResetID: &reset},
+		"reset without link":  {Kind: mail.KindPasswordReset},
+		"reset with invite":   {Kind: mail.KindPasswordReset, InviteID: &inv},
+		"reset with both":     {Kind: mail.KindPasswordReset, InviteID: &inv, PasswordResetID: &reset},
+	} {
+		o.Message = message("ann@example.com")
+		err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+			_, err := e.svc.Queue(ctx, tx, q.New(e.pool).WithTx(tx), o)
+			return err
+		})
+		// Queue refuses it itself, before the table's check would.
+		if pgErr := (*pgconn.PgError)(nil); err == nil || errors.As(err, &pgErr) {
+			t.Errorf("%s: Queue = %v, want its own error", name, err)
+		}
+	}
+	if n := count(t, e.pool, `SELECT count(*) FROM email_messages`); n != 0 {
+		t.Fatalf("%d mismatched messages stored", n)
+	}
+	// The table refuses them too.
+	for name, c := range map[string]struct {
+		kind          string
+		invite, reset *uuid.UUID
+	}{
+		"invite without link": {"invite", nil, nil},
+		"invite with reset":   {"invite", &inv, &reset},
+		"reset with invite":   {"password_reset", &inv, nil},
+		"reset with both":     {"password_reset", &inv, &reset},
+	} {
+		_, err := e.pool.Exec(ctx, `INSERT INTO email_messages (kind, recipient, subject, invite_id, password_reset_id,
+			status, created_at) VALUES ($1, 'a@example.com', 'S', $2, $3, 'pending', now())`, c.kind, c.invite, c.reset)
+		if err == nil || !strings.Contains(err.Error(), "check constraint") {
+			t.Errorf("%s: insert = %v, want a check violation", name, err)
+		}
+	}
+}
+
+func TestWorkerSends(t *testing.T) {
+	e := newEnv(t, &fakeSender{})
+	inv := e.invite(t)
+	m := message("ann@example.com")
+	id := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: m, InviteID: &inv})
+	if err := e.worker.Work(context.Background(), job(id, 1, start)); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	r := e.mustGet(t, id)
+	if r.status != "sent" || r.attempts != 1 || r.bodyText != nil || r.bodyHTML != nil || r.lastError != nil ||
+		r.finishedAt == nil || r.lastAttemptAt == nil || r.nextAttemptAt != nil {
+		t.Fatalf("row = %+v", r)
+	}
+	if len(e.sender.sent) != 1 || e.sender.sent[0] != m {
+		t.Fatalf("sent = %+v, want %+v", e.sender.sent, m)
+	}
+	if logs := e.logs.String(); !strings.Contains(logs, "email sent") || strings.Contains(logs, "ann@") {
+		t.Fatalf("logs:\n%s", logs)
+	}
+	// A finished message ends a repeated job quietly.
+	if err := e.worker.Work(context.Background(), job(id, 2, start)); err != nil || e.sender.calls() != 1 {
+		t.Fatalf("Work again = %v, %d sends", err, e.sender.calls())
+	}
+}
+
+func TestWorkerSentWhileCanceled(t *testing.T) {
+	sender := &fakeSender{}
+	e := newEnv(t, sender)
+	inv := e.invite(t)
+	id := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("ann@example.com"), InviteID: &inv})
+	sender.during = func() {
+		e.exec(t, `UPDATE email_messages SET status = 'canceled', body_text = NULL, body_html = NULL,
+			finished_at = now() WHERE id = $1`, id)
+	}
+	if err := e.worker.Work(context.Background(), job(id, 1, start)); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if r := e.mustGet(t, id); r.status != "canceled" {
+		t.Fatalf("row = %+v", r)
+	}
+	if logs := e.logs.String(); !strings.Contains(logs, "email sent") || !strings.Contains(logs, "canceled_meanwhile=true") {
+		t.Fatalf("logs:\n%s", logs)
+	}
+}
+
+func TestWorkerRetries(t *testing.T) {
+	reply := &textproto.Error{Code: 550, Msg: "5.1.1 <ann@example.com>: Recipient address rejected"}
+	sendErr := errors.New("connection refused")
+	sender := &fakeSender{errs: []error{reply, sendErr, sendErr, sendErr, sendErr}}
+	e := newEnv(t, sender)
+	inv := e.invite(t)
+	id := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("ann@example.com"), InviteID: &inv})
+	ctx := context.Background()
+
+	at := start.Add(5 * time.Second)
+	err := e.worker.Work(ctx, job(id, 1, at))
+	if err == nil {
+		t.Fatal("a failed attempt returned nil")
+	}
+	if strings.Contains(err.Error(), "ann@") {
+		t.Errorf("job error names the recipient: %v", err)
+	}
+	r := e.mustGet(t, id)
+	if r.status != "retrying" || r.attempts != 1 || r.lastError == nil || *r.lastError != mail.SafeError(reply) ||
+		r.nextAttemptAt == nil || !r.nextAttemptAt.Equal(at.Add(time.Minute)) || r.bodyText == nil || r.finishedAt != nil {
+		t.Fatalf("row after the first failure = %+v", r)
+	}
+	// The full reply stays for admins; the log has only the domain.
+	if !strings.Contains(*r.lastError, "ann@example.com") {
+		t.Errorf("last_error = %q", *r.lastError)
+	}
+	if logs := e.logs.String(); !strings.Contains(logs, "email failed") || strings.Contains(logs, "ann@") ||
+		!strings.Contains(logs, "@example.com") {
+		t.Fatalf("logs:\n%s", logs)
+	}
+
+	for attempt := 2; attempt <= 4; attempt++ {
+		if err := e.worker.Work(ctx, job(id, attempt, at)); err == nil {
+			t.Fatalf("attempt %d returned nil", attempt)
+		}
+	}
+	r = e.mustGet(t, id)
+	if r.status != "retrying" || r.attempts != 4 || !r.nextAttemptAt.Equal(at.Add(6*time.Hour)) {
+		t.Fatalf("row after four failures = %+v", r)
+	}
+	if err := e.worker.Work(ctx, job(id, 5, at)); err == nil {
+		t.Fatal("the last attempt returned nil")
+	}
+	r = e.mustGet(t, id)
+	if r.status != "failed" || r.attempts != 5 || r.bodyText != nil || r.bodyHTML != nil || r.nextAttemptAt != nil ||
+		r.finishedAt == nil || r.lastError == nil || *r.lastError != mail.SafeError(sendErr) {
+		t.Fatalf("row after the last failure = %+v", r)
+	}
+}
+
+func TestWorkerCancelsStaleInvite(t *testing.T) {
+	for name, spoil := range map[string]func(e env, inv uuid.UUID){
+		"revoked": func(e env, inv uuid.UUID) { e.exec(t, `UPDATE invites SET revoked_at = now() WHERE id = $1`, inv) },
+		"used": func(e env, inv uuid.UUID) {
+			e.exec(t, `UPDATE invites SET used_at = now(), used_by = created_by WHERE id = $1`, inv)
+		},
+		"expired": func(e env, _ uuid.UUID) { e.clock.set(start.Add(7*24*time.Hour + time.Second)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, &fakeSender{})
+			inv := e.invite(t)
+			id := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("ann@example.com"), InviteID: &inv})
+			spoil(e, inv)
+			if err := e.worker.Work(context.Background(), job(id, 1, start)); err != nil {
+				t.Fatalf("Work: %v", err)
+			}
+			r := e.mustGet(t, id)
+			if r.status != "canceled" || r.bodyText != nil || r.bodyHTML != nil || r.finishedAt == nil {
+				t.Fatalf("row = %+v", r)
+			}
+			if e.sender.calls() != 0 {
+				t.Fatal("sender called for a stale invite")
+			}
+			if logs := e.logs.String(); !strings.Contains(logs, "email canceled") {
+				t.Fatalf("logs:\n%s", logs)
+			}
+		})
+	}
+}
+
+func TestWorkerCancelsExpiredReset(t *testing.T) {
+	e := newEnv(t, &fakeSender{})
+	reset := e.reset(t)
+	id := e.queue(t, email.Outgoing{Kind: mail.KindPasswordReset, Message: message("owner@example.com"), PasswordResetID: &reset})
+	e.clock.set(start.Add(time.Hour))
+	if err := e.worker.Work(context.Background(), job(id, 3, start)); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	r := e.mustGet(t, id)
+	if r.status != "canceled" || r.bodyText != nil || r.bodyHTML != nil {
+		t.Fatalf("row = %+v", r)
+	}
+	if e.sender.calls() != 0 {
+		t.Fatal("sender called for an expired reset")
+	}
+}
+
+func TestWorkerCancelsUsedReset(t *testing.T) {
+	e := newEnv(t, &fakeSender{})
+	reset := e.reset(t)
+	id := e.queue(t, email.Outgoing{Kind: mail.KindPasswordReset, Message: message("owner@example.com"), PasswordResetID: &reset})
+	e.exec(t, `UPDATE password_resets SET used_at = $2 WHERE id = $1`, reset, start)
+	if err := e.worker.Work(context.Background(), job(id, 1, start)); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if r := e.mustGet(t, id); r.status != "canceled" || r.bodyText != nil || r.bodyHTML != nil {
+		t.Fatalf("row = %+v", r)
+	}
+	if e.sender.calls() != 0 {
+		t.Fatal("sender called for a used reset")
+	}
+}
+
+func TestSupersededResetDeletesItsEmail(t *testing.T) {
+	e := newEnv(t, &fakeSender{})
+	reset := e.reset(t)
+	id := e.queue(t, email.Outgoing{Kind: mail.KindPasswordReset, Message: message("owner@example.com"), PasswordResetID: &reset})
+	e.exec(t, `DELETE FROM password_resets WHERE id = $1`, reset)
+	if _, ok := e.get(t, id); ok {
+		t.Fatal("message outlived its password reset")
+	}
+	if err := e.worker.Work(context.Background(), job(id, 1, start)); err != nil {
+		t.Fatalf("Work on a deleted message = %v, want nil", err)
+	}
+	if e.sender.calls() != 0 {
+		t.Fatal("sender called for a deleted message")
+	}
+}
+
+func TestCleanup(t *testing.T) {
+	e := newEnv(t, &fakeSender{})
+	ctx := context.Background()
+	old := start.Add(-31 * 24 * time.Hour)
+	finish := func(id uuid.UUID, at time.Time) {
+		e.exec(t, `UPDATE email_messages SET status = 'sent', body_text = NULL, body_html = NULL, finished_at = $2
+			WHERE id = $1`, id, at)
+	}
+
+	revoked := e.invite(t)
+	oldDone := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("a@example.com"), InviteID: &revoked})
+	finish(oldDone, old)
+	e.exec(t, `UPDATE invites SET revoked_at = now() WHERE id = $1`, revoked)
+
+	active := e.invite(t)
+	oldActive := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("b@example.com"), InviteID: &active})
+	finish(oldActive, old)
+
+	recentInv := e.invite(t)
+	recent := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("c@example.com"), InviteID: &recentInv})
+	finish(recent, start.Add(-10*24*time.Hour))
+	e.exec(t, `UPDATE invites SET revoked_at = now() WHERE id = $1`, recentInv)
+
+	orphanInv := e.invite(t)
+	orphan := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("d@example.com"), InviteID: &orphanInv})
+	e.exec(t, `DELETE FROM river_job WHERE args ->> 'messageId' = $1`, orphan.String())
+
+	discardedInv := e.invite(t)
+	discarded := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("f@example.com"), InviteID: &discardedInv})
+	e.exec(t, `UPDATE river_job SET state = 'discarded', finalized_at = now() WHERE args ->> 'messageId' = $1`, discarded.String())
+
+	liveInv := e.invite(t)
+	live := e.queue(t, email.Outgoing{Kind: mail.KindInvite, Message: message("e@example.com"), InviteID: &liveInv})
+
+	n, err := e.svc.Cleanup(ctx, e.clock.now())
+	if err != nil || n != 1 {
+		t.Fatalf("Cleanup = %d, %v; want 1", n, err)
+	}
+	if _, ok := e.get(t, oldDone); ok {
+		t.Error("an old finished message was kept")
+	}
+	for _, id := range []uuid.UUID{oldActive, recent} {
+		if _, ok := e.get(t, id); !ok {
+			t.Errorf("message %s was deleted", id)
+		}
+	}
+
+	n, err = e.svc.RecoverInterrupted(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("RecoverInterrupted = %d, %v; want 2", n, err)
+	}
+	for name, id := range map[string]uuid.UUID{"job gone": orphan, "job discarded": discarded} {
+		r := e.mustGet(t, id)
+		if r.status != "failed" || r.lastError == nil || *r.lastError != "sending was interrupted" ||
+			r.bodyText != nil || r.bodyHTML != nil || r.finishedAt == nil {
+			t.Fatalf("%s: row = %+v", name, r)
+		}
+	}
+	if r := e.mustGet(t, live); r.status != "pending" || r.bodyText == nil {
+		t.Fatalf("row with a live job = %+v", r)
+	}
+}
+
+func TestRedactAddresses(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                   "",
+		"connection refused": "connection refused",
+		"550 5.1.1 <ann.lee+x@example.com>: Recipient address rejected": "550 5.1.1 <@example.com>: Recipient address rejected",
+		"from a@b.org to c_d@e.example":                                 "from @b.org to @e.example",
+		"user name@host":                                                "user @host",
+		"ünï@пример.рф":                                                 "@пример.рф",
+		"ne\u0301e@example.com":                                         "@example.com",
+		`550 <"ann lee"@example.com> no`:                                "550 <@example.com> no",
+		`said "hi" to bob@x.org`:                                        `said "hi" to @x.org`,
+	} {
+		if got := email.RedactAddresses(in); got != want {
+			t.Errorf("RedactAddresses(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

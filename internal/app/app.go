@@ -10,10 +10,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 
 	"github.com/askuksov/yalkos/db"
 	"github.com/askuksov/yalkos/internal/authn"
@@ -23,6 +26,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/email"
 	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
@@ -37,6 +41,7 @@ import (
 	"github.com/askuksov/yalkos/internal/graphql/linear"
 	"github.com/askuksov/yalkos/internal/graphql/native"
 	"github.com/askuksov/yalkos/internal/httpapi"
+	"github.com/askuksov/yalkos/internal/mail"
 	"github.com/askuksov/yalkos/internal/mcpserver"
 	"github.com/askuksov/yalkos/internal/ratelimit"
 	"github.com/askuksov/yalkos/internal/store"
@@ -147,6 +152,31 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	// Every few minutes: events whose job is gone are failed (they can be
 	// processed again), finished events older than seven days are removed.
 	go gits.RunCleanup(ctx, 5*time.Minute, logger)
+	// Email: messages are stored with their job in the transaction that causes
+	// them and sent by a third River client, built only when SMTP is set up.
+	// The sender stays a nil interface when it is not, so the service sees
+	// email as off.
+	var smtpSender mail.Sender
+	var mailQueue *river.Client[pgx.Tx]
+	if cfg.SMTP.Enabled() {
+		smtpSender = mail.NewSMTPSender(cfg.SMTP, baseURL.Hostname())
+	}
+	mailer := email.New(pool, email.Options{
+		Sender: smtpSender, SMTP: cfg.SMTP, BaseURL: baseURL.String(), Now: time.Now, Logger: logger,
+	})
+	if mailer.Enabled() {
+		mailQueue, err = email.NewClient(pool, &email.Worker{Service: mailer})
+		if err != nil {
+			return err
+		}
+		mailer.SetQueue(mailQueue)
+		if isLocalHost(baseURL.Hostname()) {
+			logger.Warn("links in emails point to a local address; set BASE_URL", slog.String("base_url", baseURL.String()))
+		}
+		// Hourly: waiting messages whose job is gone are failed, finished
+		// messages older than 30 days are removed.
+		go mailer.RunCleanup(ctx, time.Hour, logger)
+	}
 	var limiter *ratelimit.Limiter
 	if cfg.APIRateLimit > 0 {
 		limiter = ratelimit.New(cfg.APIRateLimit, time.Now)
@@ -191,6 +221,14 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		return fmt.Errorf("start git queue: %w", err)
 	}
 	defer stopGit()
+	stopMail := func() {}
+	if mailQueue != nil {
+		stopMail = sync.OnceFunc(func() { stopQueue(mailQueue, queueSoftStop, queueHardStop, logger) })
+		if err := mailQueue.Start(context.WithoutCancel(ctx)); err != nil {
+			return fmt.Errorf("start email queue: %w", err)
+		}
+		defer stopMail()
+	}
 
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {
@@ -223,6 +261,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 			var wg sync.WaitGroup
 			wg.Go(stopDeliveries)
 			wg.Go(stopGit)
+			wg.Go(stopMail)
 			wg.Wait()
 		}()
 		err := srv.Shutdown(shutdownCtx)
@@ -256,6 +295,17 @@ func stopQueue(q queueStopper, soft, hard time.Duration, logger *slog.Logger) {
 	if err := q.StopAndCancel(ctx); err != nil {
 		logger.Error("delivery queue hard stop failed", slog.String("error", err.Error()))
 	}
+}
+
+// isLocalHost reports whether host is "localhost", a loopback address or an
+// unspecified one (0.0.0.0, ::): links built from such a base URL work only
+// on the server itself, if at all.
+func isLocalHost(host string) bool {
+	if strings.EqualFold(host, "localhost") || strings.HasSuffix(strings.ToLower(host), ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 }
 
 // newServer builds the HTTP server with connection timeouts, so slow or idle

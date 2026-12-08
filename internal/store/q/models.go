@@ -59,6 +59,24 @@ type Comment struct {
 	EditedAt  *time.Time
 }
 
+type EmailMessage struct {
+	ID              uuid.UUID
+	Kind            string
+	Recipient       string
+	Subject         string
+	BodyText        *string
+	BodyHtml        *string
+	InviteID        *uuid.UUID
+	PasswordResetID *uuid.UUID
+	Status          string
+	Attempts        int32
+	LastError       *string
+	CreatedAt       time.Time
+	LastAttemptAt   *time.Time
+	NextAttemptAt   *time.Time
+	FinishedAt      *time.Time
+}
+
 type GitBranch struct {
 	ID           uuid.UUID
 	RepositoryID uuid.UUID
@@ -180,6 +198,7 @@ type Invite struct {
 	UsedAt    *time.Time
 	UsedBy    *uuid.UUID
 	RevokedAt *time.Time
+	Email     *string
 }
 
 type Issue struct {
@@ -242,6 +261,15 @@ type Milestone struct {
 	CreatedBy    *uuid.UUID
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+type PasswordReset struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	TokenHash []byte
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UsedAt    *time.Time
 }
 
 type Project struct {

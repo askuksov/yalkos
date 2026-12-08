@@ -55,18 +55,46 @@ func TestRollbackRevertsLatest(t *testing.T) {
 		}
 		return exists
 	}
+	tableExists := func(table string) bool {
+		t.Helper()
+		var exists bool
+		if err := pool.QueryRow(ctx, `SELECT to_regclass('public.' || $1) IS NOT NULL`, table).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		return exists
+	}
+	inviteEmail := func() bool {
+		t.Helper()
+		var exists bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+			WHERE table_name = 'invites' AND column_name = 'email')`).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		return exists
+	}
 	if !indexExists() {
 		t.Error("index git_pull_requests_branch is missing after migrating")
+	}
+	if !tableExists("email_messages") || !tableExists("password_resets") || !inviteEmail() {
+		t.Error("email tables or invites.email are missing after migrating")
 	}
 	version, err := store.Rollback(ctx, pool, db.Migrations())
 	if err != nil {
 		t.Fatalf("Rollback: %v", err)
 	}
-	if indexExists() {
-		t.Error("index git_pull_requests_branch still exists after rolling back its migration")
-	}
 	if version != latest {
 		t.Errorf("rolled back version = %d, want %d", version, latest)
+	}
+	for _, table := range []string{"email_messages", "password_resets"} {
+		if tableExists(table) {
+			t.Errorf("table %s still exists after rolling back the email migration", table)
+		}
+	}
+	if inviteEmail() {
+		t.Error("invites.email still exists after rolling back the email migration")
+	}
+	if !indexExists() {
+		t.Error("index git_pull_requests_branch is gone after rolling back the email migration")
 	}
 	current, last, err := store.MigrationStatus(ctx, pool, db.Migrations())
 	if err != nil {
@@ -74,6 +102,12 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	}
 	if current != latest-1 || last != latest {
 		t.Errorf("status = current %d, latest %d; want %d, %d", current, last, latest-1, latest)
+	}
+	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-1 {
+		t.Fatalf("second Rollback = %d, %v; want %d", version, err, latest-1)
+	}
+	if indexExists() {
+		t.Error("index git_pull_requests_branch still exists after rolling back its migration")
 	}
 	constraint := func(name string) string {
 		t.Helper()
@@ -89,21 +123,17 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if def := constraint("git_events_status_check"); !strings.Contains(def, "limited") {
 		t.Errorf("git_events status check lost limited too early: %s", def)
 	}
-	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-1 {
-		t.Fatalf("second Rollback = %d, %v; want %d", version, err, latest-1)
+	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-2 {
+		t.Fatalf("third Rollback = %d, %v; want %d", version, err, latest-2)
 	}
 	if def := constraint("git_events_status_check"); strings.Contains(def, "limited") {
 		t.Errorf("git_events status check still allows limited after rolling back its migration: %s", def)
 	}
-	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-2 {
-		t.Fatalf("third Rollback = %d, %v; want %d", version, err, latest-2)
+	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-3 {
+		t.Fatalf("fourth Rollback = %d, %v; want %d", version, err, latest-3)
 	}
 	for table, wantExists := range map[string]bool{"webhooks": true, "river_job": true, "import_sources": true, "git_connections": false, "git_events": false} {
-		var exists bool
-		if err := pool.QueryRow(ctx, `SELECT to_regclass('public.' || $1) IS NOT NULL`, table).Scan(&exists); err != nil {
-			t.Fatal(err)
-		}
-		if exists != wantExists {
+		if exists := tableExists(table); exists != wantExists {
 			t.Errorf("table %s exists = %v after rolling back the git hosting migration, want %v", table, exists, wantExists)
 		}
 	}
