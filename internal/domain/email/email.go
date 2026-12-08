@@ -20,6 +20,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/config"
 	"github.com/askuksov/yalkos/internal/mail"
+	"github.com/askuksov/yalkos/internal/ratelimit"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
 
@@ -57,6 +58,10 @@ type Service struct {
 	q     *q.Queries
 	opts  Options
 	queue Inserter
+	// testLimit bounds the test emails of each user.
+	testLimit *ratelimit.Attempts
+	// testTimeout bounds one test email (testSendTimeout).
+	testTimeout time.Duration
 }
 
 // New builds the service.
@@ -68,7 +73,7 @@ func New(pool *pgxpool.Pool, opts Options) *Service {
 		opts.Logger = slog.Default()
 	}
 	opts.BaseURL = strings.TrimSuffix(opts.BaseURL, "/")
-	return &Service{pool: pool, q: q.New(pool), opts: opts}
+	return &Service{pool: pool, q: q.New(pool), opts: opts, testLimit: newTestLimit(opts.Now), testTimeout: testSendTimeout}
 }
 
 // SetQueue sets the job queue after construction (the queue's worker needs the

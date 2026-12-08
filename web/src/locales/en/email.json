@@ -1,0 +1,31 @@
+{
+  "title": "Email",
+  "description": "Yalkos sends invites and password reset links by email through your SMTP server.",
+  "off": "Email is off. Set SMTP_HOST and SMTP_FROM (YALKOS_SMTP_HOST and YALKOS_SMTP_FROM with Docker Compose).",
+  "docs": "How to set up email",
+  "localBaseUrl": "Links in emails point to {{url}}. Set BASE_URL (YALKOS_BASE_URL with Docker Compose) to the address people open.",
+  "fields": {
+    "label": "SMTP settings",
+    "host": "Server",
+    "port": "Port",
+    "tls": "Security",
+    "from": "From",
+    "username": "Username",
+    "baseUrl": "Links start with"
+  },
+  "tls": {
+    "STARTTLS": "STARTTLS",
+    "TLS": "TLS (SMTPS)",
+    "NONE": "None (unencrypted)"
+  },
+  "username": {
+    "set": "Set",
+    "notSet": "Not set"
+  },
+  "test": {
+    "button": "Send test email",
+    "sending": "Sending…",
+    "hint": "Sends a test email to your address and waits for the server's answer.",
+    "sent": "Sent to {{email}}"
+  }
+}

@@ -72,18 +72,18 @@ type SetupInput struct {
 // Setup creates the workspace and its Owner and signs the Owner in.
 func (s *Service) Setup(ctx context.Context, in SetupInput, ip string) (User, string, error) {
 	netKey := clientNet(ip)
-	if !s.setupFails.reserve(netKey) {
+	if !s.setupFails.Reserve(netKey) {
 		return User{}, "", ErrRateLimited
 	}
-	if !s.setupGlobal.reserve("setup") {
-		s.setupFails.finish(netKey, false)
+	if !s.setupGlobal.Reserve("setup") {
+		s.setupFails.Finish(netKey, false)
 		return User{}, "", ErrRateLimited
 	}
 	code := s.SetupCode()
 	codeOK := code != "" && subtle.ConstantTimeCompare([]byte(strings.ToUpper(strings.TrimSpace(in.Code))), []byte(code)) == 1
 	wrong := code != "" && !codeOK
-	s.setupFails.finish(netKey, wrong)
-	s.setupGlobal.finish("setup", wrong)
+	s.setupFails.Finish(netKey, wrong)
+	s.setupGlobal.Finish("setup", wrong)
 	if code == "" {
 		return User{}, "", ErrAlreadySetUp
 	}
@@ -160,17 +160,17 @@ func (s *Service) Login(ctx context.Context, email, password, ip string) (User, 
 	}
 	emailKey := strings.ToLower(email)
 	pairKey := emailKey + "|" + clientNet(ip)
-	if !s.loginPair.reserve(pairKey) {
+	if !s.loginPair.Reserve(pairKey) {
 		return User{}, "", ErrRateLimited
 	}
-	if !s.loginEmail.reserve(emailKey) {
-		s.loginPair.finish(pairKey, false)
+	if !s.loginEmail.Reserve(emailKey) {
+		s.loginPair.Finish(pairKey, false)
 		return User{}, "", ErrRateLimited
 	}
 	failed := false
 	defer func() {
-		s.loginPair.finish(pairKey, failed)
-		s.loginEmail.finish(emailKey, failed)
+		s.loginPair.Finish(pairKey, failed)
+		s.loginEmail.Finish(emailKey, failed)
 	}()
 
 	u, err := s.q.GetUserByEmail(ctx, email)
@@ -224,11 +224,11 @@ func (s *Service) UserBySession(ctx context.Context, sessionToken string) (User,
 // every other session and password reset link of the user.
 func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, current, next, keepSessionToken string) error {
 	key := userID.String()
-	if !s.passwordFails.reserve(key) {
+	if !s.passwordFails.Reserve(key) {
 		return ErrRateLimited
 	}
 	failed := false
-	defer func() { s.passwordFails.finish(key, failed) }()
+	defer func() { s.passwordFails.Finish(key, failed) }()
 
 	u, err := s.q.GetUserByID(ctx, userID)
 	if err != nil {

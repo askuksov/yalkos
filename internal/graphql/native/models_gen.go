@@ -129,6 +129,22 @@ type DateComparator struct {
 	Null graphql.Omittable[*bool] `json:"null,omitempty"`
 }
 
+// The email configuration, for admins. The SMTP password is never shown.
+type EmailSettings struct {
+	// True when an SMTP server is configured; the SMTP fields are null otherwise.
+	Enabled bool     `json:"enabled"`
+	Host    *string  `json:"host,omitempty"`
+	Port    *int     `json:"port,omitempty"`
+	TLS     *SMTPTLS `json:"tls,omitempty"`
+	// Whether the server signs in to SMTP with a username.
+	UsernameSet bool    `json:"usernameSet"`
+	From        *string `json:"from,omitempty"`
+	// Links in emails start with this address.
+	BaseURL string `json:"baseUrl"`
+	// True when baseUrl points to localhost or a loopback address, so links work only on the server itself.
+	BaseURLIsLocal bool `json:"baseUrlIsLocal"`
+}
+
 // from/to are JSON-encoded values (null when absent).
 type FieldChange struct {
 	Field string  `json:"field"`
@@ -339,6 +355,14 @@ type StateTypeComparator struct {
 	Eq  graphql.Omittable[*StateType]  `json:"eq,omitempty"`
 	In  graphql.Omittable[[]StateType] `json:"in,omitempty"`
 	Nin graphql.Omittable[[]StateType] `json:"nin,omitempty"`
+}
+
+type TestEmailResult struct {
+	Ok bool `json:"ok"`
+	// The address the test email went to: the current user's.
+	SentTo string `json:"sentTo"`
+	// Why sending failed: the SMTP server's reply or the network error. Null when ok.
+	Error *string `json:"error,omitempty"`
 }
 
 type TimelineConnection struct {
@@ -1032,6 +1056,67 @@ func (e *Role) UnmarshalJSON(b []byte) error {
 }
 
 func (e Role) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// How the server connects to its SMTP server.
+type SMTPTLS string
+
+const (
+	// Plain connection upgraded with STARTTLS.
+	SMTPTLSStarttls SMTPTLS = "STARTTLS"
+	// TLS from the start (SMTPS).
+	SMTPTLSTLS SMTPTLS = "TLS"
+	// No encryption (a local relay).
+	SMTPTLSNone SMTPTLS = "NONE"
+)
+
+var AllSMTPTLS = []SMTPTLS{
+	SMTPTLSStarttls,
+	SMTPTLSTLS,
+	SMTPTLSNone,
+}
+
+func (e SMTPTLS) IsValid() bool {
+	switch e {
+	case SMTPTLSStarttls, SMTPTLSTLS, SMTPTLSNone:
+		return true
+	}
+	return false
+}
+
+func (e SMTPTLS) String() string {
+	return string(e)
+}
+
+func (e *SMTPTLS) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = SMTPTLS(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid SmtpTls", str)
+	}
+	return nil
+}
+
+func (e SMTPTLS) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *SMTPTLS) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e SMTPTLS) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

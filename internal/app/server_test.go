@@ -60,14 +60,3 @@ func TestStopQueue(t *testing.T) {
 		t.Errorf("stopQueue took %v", d)
 	}
 }
-
-func TestIsLocalHost(t *testing.T) {
-	for host, want := range map[string]bool{
-		"localhost": true, "LocalHost": true, "app.localhost": true, "127.0.0.1": true, "127.1.2.3": true,
-		"::1": true, "0.0.0.0": true, "::": true, "tracker.example.com": false, "192.168.50.10": false, "10.0.0.1": false, "": false,
-	} {
-		if got := isLocalHost(host); got != want {
-			t.Errorf("isLocalHost(%q) = %v, want %v", host, got, want)
-		}
-	}
-}

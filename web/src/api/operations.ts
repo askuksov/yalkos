@@ -114,6 +114,18 @@ export const RevokeApiKeyMutation = graphql(`
   }
 `)
 
+export const EmailSettingsQuery = graphql(`
+  query EmailSettings {
+    emailSettings { enabled host port tls usernameSet from baseUrl baseUrlIsLocal }
+  }
+`)
+
+export const SendTestEmailMutation = graphql(`
+  mutation SendTestEmail {
+    sendTestEmail { ok sentTo error }
+  }
+`)
+
 export const ProjectsQuery = graphql(`
   query Projects($includeArchived: Boolean) {
     projects(includeArchived: $includeArchived, first: 250) {

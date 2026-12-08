@@ -45,15 +45,15 @@ func (s *Service) RequestPasswordReset(ctx context.Context, addr, ip string) err
 		return err
 	}
 	netKey := clientNet(ip)
-	if !s.resetIP.reserve(netKey) {
+	if !s.resetIP.Reserve(netKey) {
 		return ErrRateLimited
 	}
-	s.resetIP.finish(netKey, true)
+	s.resetIP.Finish(netKey, true)
 	emailKey := strings.ToLower(addr)
-	if !s.resetEmail.reserve(emailKey) {
+	if !s.resetEmail.Reserve(emailKey) {
 		return nil
 	}
-	s.resetEmail.finish(emailKey, true)
+	s.resetEmail.Finish(emailKey, true)
 
 	select {
 	case s.resetJobs <- struct{}{}:

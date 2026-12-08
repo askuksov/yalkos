@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Email over SMTP, configured with `YALKOS_SMTP_*` variables. Invites can go to an email address, users reset a forgotten password from the login page with a link that works once within one hour, and admins check the settings with a test email under **Settings → Email**. Without SMTP nothing changes.
+
 ## [0.1.4] - 2026-12-07
 
 ### Added

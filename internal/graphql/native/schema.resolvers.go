@@ -11,6 +11,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/authn"
 	"github.com/askuksov/yalkos/internal/domain/account"
+	"github.com/askuksov/yalkos/internal/domain/email"
 )
 
 // Setup is the resolver for the setup field.
@@ -192,6 +193,24 @@ func (r *mutationResolver) RevokeAPIKey(ctx context.Context, id string) (bool, e
 	return true, nil
 }
 
+// SendTestEmail is the resolver for the sendTestEmail field.
+func (r *mutationResolver) SendTestEmail(ctx context.Context) (*TestEmailResult, error) {
+	a, err := adminActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &TestEmailResult{Ok: true, SentTo: a.User.Email}
+	err = r.Email.SendTestAs(ctx, a.User.ID, a.User.Email, a.User.Name)
+	var failed *email.SendError
+	switch {
+	case errors.As(err, &failed):
+		out.Ok, out.Error = false, &failed.Text
+	case err != nil:
+		return nil, err
+	}
+	return out, nil
+}
+
 // Viewer is the resolver for the viewer field.
 func (r *queryResolver) Viewer(ctx context.Context) (*User, error) {
 	a, err := actor(ctx)
@@ -276,6 +295,14 @@ func (r *queryResolver) APIKeys(ctx context.Context) ([]APIKey, error) {
 		out = append(out, *apiKeyOut(k))
 	}
 	return out, nil
+}
+
+// EmailSettings is the resolver for the emailSettings field.
+func (r *queryResolver) EmailSettings(ctx context.Context) (*EmailSettings, error) {
+	if _, err := adminActor(ctx); err != nil {
+		return nil, err
+	}
+	return emailSettingsOut(r.Email.Settings()), nil
 }
 
 // Mutation returns MutationResolver implementation.
