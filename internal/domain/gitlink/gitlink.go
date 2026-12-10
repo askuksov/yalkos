@@ -28,15 +28,17 @@ type Inserter interface {
 // BaseURL is the public URL of the app; Queue runs the processing of received
 // events (needed by Receive and Reprocess). EventsPerHour caps the verified
 // events a connection may send (3600 when 0); RejectedPerHour caps how many
-// requests with a wrong signature reach its event log (60 when 0). The two
-// budgets are apart, so forged requests cannot use up the genuine one. A third,
-// fixed budget of one per hour keeps the event log note about dropped events.
+// requests with a wrong signature reach its event log (60 when 0); PingsPerHour
+// caps the verified pings it may send (60 when 0). The three budgets are apart,
+// so forged requests and pings cannot use up the genuine one. A fourth, fixed
+// budget of one per hour keeps the event log note about dropped events.
 type Options struct {
 	Now             func() time.Time
 	BaseURL         string
 	Queue           Inserter
 	EventsPerHour   int
 	RejectedPerHour int
+	PingsPerHour    int
 }
 
 // Service holds git connections and their links.
@@ -47,6 +49,7 @@ type Service struct {
 	finder   *Finder
 	events   *ratelimit.Limiter
 	rejected *ratelimit.Limiter
+	pings    *ratelimit.Limiter
 	limited  *ratelimit.Limiter
 }
 
@@ -62,9 +65,13 @@ func New(pool *pgxpool.Pool, o Options) *Service {
 	if o.RejectedPerHour <= 0 {
 		o.RejectedPerHour = 60
 	}
+	if o.PingsPerHour <= 0 {
+		o.PingsPerHour = 60
+	}
 	return &Service{
 		pool: pool, q: q.New(pool), opts: o, finder: NewFinder(o.BaseURL),
 		events: ratelimit.New(o.EventsPerHour, o.Now), rejected: ratelimit.New(o.RejectedPerHour, o.Now),
+		pings:   ratelimit.New(o.PingsPerHour, o.Now),
 		limited: ratelimit.New(1, o.Now),
 	}
 }
