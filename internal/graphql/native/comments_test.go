@@ -2,6 +2,7 @@ package native_test
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,21 +25,23 @@ func TestCommentURLUsesBaseURL(t *testing.T) {
 	}
 	// The link follows the issue's current identifier.
 	owner.do(`mutation($i: ID!, $p: ID!) { moveIssue(id: $i, projectId: $p) { id } }`, map[string]any{"i": i.ID, "p": w.ID})
+	type timelineNode struct {
+		URL string `json:"url"`
+	}
 	var tl struct {
 		Timeline struct {
-			Nodes []struct {
-				URL string `json:"url"`
-			} `json:"nodes"`
+			Nodes []timelineNode `json:"nodes"`
 		} `json:"timeline"`
 	}
 	owner.do(`query($i: String!) { issue(id: $i) { timeline(first: 10) { nodes { ... on Comment { url } } } } }`,
 		map[string]any{"i": i.ID}).decode(t, "issue", &tl)
-	// The timeline holds the creation entry, the comment, then the move entry.
-	if len(tl.Timeline.Nodes) < 2 {
-		t.Fatalf("timeline = %+v, want the comment as its second node", tl)
+	// The timeline mixes the comment with other entries; only the comment has a link.
+	at := slices.IndexFunc(tl.Timeline.Nodes, func(n timelineNode) bool { return n.URL != "" })
+	if at < 0 {
+		t.Fatalf("timeline = %+v, want a comment node", tl)
 	}
-	if want := "https://yalkos.example/issue/WEB-1#comment-" + c.ID; tl.Timeline.Nodes[1].URL != want {
-		t.Errorf("after move url = %q, want %q", tl.Timeline.Nodes[1].URL, want)
+	if want := "https://yalkos.example/issue/WEB-1#comment-" + c.ID; tl.Timeline.Nodes[at].URL != want {
+		t.Errorf("after move url = %q, want %q", tl.Timeline.Nodes[at].URL, want)
 	}
 }
 
