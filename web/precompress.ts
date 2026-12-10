@@ -4,7 +4,8 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib'
 import type { Plugin } from 'vite'
 
 // Text assets worth compressing; the Go server picks a .br or .gz copy by Accept-Encoding.
-const extensions = new Set(['.js', '.css', '.svg', '.json', '.map'])
+// Source maps are left out: Go has no MIME type for .map and would sniff the compressed bytes.
+const extensions = new Set(['.js', '.css', '.svg', '.json'])
 const minSize = 1024
 
 // precompressDir writes brotli (.br) and gzip (.gz) copies next to every text file under dir,
