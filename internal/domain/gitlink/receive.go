@@ -33,7 +33,8 @@ const (
 	Rejected
 	// Unknown: no such connection, or it is disabled; nothing stored.
 	Unknown
-	// Limited: a verified event over the connection's hourly budget; only a note per hour is stored.
+	// Limited: a verified event or ping over the connection's hourly budget;
+	// for events only a note per hour is stored, for pings nothing.
 	Limited
 )
 
@@ -105,11 +106,15 @@ func (s *Service) Receive(ctx context.Context, connID uuid.UUID, h http.Header, 
 		verified := p.Verify(c.Secret, h, body)
 		pinger, ok := p.(githost.Pinger)
 		ping := verified && ok && pinger.IsPing(eventType)
-		// Separate budgets: forged requests cannot use up the genuine one, and
-		// only a few of them are logged. A verified ping uses no budget.
+		// Separate budgets: forged requests and pings cannot use up the genuine
+		// one, and only a few forged ones are logged. A ping over its budget is
+		// dropped without a trace.
 		switch {
 		case !verified && !s.rejected.Take(c.ID).Allowed:
 			res = Rejected
+			return nil
+		case ping && !s.pings.Take(c.ID).Allowed:
+			res = Limited
 			return nil
 		case verified && !ping && !s.events.Take(c.ID).Allowed:
 			res = Limited

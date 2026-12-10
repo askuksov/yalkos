@@ -855,6 +855,44 @@ func TestPingSkipsEventBudget(t *testing.T) {
 	}
 }
 
+// Verified pings have their own hourly budget: over it they are dropped without
+// a trace, and the events budget stays untouched.
+func TestPingsHaveTheirOwnLimit(t *testing.T) {
+	pool, users, clock := testfx.New(t)
+	queue := &fakeQueue{}
+	svc := gitlink.New(pool, gitlink.Options{Now: clock, BaseURL: "http://yalkos.test", Queue: queue, EventsPerHour: 1, PingsPerHour: 2})
+	ctx := context.Background()
+	c, secret, err := svc.Create(ctx, users.Admin, gitlink.CreateInput{Name: "gh", Provider: gitlink.ProviderGitHub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive := func(delivery, eventType string, body []byte) gitlink.ReceiveResult {
+		t.Helper()
+		hdr := http.Header{"X-Github-Delivery": {delivery}, "X-Github-Event": {eventType}, "X-Hub-Signature-256": {signed(secret, body)}}
+		res, err := svc.Receive(ctx, c.ID, hdr, body)
+		if err != nil {
+			t.Fatalf("Receive %s: %v", delivery, err)
+		}
+		return res
+	}
+	ping := []byte(`{"zen":"Keep it logically awesome.","hook_id":1}`)
+	for i, want := range []gitlink.ReceiveResult{gitlink.Ignored, gitlink.Ignored, gitlink.Limited} {
+		if res := receive(fmt.Sprint("ping-", i), "ping", ping); res != want {
+			t.Fatalf("ping %d: %v, want %v", i, res, want)
+		}
+	}
+	if n := count(t, pool, `SELECT count(*) FROM git_events WHERE status = 'ignored' AND error = 'ping'`); n != 2 {
+		t.Fatalf("ignored ping rows = %d, want 2", n)
+	}
+	// A dropped ping leaves no row at all, not even the hourly note.
+	if n := count(t, pool, `SELECT count(*) FROM git_events WHERE connection_id = $1`, c.ID); n != 2 {
+		t.Fatalf("event rows = %d, want 2", n)
+	}
+	if res := receive("push-1", "push", []byte(`{"ref":"refs/heads/main"}`)); res != gitlink.Accepted {
+		t.Fatalf("push after pings: %v, want Accepted", res)
+	}
+}
+
 // The note on a connection over its budget is written once per hour; when the
 // transaction that writes it does not commit, the next dropped event writes it.
 func TestLimitedNoteRefundedOnRollback(t *testing.T) {
