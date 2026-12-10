@@ -350,7 +350,8 @@ func parseStatus(body []byte) (githost.Event, error) {
 	if sha == "" {
 		href := strings.TrimSuffix(cs.Links.Commit.Href, "/")
 		if last := href[strings.LastIndex(href, "/")+1:]; isCommitHash(last) {
-			sha = last
+			// Commit names are stored in lower case; the hash in a link may not be.
+			sha = strings.ToLower(last)
 		}
 	}
 	if sha == "" || cs.Key == "" {

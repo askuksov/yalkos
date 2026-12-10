@@ -834,6 +834,22 @@ func TestPingSkipsEventBudget(t *testing.T) {
 	if ids := queue.take(); len(ids) != 0 {
 		t.Fatalf("pings queued: %v", ids)
 	}
+	// A verified ping touches the connection.
+	if n := count(t, pool, `SELECT count(*) FROM git_connections WHERE id = $1 AND last_event_at IS NOT NULL`, c.ID); n != 1 {
+		t.Fatal("last_event_at not set after a verified ping")
+	}
+	// The same delivery id is a duplicate.
+	if res := receive("ping-0", "ping", ping); res != gitlink.Duplicate {
+		t.Fatalf("repeated ping: %v, want Duplicate", res)
+	}
+	// A badly signed ping is rejected and leaves no ignored row.
+	badHdr := http.Header{"X-Github-Delivery": {"ping-bad"}, "X-Github-Event": {"ping"}, "X-Hub-Signature-256": {"sha256=00"}}
+	if res, err := svc.Receive(ctx, c.ID, badHdr, ping); err != nil || res != gitlink.Rejected {
+		t.Fatalf("badly signed ping: %v, %v, want Rejected", res, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM git_events WHERE status = 'ignored' AND error = 'ping'`); n != 3 {
+		t.Fatalf("ignored ping rows after a rejected ping = %d, want 3", n)
+	}
 	if res := receive("push-1", "push", []byte(`{"ref":"refs/heads/main"}`)); res != gitlink.Accepted {
 		t.Fatalf("push after pings: %v, want Accepted", res)
 	}

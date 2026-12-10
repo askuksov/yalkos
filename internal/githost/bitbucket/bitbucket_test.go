@@ -236,7 +236,7 @@ func TestStatusCommitLinkNeedsHexHash(t *testing.T) {
 	}
 	for _, last := range []string{"9fec847784ab", "9FEC847784AB", "abcdef1", strings.Repeat("a", 64)} {
 		evs, err := provider(t).Parse("repo:commit_status_created", body(last))
-		if err != nil || len(evs) != 1 || evs[0].Run == nil || evs[0].Run.CommitSHA != last {
+		if err != nil || len(evs) != 1 || evs[0].Run == nil || evs[0].Run.CommitSHA != strings.ToLower(last) {
 			t.Errorf("segment %q: evs = %+v, err = %v", last, evs, err)
 		}
 	}
