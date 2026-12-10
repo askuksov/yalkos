@@ -40,6 +40,8 @@ func assets(ui fs.FS) http.Handler {
 			}
 		}
 		if !serveFile(w, r, ui, name, name, "") {
+			// An error must not be cached for a year like the file it stands for.
+			w.Header().Del("Cache-Control")
 			http.Error(w, "file cannot be read", http.StatusInternalServerError)
 		}
 	})

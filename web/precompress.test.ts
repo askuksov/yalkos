@@ -44,6 +44,15 @@ describe('precompressDir', () => {
     }
   })
 
+  it('skips source maps', async () => {
+    await writeFile(join(dir, 'big.js.map'), text(4096))
+
+    await precompressDir(dir)
+
+    expect(existsSync(join(dir, 'big.js.map.br'))).toBe(false)
+    expect(existsSync(join(dir, 'big.js.map.gz'))).toBe(false)
+  })
+
   it('walks nested directories', async () => {
     await mkdir(join(dir, 'sub'))
     await writeFile(join(dir, 'sub', 'deep.css'), text(4096))

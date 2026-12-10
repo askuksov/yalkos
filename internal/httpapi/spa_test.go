@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -122,5 +123,27 @@ func TestAssetVariantPathsNotFound(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s → %d, want 404", p, rec.Code)
 		}
+	}
+}
+
+// noSeekFS hides Seek from opened files, so an asset exists but cannot be served.
+type noSeekFS struct{ fstest.MapFS }
+
+func (f noSeekFS) Open(name string) (fs.File, error) {
+	file, err := f.MapFS.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return struct{ fs.File }{file}, nil
+}
+
+func TestAssetUnreadableNotCached(t *testing.T) {
+	h := newTestRouter(t, func(d *Deps) { d.UI = noSeekFS{compressedUI()} })
+	rec := do(h, http.MethodGet, "/assets/app.js")
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("→ %d, want 500", rec.Code)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "" {
+		t.Errorf("Cache-Control = %q on an error, want none", cc)
 	}
 }
