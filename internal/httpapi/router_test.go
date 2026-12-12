@@ -282,6 +282,22 @@ func TestResetTokenNotLogged(t *testing.T) {
 	}
 }
 
+// The web app matches its routes case-insensitively, so these links work too.
+func TestMixedCaseTokenPathsNotLogged(t *testing.T) {
+	var buf bytes.Buffer
+	h := newTestRouter(t, func(d *Deps) { d.Logger = slog.New(slog.NewJSONHandler(&buf, nil)) })
+	do(h, "GET", "/RESET-PASSWORD/SECRETtoken1")
+	do(h, "GET", "/Invite/SECRETtoken2")
+	if strings.Contains(buf.String(), "SECRETtoken") {
+		t.Errorf("token in logs: %s", buf.String())
+	}
+	for _, p := range []string{`"path":"/reset-password/[redacted]"`, `"path":"/invite/[redacted]"`} {
+		if !strings.Contains(buf.String(), p) {
+			t.Errorf("%s not logged: %s", p, buf.String())
+		}
+	}
+}
+
 func TestReferrerPolicy(t *testing.T) {
 	h := newTestRouter(t, nil)
 	for _, p := range []string{"/", "/invite/abc", "/reset-password/abc", "/healthz"} {
