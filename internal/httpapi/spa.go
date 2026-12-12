@@ -26,7 +26,8 @@ func assets(ui fs.FS) http.Handler {
 		w.Header().Set("Vary", "Accept-Encoding")
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 
-		br, gz := acceptsEncodings(r.Header.Get("Accept-Encoding"))
+		// The header may come as several lines; together they form one list.
+		br, gz := acceptsEncodings(strings.Join(r.Header.Values("Accept-Encoding"), ","))
 		for _, v := range []struct {
 			ok       bool
 			suffix   string

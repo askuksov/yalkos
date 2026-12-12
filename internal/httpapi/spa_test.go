@@ -117,6 +117,16 @@ func TestAssetHeadAndRange(t *testing.T) {
 	checkAsset(t, rec, http.StatusPartialContent, "B", "br", "text/javascript")
 }
 
+func TestAssetAcceptEncodingOverSeveralLines(t *testing.T) {
+	h := newTestRouter(t, func(d *Deps) { d.UI = compressedUI() })
+	req := httptest.NewRequest(http.MethodGet, "/assets/app.js", nil)
+	req.Header.Add("Accept-Encoding", "*")
+	req.Header.Add("Accept-Encoding", "br;q=0")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	checkAsset(t, rec, 200, "GZ", "gzip", "text/javascript")
+}
+
 func TestAssetVariantPathsNotFound(t *testing.T) {
 	for _, p := range []string{"/assets/app.js.br", "/assets/app.js.gz", "/assets/orphan.js"} {
 		rec := getAsset(t, http.MethodGet, p, "br, gzip", nil)
