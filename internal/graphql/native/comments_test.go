@@ -1,6 +1,8 @@
 package native_test
 
 import (
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -8,7 +10,7 @@ import (
 )
 
 func TestCommentURLUsesBaseURL(t *testing.T) {
-	s := newServerWith(t, func(d *native.Deps) { d.BaseURL = "https://yalkos.example/" })
+	s := newServerWith(t, func(d *native.Deps) { d.BaseURL = &url.URL{Scheme: "https", Host: "yalkos.example", Path: "/"} })
 	owner := ownerBrowser(t, s)
 	p := createProject(t, owner, "ENG", "Engineering")
 	w := createProject(t, owner, "WEB", "Web")
@@ -23,26 +25,23 @@ func TestCommentURLUsesBaseURL(t *testing.T) {
 	}
 	// The link follows the issue's current identifier.
 	owner.do(`mutation($i: ID!, $p: ID!) { moveIssue(id: $i, projectId: $p) { id } }`, map[string]any{"i": i.ID, "p": w.ID})
+	type timelineNode struct {
+		URL string `json:"url"`
+	}
 	var tl struct {
 		Timeline struct {
-			Nodes []struct {
-				URL string `json:"url"`
-			} `json:"nodes"`
+			Nodes []timelineNode `json:"nodes"`
 		} `json:"timeline"`
 	}
 	owner.do(`query($i: String!) { issue(id: $i) { timeline(first: 10) { nodes { ... on Comment { url } } } } }`,
 		map[string]any{"i": i.ID}).decode(t, "issue", &tl)
-	found := false
-	for _, n := range tl.Timeline.Nodes {
-		if n.URL != "" {
-			found = true
-			if want := "https://yalkos.example/issue/WEB-1#comment-" + c.ID; n.URL != want {
-				t.Errorf("after move url = %q, want %q", n.URL, want)
-			}
-		}
+	// The timeline mixes the comment with other entries; only the comment has a link.
+	at := slices.IndexFunc(tl.Timeline.Nodes, func(n timelineNode) bool { return n.URL != "" })
+	if at < 0 {
+		t.Fatalf("timeline = %+v, want a comment node", tl)
 	}
-	if !found {
-		t.Fatalf("no comment in timeline: %+v", tl)
+	if want := "https://yalkos.example/issue/WEB-1#comment-" + c.ID; tl.Timeline.Nodes[at].URL != want {
+		t.Errorf("after move url = %q, want %q", tl.Timeline.Nodes[at].URL, want)
 	}
 }
 

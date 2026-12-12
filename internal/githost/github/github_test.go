@@ -114,16 +114,32 @@ func TestHeaders(t *testing.T) {
 	if p.DeliveryID(h) != "d-1" || p.EventType(h) != "pull_request" {
 		t.Fatalf("DeliveryID = %q, EventType = %q", p.DeliveryID(h), p.EventType(h))
 	}
-	for _, e := range []string{"push", "pull_request", "workflow_run", "status", "ping"} {
+	for _, e := range []string{"push", "pull_request", "workflow_run", "status"} {
 		if !p.Handles(e) {
 			t.Errorf("Handles(%q) = false", e)
 		}
 	}
 	// A push already says whether a branch was created or deleted and carries
-	// its head, so create and delete add nothing.
-	for _, e := range []string{"create", "delete", "issues", "check_suite", "workflow_job", ""} {
+	// its head, so create and delete add nothing. A ping is logged by Receive
+	// without being queued (see IsPing).
+	for _, e := range []string{"create", "delete", "issues", "check_suite", "workflow_job", "ping", ""} {
 		if p.Handles(e) {
 			t.Errorf("Handles(%q) = true", e)
+		}
+	}
+}
+
+func TestIsPing(t *testing.T) {
+	p, ok := provider(t).(githost.Pinger)
+	if !ok {
+		t.Fatal("github provider is not a githost.Pinger")
+	}
+	if !p.IsPing("ping") {
+		t.Error(`IsPing("ping") = false`)
+	}
+	for _, e := range []string{"push", "Ping", ""} {
+		if p.IsPing(e) {
+			t.Errorf("IsPing(%q) = true", e)
 		}
 	}
 }
@@ -231,13 +247,26 @@ func TestParsePullRequestStateFromBody(t *testing.T) {
 		"draft flag on a closed body": {"pr_opened.json", map[string]any{"state": "closed", "draft": true}, githost.PRClosed},
 	} {
 		evs, err := provider(t).Parse("pull_request", withPR(t, c.file, c.fields))
-		if err != nil || len(evs) != 1 || evs[0].PR.State != c.want {
+		if err != nil || len(evs) != 1 || evs[0].PR == nil || evs[0].PR.State != c.want {
 			t.Errorf("%s: evs = %+v, err = %v, want %s", name, evs, err, c.want)
 		}
 	}
 	_, err := provider(t).Parse("pull_request", withPR(t, "pr_opened.json", map[string]any{"state": "locked"}))
 	if !errors.Is(err, githost.ErrIgnored) || err.Error() != "pull request state locked" {
 		t.Errorf("unknown state: err = %v, want ignored with %q", err, "pull request state locked")
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(fixture(t, "pr_opened.json"), &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["action"] = ""
+	noAction, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = provider(t).Parse("pull_request", noAction)
+	if !errors.Is(err, githost.ErrIgnored) || err.Error() != "pull request without action" {
+		t.Errorf("no action: err = %v, want ignored with %q", err, "pull request without action")
 	}
 	_, err = provider(t).Parse("pull_request", withPR(t, "pr_opened.json", map[string]any{"state": nil}))
 	if !errors.Is(err, githost.ErrIgnored) {
@@ -264,6 +293,27 @@ func TestParseWorkflowRun(t *testing.T) {
 			Status: want.status, UpdatedAt: at(want.updated),
 		}
 		sameRun(t, file, *ev.Run, wantRun)
+		if ev.Run.Kind == githost.CIKindStatus {
+			t.Errorf("%s: a workflow run has kind %q", file, ev.Run.Kind)
+		}
+	}
+}
+
+// A run without a name takes the name of its workflow; with neither it is
+// called "Workflow".
+func TestWorkflowRunName(t *testing.T) {
+	run := func(name, workflow string) []byte {
+		return []byte(`{"action":"completed","workflow_run":{"id":1,"name":"` + name + `","head_sha":"abc","html_url":"u","status":"completed",` +
+			`"conclusion":"success","updated_at":"2026-12-03T10:00:00Z"},"workflow":{"name":"` + workflow + `"},` +
+			`"repository":{"id":1,"full_name":"a/b","html_url":"https://github.com/a/b"}}`)
+	}
+	for _, c := range []struct{ name, workflow, want string }{
+		{"ci", "other", "ci"}, {"", "build", "build"}, {"", "", "Workflow"},
+	} {
+		evs, err := provider(t).Parse("workflow_run", run(c.name, c.workflow))
+		if err != nil || len(evs) != 1 || evs[0].Run.Name != c.want {
+			t.Errorf("name %q, workflow %q: evs = %+v, err = %v, want name %q", c.name, c.workflow, evs, err, c.want)
+		}
 	}
 }
 
@@ -310,7 +360,7 @@ func TestParseStatus(t *testing.T) {
 		wantRun := githost.CIRun{
 			ExternalID: "status:" + pushSHA + ":default", Name: "default", CommitSHA: pushSHA,
 			URL:    "https://github.com/Codertocat/Hello-World/commit/" + pushSHA, // target_url is null
-			Status: want, UpdatedAt: at("2019-05-15T15:20:55Z"),
+			Status: want, UpdatedAt: at("2019-05-15T15:20:55Z"), Kind: githost.CIKindStatus,
 		}
 		sameRun(t, file, *ev.Run, wantRun)
 	}
@@ -349,13 +399,13 @@ func TestParseBrokenJSON(t *testing.T) {
 
 func TestParseUnhandled(t *testing.T) {
 	_, err := provider(t).Parse("issues", fixture(t, "push.json"))
-	if !errors.Is(err, githost.ErrIgnored) || err.Error() != "event type not handled" {
+	if !errors.Is(err, githost.ErrIgnored) || err.Error() != githost.ReasonEventNotHandled {
 		t.Fatalf("err = %v", err)
 	}
 }
 
-// A ping is handled so that the log reads "Ignored - ping" instead of a
-// generic reason.
+// A ping queued before pings were logged on receipt still reads as "Ignored -
+// ping" instead of a generic reason.
 func TestParsePing(t *testing.T) {
 	_, err := provider(t).Parse("ping", []byte(`{"zen":"Keep it logically awesome.","hook_id":1}`))
 	if !errors.Is(err, githost.ErrIgnored) || err.Error() != "ping" {

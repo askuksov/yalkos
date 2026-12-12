@@ -83,7 +83,8 @@ func bounded(text string, start, end int) bool {
 	return (start == 0 || !isAlnum(text[start-1])) && (end == len(text) || !isAlnum(text[end]))
 }
 
-type found struct {
+// hit is a mention and where in the text it starts.
+type hit struct {
 	at int
 	m  Mention
 }
@@ -101,7 +102,7 @@ func (f *Finder) Find(text string, src Source) []Mention {
 	// Keys are scanned one by one and merged with the URLs, both in text
 	// order, so the scan stops with the cap instead of listing every match.
 	off := 0
-	nextKey := func() (found, bool) {
+	nextKey := func() (hit, bool) {
 		for off < len(blanked) {
 			ix := re.FindStringIndex(blanked[off:])
 			if ix == nil {
@@ -114,13 +115,15 @@ func (f *Finder) Find(text string, src Source) []Mention {
 			}
 			key, num, _ := strings.Cut(blanked[start:end], "-")
 			n, _ := strconv.Atoi(num)
-			return found{start, Mention{Kind: MentionIssue, Key: strings.ToUpper(key), Number: n}}, true
+			return hit{start, Mention{Kind: MentionIssue, Key: strings.ToUpper(key), Number: n}}, true
 		}
-		return found{}, false
+		return hit{}, false
 	}
 	var out []Mention
+	// seen drops repeats across URLs and keys, so the first appearance of a
+	// mention in the text decides its place.
 	seen := map[Mention]bool{}
-	add := func(x found) {
+	add := func(x hit) {
 		x.m.Source = src
 		if !seen[x.m] {
 			seen[x.m] = true
@@ -143,14 +146,16 @@ func (f *Finder) Find(text string, src Source) []Mention {
 // findURLs returns the Yalkos URL mentions of text and the text with the URLs
 // blanked out. It stops once the URLs alone make maxMentions distinct
 // mentions: nothing after them can be among the first ones.
-func (f *Finder) findURLs(text string) ([]found, string) {
+func (f *Finder) findURLs(text string) ([]hit, string) {
 	if f.urls == nil {
 		return nil, text
 	}
-	var all []found
+	var all []hit
 	rest := []byte(text)
-	seen := map[Mention]bool{}
-	for off := 0; off < len(text) && len(seen) < maxMentions; {
+	// distinct counts the URL mentions without repeats, for the early stop;
+	// Find does the dedupe itself, as keys can repeat a URL's mention too.
+	distinct := map[Mention]bool{}
+	for off := 0; off < len(text) && len(distinct) < maxMentions; {
 		ix := f.urls.FindStringSubmatchIndex(text[off:])
 		if ix == nil {
 			break
@@ -189,8 +194,8 @@ func (f *Finder) findURLs(text string) ([]found, string) {
 			}
 			m = Mention{Kind: MentionMilestone, Key: strings.ToUpper(g(4)), ID: id}
 		}
-		all = append(all, found{ix[0], m})
-		seen[m] = true
+		all = append(all, hit{ix[0], m})
+		distinct[m] = true
 		for i := ix[0]; i < ix[1]; i++ {
 			rest[i] = ' '
 		}

@@ -22,6 +22,7 @@ Derived (the documentation has no example for the case):
   push_delete.json       push.json with after all zeros, checkout_sha null, commits [] and
                          total_commits_count 0 (a deleted branch)
   mr_update.json         mr_open.json with action: update
+  mr_update_push.json    mr_update.json with oldrev (the update came with a push of new commits)
   mr_draft.json          mr_open.json with draft: true
   mr_merged.json         mr_open.json with state: merged and action: merge
   mr_closed.json         mr_open.json with state: closed and action: close

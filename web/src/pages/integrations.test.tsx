@@ -100,6 +100,23 @@ describe('integrations list', () => {
     expect(within(dialog).queryByText(/Forgejo/)).not.toBeInTheDocument()
   })
 
+  it('creates a GitHub connection without projects and shows the KEY- placeholder autolink line', async () => {
+    const user = userEvent.setup()
+    serve(handlers({
+      GitConnections: () => ({ gitConnections: [] }),
+      Projects: () => ({ projects: { nodes: [] } }),
+      CreateGitConnection: () => ({ createGitConnection: { connection: connection({ name: 'GitHub', provider: 'GITHUB', repositories: [], lastEventAt: null }), secret } }),
+    }))
+    renderAt('/settings/integrations')
+    await user.click(await screen.findByRole('button', { name: 'New connection' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New connection' })
+    await user.type(within(dialog).getByLabelText('Name'), 'GitHub')
+    await user.selectOptions(within(dialog).getByLabelText('Provider'), 'GITHUB')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(callsOf('CreateGitConnection')).toEqual([{ input: { name: 'GitHub', provider: 'GITHUB' } }]))
+    expect(await within(dialog).findByText('Reference prefix KEY-, target URL http://localhost:3000/issue/KEY-<num>')).toBeInTheDocument()
+  })
+
   it('creates a GitLab connection and shows its steps', async () => {
     const user = userEvent.setup()
     serve(handlers({
@@ -216,6 +233,18 @@ describe('integration page', () => {
     expect(screen.getByText(/Settings → Webhooks → Add webhook\.$/)).toBeInTheDocument()
     expect(screen.queryByText(/Forgejo/)).not.toBeInTheDocument()
     expect(await screen.findByText('Reference prefix KEY-, target URL http://localhost:3000/issue/KEY-<num>')).toBeInTheDocument()
+  })
+
+  it('shows the Forgejo steps on the page of a Forgejo connection', async () => {
+    const user = userEvent.setup()
+    serve(handlers({ GitConnection: () => ({ gitConnection: connection() }) }))
+    renderAt('/settings/integrations/c1')
+    await user.click(await screen.findByText('How to connect'))
+    expect(screen.getByText('In Forgejo open the repository or organization, then Settings → Webhooks → Add webhook → Forgejo.')).toBeInTheDocument()
+    expect(screen.getByText(`Target URL: ${url}. HTTP method: POST. POST content type: application/json.`)).toBeInTheDocument()
+    expect(screen.getByText(/URL format http:\/\/localhost:3000\/issue\/\{index\}/)).toBeInTheDocument()
+    expect(screen.queryByText(/GitHub|GitLab|Bitbucket/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Reference prefix/)).not.toBeInTheDocument()
   })
 
   it('shows the GitLab steps on the page of a GitLab connection', async () => {

@@ -800,3 +800,155 @@ func TestEventLockAllowsTouchAndBlocksDelete(t *testing.T) {
 		t.Errorf("delete while the connection is locked: err = %v, want lock_not_available", err)
 	}
 }
+
+// GitHub pings (sent when a webhook is created or tested) do not use the
+// hourly event budget: they are logged as ignored and never queued.
+func TestPingSkipsEventBudget(t *testing.T) {
+	pool, users, clock := testfx.New(t)
+	queue := &fakeQueue{}
+	svc := gitlink.New(pool, gitlink.Options{Now: clock, BaseURL: "http://yalkos.test", Queue: queue, EventsPerHour: 1})
+	ctx := context.Background()
+	c, secret, err := svc.Create(ctx, users.Admin, gitlink.CreateInput{Name: "gh", Provider: gitlink.ProviderGitHub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive := func(delivery, eventType string, body []byte) gitlink.ReceiveResult {
+		t.Helper()
+		hdr := http.Header{"X-Github-Delivery": {delivery}, "X-Github-Event": {eventType}, "X-Hub-Signature-256": {signed(secret, body)}}
+		res, err := svc.Receive(ctx, c.ID, hdr, body)
+		if err != nil {
+			t.Fatalf("Receive %s: %v", delivery, err)
+		}
+		return res
+	}
+	ping := []byte(`{"zen":"Keep it logically awesome.","hook_id":1}`)
+	for i := range 3 {
+		if res := receive(fmt.Sprint("ping-", i), "ping", ping); res != gitlink.Ignored {
+			t.Fatalf("ping %d: %v, want Ignored", i, res)
+		}
+	}
+	if n := count(t, pool, `SELECT count(*) FROM git_events WHERE status = 'ignored' AND error = 'ping'
+		AND delivery_id LIKE 'ping-%' AND payload IS NULL`); n != 3 {
+		t.Fatalf("ignored ping rows = %d, want 3", n)
+	}
+	if ids := queue.take(); len(ids) != 0 {
+		t.Fatalf("pings queued: %v", ids)
+	}
+	// A verified ping touches the connection.
+	if n := count(t, pool, `SELECT count(*) FROM git_connections WHERE id = $1 AND last_event_at IS NOT NULL`, c.ID); n != 1 {
+		t.Fatal("last_event_at not set after a verified ping")
+	}
+	// The same delivery id is a duplicate.
+	if res := receive("ping-0", "ping", ping); res != gitlink.Duplicate {
+		t.Fatalf("repeated ping: %v, want Duplicate", res)
+	}
+	// A badly signed ping is rejected and leaves no ignored row.
+	badHdr := http.Header{"X-Github-Delivery": {"ping-bad"}, "X-Github-Event": {"ping"}, "X-Hub-Signature-256": {"sha256=00"}}
+	if res, err := svc.Receive(ctx, c.ID, badHdr, ping); err != nil || res != gitlink.Rejected {
+		t.Fatalf("badly signed ping: %v, %v, want Rejected", res, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM git_events WHERE status = 'ignored' AND error = 'ping'`); n != 3 {
+		t.Fatalf("ignored ping rows after a rejected ping = %d, want 3", n)
+	}
+	if res := receive("push-1", "push", []byte(`{"ref":"refs/heads/main"}`)); res != gitlink.Accepted {
+		t.Fatalf("push after pings: %v, want Accepted", res)
+	}
+}
+
+// Verified pings have their own hourly budget: over it they are dropped without
+// a trace, and the events budget stays untouched.
+func TestPingsHaveTheirOwnLimit(t *testing.T) {
+	pool, users, clock := testfx.New(t)
+	queue := &fakeQueue{}
+	svc := gitlink.New(pool, gitlink.Options{Now: clock, BaseURL: "http://yalkos.test", Queue: queue, EventsPerHour: 1, PingsPerHour: 2})
+	ctx := context.Background()
+	c, secret, err := svc.Create(ctx, users.Admin, gitlink.CreateInput{Name: "gh", Provider: gitlink.ProviderGitHub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive := func(delivery, eventType string, body []byte) gitlink.ReceiveResult {
+		t.Helper()
+		hdr := http.Header{"X-Github-Delivery": {delivery}, "X-Github-Event": {eventType}, "X-Hub-Signature-256": {signed(secret, body)}}
+		res, err := svc.Receive(ctx, c.ID, hdr, body)
+		if err != nil {
+			t.Fatalf("Receive %s: %v", delivery, err)
+		}
+		return res
+	}
+	ping := []byte(`{"zen":"Keep it logically awesome.","hook_id":1}`)
+	for i, want := range []gitlink.ReceiveResult{gitlink.Ignored, gitlink.Ignored, gitlink.Limited} {
+		if res := receive(fmt.Sprint("ping-", i), "ping", ping); res != want {
+			t.Fatalf("ping %d: %v, want %v", i, res, want)
+		}
+	}
+	if n := count(t, pool, `SELECT count(*) FROM git_events WHERE status = 'ignored' AND error = 'ping'`); n != 2 {
+		t.Fatalf("ignored ping rows = %d, want 2", n)
+	}
+	// A dropped ping leaves no row at all, not even the hourly note.
+	if n := count(t, pool, `SELECT count(*) FROM git_events WHERE connection_id = $1`, c.ID); n != 2 {
+		t.Fatalf("event rows = %d, want 2", n)
+	}
+	if res := receive("push-1", "push", []byte(`{"ref":"refs/heads/main"}`)); res != gitlink.Accepted {
+		t.Fatalf("push after pings: %v, want Accepted", res)
+	}
+}
+
+// The note on a connection over its budget is written once per hour; when the
+// transaction that writes it does not commit, the next dropped event writes it.
+func TestLimitedNoteRefundedOnRollback(t *testing.T) {
+	pool, users, _ := testfx.New(t)
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	svc := gitlink.New(pool, gitlink.Options{Now: func() time.Time { return now }, BaseURL: "http://yalkos.test", Queue: &fakeQueue{}, EventsPerHour: 1})
+	ctx := context.Background()
+	c, secret, err := svc.Create(ctx, users.Admin, gitlink.CreateInput{Name: "f", Provider: gitlink.ProviderForgejo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first insert of a note fails; a sequence is not rolled back with the
+	// transaction, so the failure happens once.
+	if _, err := pool.Exec(ctx, `
+		CREATE SEQUENCE fail_limited_seq;
+		CREATE FUNCTION fail_limited_once() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF nextval('fail_limited_seq') = 1 THEN
+				RAISE EXCEPTION 'injected failure';
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER fail_limited_once BEFORE INSERT ON git_events
+			FOR EACH ROW WHEN (NEW.status = 'limited') EXECUTE FUNCTION fail_limited_once();`); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	receive := func() (gitlink.ReceiveResult, error) {
+		n++
+		body, _ := json.Marshal(push(repo1, "main", "abc"))
+		hdr := http.Header{"X-Forgejo-Delivery": {fmt.Sprint("d", n)}, "X-Forgejo-Event-Type": {"push"}, "X-Hub-Signature-256": {signed(secret, body)}}
+		return svc.Receive(ctx, c.ID, hdr, body)
+	}
+	limited := func() int {
+		t.Helper()
+		return count(t, pool, `SELECT count(*) FROM git_events WHERE status = 'limited'`)
+	}
+	if res, err := receive(); err != nil || res != gitlink.Accepted {
+		t.Fatalf("first event: %v, %v", res, err)
+	}
+	if _, err := receive(); err == nil {
+		t.Fatal("note insert did not fail")
+	}
+	if got := limited(); got != 0 {
+		t.Fatalf("limited rows after the failure = %d, want 0", got)
+	}
+	if res, err := receive(); err != nil || res != gitlink.Limited {
+		t.Fatalf("event after the failure: %v, %v, want Limited", res, err)
+	}
+	if got := limited(); got != 1 {
+		t.Fatalf("limited rows = %d, want 1 (the note of the hour)", got)
+	}
+	if res, err := receive(); err != nil || res != gitlink.Limited {
+		t.Fatalf("next event: %v, %v, want Limited", res, err)
+	}
+	if got := limited(); got != 1 {
+		t.Fatalf("limited rows = %d, want still 1", got)
+	}
+}

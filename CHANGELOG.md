@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Email over SMTP, configured with `SMTP_*` variables (`YALKOS_SMTP_*` with Docker Compose). Invites can go to an email address, users reset a forgotten password from the login page with a link that works once within one hour, and admins check the settings with a test email under **Settings → Email**. Without SMTP, invites and password resets work as before.
 
+### Changed
+
+- The web UI is served compressed with brotli or gzip, depending on what the browser accepts; the main script goes over the wire about four times smaller.
+
+### Fixed
+
+- A GitHub commit status and a workflow run with the same name no longer replace each other in the CI result.
+- A GitLab pipeline reported as pending after it started running no longer shows as queued.
+- Closing or merging a GitLab merge request whose last commit is missing from the webhook is no longer lost.
+
 ## [0.1.4] - 2026-12-07
 
 ### Added

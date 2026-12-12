@@ -16,6 +16,11 @@ WHERE c.id = $1;
 -- name: GetGitConnectionForUpdate :one
 SELECT * FROM git_connections WHERE id = $1 FOR UPDATE;
 
+-- name: GetGitConnectionForNoKeyUpdate :one
+-- For edits (Update, RotateSecret), which never change the key: unlike FOR
+-- UPDATE it does not wait for the key share of events being applied.
+SELECT * FROM git_connections WHERE id = $1 FOR NO KEY UPDATE;
+
 -- name: CountGitConnections :one
 SELECT count(*) FROM git_connections;
 
@@ -53,8 +58,9 @@ RETURNING id;
 -- name: LockGitConnectionOfEvent :one
 -- Taken before the event is locked: Delete locks the connection and then its
 -- events (by the cascade), so apply must lock in the same order. No row when
--- the event or its connection is gone. KEY SHARE still conflicts with Delete
--- but not with the updates of TouchGitConnection and Update.
+-- the event or its connection is gone. KEY SHARE conflicts with Delete only,
+-- not with TouchGitConnection or with Update and RotateSecret, which take NO
+-- KEY UPDATE.
 SELECT id FROM git_connections WHERE id = (SELECT connection_id FROM git_events WHERE git_events.id = $1) FOR KEY SHARE;
 
 -- name: GetGitEventForApply :one
@@ -99,9 +105,11 @@ SELECT head_sha FROM git_branches WHERE repository_id = @repository_id AND name 
 
 -- name: CompleteGitPullRequestHeads :exec
 -- Gives the pull requests of a branch that hold an abbreviated head the full
--- one, when it starts with that head.
+-- one (SHA-1 or SHA-256), when it starts with that head. A head shorter than 7
+-- characters, an empty one included, is no reliable start of a commit.
 UPDATE git_pull_requests SET head_sha = @full_sha::text
-WHERE repository_id = @repository_id AND head_branch = @name AND length(head_sha) < 40
+WHERE repository_id = @repository_id AND head_branch = @name
+  AND length(head_sha) >= 7 AND length(head_sha) < length(@full_sha::text)
   AND starts_with(@full_sha::text, head_sha);
 
 -- name: DeleteGitBranch :exec
@@ -120,12 +128,14 @@ SELECT id, source_updated_at FROM git_pull_requests WHERE repository_id = @repos
 
 -- name: UpsertGitPullRequest :one
 -- An abbreviated head that starts the stored full one names the same commit:
--- the full one is kept, so its CI runs are still found.
+-- the full one is kept, so its CI runs are still found. An empty head (a
+-- GitLab webhook without its last commit) keeps the stored one.
 INSERT INTO git_pull_requests (repository_id, number, title, state, head_branch, head_sha, url, source_updated_at)
 VALUES (@repository_id, @number, @title, @state, @head_branch, @head_sha, @url, @source_updated_at)
 ON CONFLICT (repository_id, number) DO UPDATE
 SET title = excluded.title, state = excluded.state, head_branch = excluded.head_branch,
     head_sha = CASE
+        WHEN excluded.head_sha = '' THEN git_pull_requests.head_sha
         WHEN length(excluded.head_sha) < length(git_pull_requests.head_sha) AND excluded.head_sha <> ''
              AND starts_with(git_pull_requests.head_sha, excluded.head_sha)
         THEN git_pull_requests.head_sha
@@ -138,13 +148,19 @@ RETURNING id;
 DELETE FROM git_links WHERE pull_request_id = $1;
 
 -- name: UpsertGitCIRun :exec
--- An older report of the run than the stored one changes nothing.
-INSERT INTO git_ci_runs (repository_id, external_id, name, status, commit_sha, url, source_updated_at)
-VALUES (@repository_id, @external_id, @name, @status, @commit_sha, @url, @source_updated_at)
+-- An older report of the run than the stored one changes nothing. Two reports
+-- of the same moment keep the higher-ranked status (queued, running, then a
+-- final one), so a late "pending" does not set a started run back; on equal
+-- rank the later delivery wins.
+INSERT INTO git_ci_runs (repository_id, external_id, name, kind, status, commit_sha, url, source_updated_at)
+VALUES (@repository_id, @external_id, @name, @kind, @status, @commit_sha, @url, @source_updated_at)
 ON CONFLICT (repository_id, external_id) DO UPDATE
-SET name = excluded.name, status = excluded.status, commit_sha = excluded.commit_sha, url = excluded.url,
-    source_updated_at = excluded.source_updated_at
-WHERE git_ci_runs.source_updated_at <= excluded.source_updated_at;
+SET name = excluded.name, kind = excluded.kind, status = excluded.status, commit_sha = excluded.commit_sha,
+    url = excluded.url, source_updated_at = excluded.source_updated_at
+WHERE git_ci_runs.source_updated_at < excluded.source_updated_at
+   OR (git_ci_runs.source_updated_at = excluded.source_updated_at
+       AND (CASE excluded.status WHEN 'queued' THEN 0 WHEN 'running' THEN 1 ELSE 2 END)
+        >= (CASE git_ci_runs.status WHEN 'queued' THEN 0 WHEN 'running' THEN 1 ELSE 2 END));
 
 -- name: InsertGitLink :exec
 INSERT INTO git_links (issue_id, milestone_id, comment_id, branch_id, commit_id, pull_request_id, source, created_at)
@@ -189,12 +205,13 @@ FROM l JOIN git_commits c ON c.id = l.commit_id JOIN git_repositories r ON r.id 
 JOIN git_connections gc ON gc.id = r.connection_id;
 
 -- name: GitCIRunsForCommits :many
--- The newest report of every workflow on the given commits of the given
--- repositories (the caller keeps the pairs it asked for).
-SELECT DISTINCT ON (g.repository_id, g.commit_sha, g.name) g.repository_id, g.commit_sha, g.name, g.status, g.url
+-- The newest report of every workflow run and every commit status on the
+-- given commits of the given repositories (the caller keeps the pairs it
+-- asked for). A status and a run of the same name are two reports.
+SELECT DISTINCT ON (g.repository_id, g.commit_sha, g.kind, g.name) g.repository_id, g.commit_sha, g.name, g.status, g.url
 FROM git_ci_runs g
 WHERE g.repository_id = ANY (@repository_ids::uuid[]) AND g.commit_sha = ANY (@shas::text[])
-ORDER BY g.repository_id, g.commit_sha, g.name, g.source_updated_at DESC, g.id DESC;
+ORDER BY g.repository_id, g.commit_sha, g.kind, g.name, g.source_updated_at DESC, g.id DESC;
 
 -- name: ListGitRepositories :many
 SELECT id, full_name, url, last_event_at FROM git_repositories
@@ -213,9 +230,9 @@ SELECT enabled FROM git_connections WHERE id = $1;
 -- name: UpsertGitCIRunLegacy :exec
 -- A report of the older kind replaces only a strictly older stored report, so
 -- it never overrides a newer kind's report of the same moment.
-INSERT INTO git_ci_runs (repository_id, external_id, name, status, commit_sha, url, source_updated_at)
-VALUES (@repository_id, @external_id, @name, @status, @commit_sha, @url, @source_updated_at)
+INSERT INTO git_ci_runs (repository_id, external_id, name, kind, status, commit_sha, url, source_updated_at)
+VALUES (@repository_id, @external_id, @name, @kind, @status, @commit_sha, @url, @source_updated_at)
 ON CONFLICT (repository_id, external_id) DO UPDATE
-SET name = excluded.name, status = excluded.status, commit_sha = excluded.commit_sha, url = excluded.url,
-    source_updated_at = excluded.source_updated_at
+SET name = excluded.name, kind = excluded.kind, status = excluded.status, commit_sha = excluded.commit_sha,
+    url = excluded.url, source_updated_at = excluded.source_updated_at
 WHERE git_ci_runs.source_updated_at < excluded.source_updated_at;

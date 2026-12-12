@@ -187,7 +187,9 @@ func parseSMTP(getenv func(string) string) (SMTP, error) {
 	if s.From == "" {
 		return SMTP{}, errors.New("SMTP_FROM is required when SMTP_HOST is set")
 	}
-	if _, err := mail.ParseAddress(s.From); err != nil {
+	// The sender uses the bare address; a quoted local part such as "a b"
+	// loses its quotes there and is refused too.
+	if a, err := mail.ParseAddress(s.From); err != nil || !bareParses(a.Address) {
 		return SMTP{}, fmt.Errorf("SMTP_FROM: %q is not an email address", s.From)
 	}
 	if file := getenv("SMTP_PASSWORD_FILE"); file != "" {
@@ -263,4 +265,11 @@ func parseBaseURL(raw string) (*url.URL, error) {
 	}
 	u.Path = ""
 	return u, nil
+}
+
+// bareParses reports whether an address without its display name is still a
+// valid address on its own.
+func bareParses(addr string) bool {
+	_, err := mail.ParseAddress(addr)
+	return err == nil
 }

@@ -96,6 +96,7 @@ type GitCiRun struct {
 	CommitSha       string
 	Url             string
 	SourceUpdatedAt time.Time
+	Kind            string
 }
 
 type GitCommit struct {

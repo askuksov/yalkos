@@ -4,83 +4,58 @@ import { useProjects } from '../../api/hooks'
 import type { GitProvider } from '../../gql/graphql'
 import s from './integrations.module.css'
 
-const forgejoSteps = [
-  'setup.forgejo.step1',
-  'setup.forgejo.step2',
-  'setup.forgejo.step3',
-  'setup.forgejo.step4',
-  'setup.forgejo.step5',
-  'setup.forgejo.step6',
-  'setup.forgejo.step7',
-] as const
-const githubSteps = [
-  'setup.github.step1',
-  'setup.github.step2',
-  'setup.github.step3',
-  'setup.github.step4',
-  'setup.github.step5',
-  'setup.github.step6',
-] as const
-const gitlabSteps = [
-  'setup.gitlab.step1',
-  'setup.gitlab.step2',
-  'setup.gitlab.step3',
-  'setup.gitlab.step4',
-  'setup.gitlab.step5',
-  'setup.gitlab.step6',
-  'setup.gitlab.step7',
-] as const
-const bitbucketSteps = [
-  'setup.bitbucket.step1',
-  'setup.bitbucket.step2',
-  'setup.bitbucket.step3',
-  'setup.bitbucket.step4',
-  'setup.bitbucket.step5',
-  'setup.bitbucket.step6',
-] as const
+/** Translation keys of the webhook setup steps, in order, per provider. */
+const steps = {
+  FORGEJO: [
+    'setup.forgejo.step1',
+    'setup.forgejo.step2',
+    'setup.forgejo.step3',
+    'setup.forgejo.step4',
+    'setup.forgejo.step5',
+    'setup.forgejo.step6',
+    'setup.forgejo.step7',
+  ],
+  GITHUB: [
+    'setup.github.step1',
+    'setup.github.step2',
+    'setup.github.step3',
+    'setup.github.step4',
+    'setup.github.step5',
+    'setup.github.step6',
+  ],
+  GITLAB: [
+    'setup.gitlab.step1',
+    'setup.gitlab.step2',
+    'setup.gitlab.step3',
+    'setup.gitlab.step4',
+    'setup.gitlab.step5',
+    'setup.gitlab.step6',
+    'setup.gitlab.step7',
+  ],
+  BITBUCKET: [
+    'setup.bitbucket.step1',
+    'setup.bitbucket.step2',
+    'setup.bitbucket.step3',
+    'setup.bitbucket.step4',
+    'setup.bitbucket.step5',
+    'setup.bitbucket.step6',
+  ],
+} as const satisfies Record<GitProvider, readonly string[]>
 
 /** How to add the connection's webhook at its hosting; nothing for a provider without steps yet. */
 export function SetupSteps({ url, provider }: { url: string; provider: GitProvider }) {
   const { t } = useTranslation('integrations')
   const base = new URL(url).origin
-  if (provider === 'FORGEJO') {
-    return (
-      <ol className={s.steps}>
-        {forgejoSteps.map((k) => (
-          <li key={k}>{t(k, { url, base, interpolation: { escapeValue: false } })}</li>
-        ))}
-      </ol>
-    )
-  }
-  if (provider === 'GITHUB') {
-    return (
-      <ol className={s.steps}>
-        {githubSteps.map((k) => (
-          <li key={k}>{t(k, { url, base, interpolation: { escapeValue: false } })}</li>
-        ))}
-        <GitHubAutolinks base={base} />
-      </ol>
-    )
-  }
-  if (provider === 'GITLAB') {
-    return (
-      <ol className={s.steps}>
-        {gitlabSteps.map((k) => (
-          <li key={k}>{t(k, { url, base, interpolation: { escapeValue: false } })}</li>
-        ))}
-      </ol>
-    )
-  }
-  if (provider === 'BITBUCKET') {
-    return (
-      <ol className={s.steps}>
-        {bitbucketSteps.map((k) => (
-          <li key={k}>{t(k, { url, base, interpolation: { escapeValue: false } })}</li>
-        ))}
-      </ol>
-    )
-  }
-  return null
+  const keys: readonly (typeof steps)[GitProvider][number][] | undefined = steps[provider]
+  if (!keys) return null
+  return (
+    <ol className={s.steps}>
+      {keys.map((k) => (
+        <li key={k}>{t(k, { url, base, interpolation: { escapeValue: false } })}</li>
+      ))}
+      {provider === 'GITHUB' && <GitHubAutolinks base={base} />}
+    </ol>
+  )
 }
 
 /** The optional autolink step: one line per project key. */

@@ -196,7 +196,7 @@ type statusPayload struct {
 func (Provider) Parse(eventType string, body []byte) ([]githost.Event, error) {
 	kind, ok := eventKinds[eventType]
 	if !ok {
-		return nil, githost.Ignore("event type not handled")
+		return nil, githost.Ignore(githost.ReasonEventNotHandled)
 	}
 	switch kind {
 	case kindPush:
@@ -349,7 +349,10 @@ func parseStatus(body []byte) (githost.Event, error) {
 	}
 	if sha == "" {
 		href := strings.TrimSuffix(cs.Links.Commit.Href, "/")
-		sha = href[strings.LastIndex(href, "/")+1:]
+		if last := href[strings.LastIndex(href, "/")+1:]; isCommitHash(last) {
+			// Commit names are stored in lower case; the hash in a link may not be.
+			sha = strings.ToLower(last)
+		}
 	}
 	if sha == "" || cs.Key == "" {
 		return githost.Event{}, errors.New("payload has no commit status")
@@ -367,6 +370,21 @@ func parseStatus(body []byte) (githost.Event, error) {
 		name = cs.Key
 	}
 	return githost.Event{Kind: githost.KindCIRun, Repo: repo, Run: &githost.CIRun{
-		ExternalID: sha + ":" + cs.Key, Name: name, CommitSHA: sha, URL: cs.URL, Status: status, UpdatedAt: updated,
+		ExternalID: sha + ":" + cs.Key, Name: name, CommitSHA: sha, URL: cs.URL,
+		Kind: githost.CIKindStatus, Status: status, UpdatedAt: updated,
 	}}, nil
+}
+
+// isCommitHash tells a hexadecimal commit hash of 7 to 64 characters (an
+// abbreviated or a full SHA-1 or SHA-256 name) from any other path segment.
+func isCommitHash(s string) bool {
+	if len(s) < 7 || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
 }

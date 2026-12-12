@@ -143,6 +143,7 @@ func TestParse(t *testing.T) {
 		{"Push Hook", "push_delete.json", githost.KindBranchDelete, diaspora, "master", "", nil, nil},
 		{"Merge Request Hook", "mr_open.json", githost.KindPullRequest, flight, "", "", wantMR(githost.PROpen, updated), nil},
 		{"Merge Request Hook", "mr_update.json", githost.KindPullRequest, flight, "", "", wantMR(githost.PROpen, updated), nil},
+		{"Merge Request Hook", "mr_update_push.json", githost.KindPullRequest, flight, "", "", wantMR(githost.PROpen, updated), nil},
 		{"Merge Request Hook", "mr_draft.json", githost.KindPullRequest, flight, "", "", wantMR(githost.PRDraft, updated), nil},
 		{"Merge Request Hook", "mr_merged.json", githost.KindPullRequest, flight, "", "", wantMR(githost.PRMerged, updated), nil},
 		{"Merge Request Hook", "mr_closed.json", githost.KindPullRequest, flight, "", "", wantMR(githost.PRClosed, updated), nil},
@@ -243,8 +244,8 @@ func TestParsePushCommits(t *testing.T) {
 func TestParseIgnored(t *testing.T) {
 	p := provider(t)
 	for _, c := range []struct{ eventType, file, want string }{
-		{"Tag Push Hook", "tag_push.json", "event type not handled"},
-		{"Note Hook", "mr_open.json", "event type not handled"},
+		{"Tag Push Hook", "tag_push.json", githost.ReasonEventNotHandled},
+		{"Note Hook", "mr_open.json", githost.ReasonEventNotHandled},
 		{"Merge Request Hook", "mr_approved.json", "merge request approval"},
 	} {
 		_, err := p.Parse(c.eventType, fixture(t, c.file))
@@ -286,6 +287,33 @@ func TestMergeRequestMapping(t *testing.T) {
 	}
 	if _, err := provider(t).Parse("Merge Request Hook", mr("strange", "update", "")); !errors.Is(err, githost.ErrIgnored) {
 		t.Errorf("unknown state: err = %v, want ErrIgnored", err)
+	}
+}
+
+// A merge request without its last commit still has a state to apply: the
+// head is empty and the stored one stays. Without a source branch it is broken.
+func TestMergeRequestWithoutLastCommit(t *testing.T) {
+	body := string(fixture(t, "mr_closed.json"))
+	start, end := strings.Index(body, `"last_commit": {`), strings.Index(body, `"action"`)
+	if start < 0 || end < start {
+		t.Fatal("fixture has no last_commit")
+	}
+	for name, mr := range map[string]string{
+		"null":    body[:start] + `"last_commit": null,` + "\n    " + body[end:],
+		"missing": body[:start] + body[end:],
+		"empty":   body[:start] + `"last_commit": {},` + "\n    " + body[end:],
+	} {
+		evs, err := provider(t).Parse("Merge Request Hook", []byte(mr))
+		if err != nil || len(evs) != 1 || evs[0].PR == nil {
+			t.Fatalf("%s: evs = %+v, err = %v", name, evs, err)
+		}
+		if pr := evs[0].PR; pr.HeadSHA != "" || pr.State != githost.PRClosed || pr.HeadBranch != "feature/booking-validation" {
+			t.Errorf("%s: pr = %+v, want closed with an empty head", name, pr)
+		}
+	}
+	noBranch := strings.Replace(body, `"source_branch": "feature/booking-validation"`, `"source_branch": ""`, 1)
+	if _, err := provider(t).Parse("Merge Request Hook", []byte(noBranch)); err == nil || errors.Is(err, githost.ErrIgnored) {
+		t.Errorf("no source branch: err = %v, want an error", err)
 	}
 }
 
@@ -339,9 +367,22 @@ func TestGitLabOldTimeFormat(t *testing.T) {
 	if err != nil || !evs[0].Run.UpdatedAt.Equal(at("2016-08-12T15:23:28Z")) {
 		t.Errorf("numeric offset: evs = %+v, err = %v", evs, err)
 	}
-	bad := strings.Replace(body, "2016-08-12 17:23:28 +0200", "yesterday", 1)
-	if _, err := provider(t).Parse("Pipeline Hook", []byte(bad)); err == nil || errors.Is(err, githost.ErrIgnored) {
-		t.Errorf("unparsable time: err = %v, want a parse error", err)
+	for _, c := range []struct {
+		name, time string
+		ok         bool
+	}{
+		{"UTC", "2016-08-12 15:23:28 UTC", true},
+		{"other zone name", "2016-08-12 17:23:28 CEST", false},
+		{"unparsable", "yesterday", false},
+	} {
+		doc := strings.Replace(body, "2016-08-12 17:23:28 +0200", c.time, 1)
+		evs, err := provider(t).Parse("Pipeline Hook", []byte(doc))
+		switch {
+		case c.ok && (err != nil || !evs[0].Run.UpdatedAt.Equal(at("2016-08-12T15:23:28Z"))):
+			t.Errorf("%s: evs = %+v, err = %v", c.name, evs, err)
+		case !c.ok && (err == nil || errors.Is(err, githost.ErrIgnored)):
+			t.Errorf("%s: err = %v, want a parse error", c.name, err)
+		}
 	}
 }
 

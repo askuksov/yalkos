@@ -14,7 +14,8 @@ import (
 
 const completeGitPullRequestHeads = `-- name: CompleteGitPullRequestHeads :exec
 UPDATE git_pull_requests SET head_sha = $1::text
-WHERE repository_id = $2 AND head_branch = $3 AND length(head_sha) < 40
+WHERE repository_id = $2 AND head_branch = $3
+  AND length(head_sha) >= 7 AND length(head_sha) < length($1::text)
   AND starts_with($1::text, head_sha)
 `
 
@@ -25,7 +26,8 @@ type CompleteGitPullRequestHeadsParams struct {
 }
 
 // Gives the pull requests of a branch that hold an abbreviated head the full
-// one, when it starts with that head.
+// one (SHA-1 or SHA-256), when it starts with that head. A head shorter than 7
+// characters, an empty one included, is no reliable start of a commit.
 func (q *Queries) CompleteGitPullRequestHeads(ctx context.Context, arg CompleteGitPullRequestHeadsParams) error {
 	_, err := q.db.Exec(ctx, completeGitPullRequestHeads, arg.FullSha, arg.RepositoryID, arg.Name)
 	return err
@@ -191,6 +193,30 @@ func (q *Queries) GetGitConnection(ctx context.Context, id uuid.UUID) (GetGitCon
 	return i, err
 }
 
+const getGitConnectionForNoKeyUpdate = `-- name: GetGitConnectionForNoKeyUpdate :one
+SELECT id, workspace_id, provider, name, secret, enabled, last_event_at, created_by, created_at, updated_at FROM git_connections WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// For edits (Update, RotateSecret), which never change the key: unlike FOR
+// UPDATE it does not wait for the key share of events being applied.
+func (q *Queries) GetGitConnectionForNoKeyUpdate(ctx context.Context, id uuid.UUID) (GitConnection, error) {
+	row := q.db.QueryRow(ctx, getGitConnectionForNoKeyUpdate, id)
+	var i GitConnection
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Provider,
+		&i.Name,
+		&i.Secret,
+		&i.Enabled,
+		&i.LastEventAt,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getGitConnectionForReceive = `-- name: GetGitConnectionForReceive :one
 SELECT id, provider, secret, enabled FROM git_connections WHERE id = $1 FOR KEY SHARE
 `
@@ -329,10 +355,10 @@ func (q *Queries) GetGitPullRequestForUpdate(ctx context.Context, arg GetGitPull
 }
 
 const gitCIRunsForCommits = `-- name: GitCIRunsForCommits :many
-SELECT DISTINCT ON (g.repository_id, g.commit_sha, g.name) g.repository_id, g.commit_sha, g.name, g.status, g.url
+SELECT DISTINCT ON (g.repository_id, g.commit_sha, g.kind, g.name) g.repository_id, g.commit_sha, g.name, g.status, g.url
 FROM git_ci_runs g
 WHERE g.repository_id = ANY ($1::uuid[]) AND g.commit_sha = ANY ($2::text[])
-ORDER BY g.repository_id, g.commit_sha, g.name, g.source_updated_at DESC, g.id DESC
+ORDER BY g.repository_id, g.commit_sha, g.kind, g.name, g.source_updated_at DESC, g.id DESC
 `
 
 type GitCIRunsForCommitsParams struct {
@@ -348,8 +374,9 @@ type GitCIRunsForCommitsRow struct {
 	Url          string
 }
 
-// The newest report of every workflow on the given commits of the given
-// repositories (the caller keeps the pairs it asked for).
+// The newest report of every workflow run and every commit status on the
+// given commits of the given repositories (the caller keeps the pairs it
+// asked for). A status and a run of the same name are two reports.
 func (q *Queries) GitCIRunsForCommits(ctx context.Context, arg GitCIRunsForCommitsParams) ([]GitCIRunsForCommitsRow, error) {
 	rows, err := q.db.Query(ctx, gitCIRunsForCommits, arg.RepositoryIds, arg.Shas)
 	if err != nil {
@@ -732,8 +759,9 @@ SELECT id FROM git_connections WHERE id = (SELECT connection_id FROM git_events 
 
 // Taken before the event is locked: Delete locks the connection and then its
 // events (by the cascade), so apply must lock in the same order. No row when
-// the event or its connection is gone. KEY SHARE still conflicts with Delete
-// but not with the updates of TouchGitConnection and Update.
+// the event or its connection is gone. KEY SHARE conflicts with Delete only,
+// not with TouchGitConnection or with Update and RotateSecret, which take NO
+// KEY UPDATE.
 func (q *Queries) LockGitConnectionOfEvent(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, lockGitConnectionOfEvent, id)
 	var id_2 uuid.UUID
@@ -833,30 +861,38 @@ func (q *Queries) UpsertGitBranch(ctx context.Context, arg UpsertGitBranchParams
 }
 
 const upsertGitCIRun = `-- name: UpsertGitCIRun :exec
-INSERT INTO git_ci_runs (repository_id, external_id, name, status, commit_sha, url, source_updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO git_ci_runs (repository_id, external_id, name, kind, status, commit_sha, url, source_updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (repository_id, external_id) DO UPDATE
-SET name = excluded.name, status = excluded.status, commit_sha = excluded.commit_sha, url = excluded.url,
-    source_updated_at = excluded.source_updated_at
-WHERE git_ci_runs.source_updated_at <= excluded.source_updated_at
+SET name = excluded.name, kind = excluded.kind, status = excluded.status, commit_sha = excluded.commit_sha,
+    url = excluded.url, source_updated_at = excluded.source_updated_at
+WHERE git_ci_runs.source_updated_at < excluded.source_updated_at
+   OR (git_ci_runs.source_updated_at = excluded.source_updated_at
+       AND (CASE excluded.status WHEN 'queued' THEN 0 WHEN 'running' THEN 1 ELSE 2 END)
+        >= (CASE git_ci_runs.status WHEN 'queued' THEN 0 WHEN 'running' THEN 1 ELSE 2 END))
 `
 
 type UpsertGitCIRunParams struct {
 	RepositoryID    uuid.UUID
 	ExternalID      string
 	Name            string
+	Kind            string
 	Status          string
 	CommitSha       string
 	Url             string
 	SourceUpdatedAt time.Time
 }
 
-// An older report of the run than the stored one changes nothing.
+// An older report of the run than the stored one changes nothing. Two reports
+// of the same moment keep the higher-ranked status (queued, running, then a
+// final one), so a late "pending" does not set a started run back; on equal
+// rank the later delivery wins.
 func (q *Queries) UpsertGitCIRun(ctx context.Context, arg UpsertGitCIRunParams) error {
 	_, err := q.db.Exec(ctx, upsertGitCIRun,
 		arg.RepositoryID,
 		arg.ExternalID,
 		arg.Name,
+		arg.Kind,
 		arg.Status,
 		arg.CommitSha,
 		arg.Url,
@@ -866,11 +902,11 @@ func (q *Queries) UpsertGitCIRun(ctx context.Context, arg UpsertGitCIRunParams) 
 }
 
 const upsertGitCIRunLegacy = `-- name: UpsertGitCIRunLegacy :exec
-INSERT INTO git_ci_runs (repository_id, external_id, name, status, commit_sha, url, source_updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO git_ci_runs (repository_id, external_id, name, kind, status, commit_sha, url, source_updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (repository_id, external_id) DO UPDATE
-SET name = excluded.name, status = excluded.status, commit_sha = excluded.commit_sha, url = excluded.url,
-    source_updated_at = excluded.source_updated_at
+SET name = excluded.name, kind = excluded.kind, status = excluded.status, commit_sha = excluded.commit_sha,
+    url = excluded.url, source_updated_at = excluded.source_updated_at
 WHERE git_ci_runs.source_updated_at < excluded.source_updated_at
 `
 
@@ -878,6 +914,7 @@ type UpsertGitCIRunLegacyParams struct {
 	RepositoryID    uuid.UUID
 	ExternalID      string
 	Name            string
+	Kind            string
 	Status          string
 	CommitSha       string
 	Url             string
@@ -891,6 +928,7 @@ func (q *Queries) UpsertGitCIRunLegacy(ctx context.Context, arg UpsertGitCIRunLe
 		arg.RepositoryID,
 		arg.ExternalID,
 		arg.Name,
+		arg.Kind,
 		arg.Status,
 		arg.CommitSha,
 		arg.Url,
@@ -905,6 +943,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (repository_id, number) DO UPDATE
 SET title = excluded.title, state = excluded.state, head_branch = excluded.head_branch,
     head_sha = CASE
+        WHEN excluded.head_sha = '' THEN git_pull_requests.head_sha
         WHEN length(excluded.head_sha) < length(git_pull_requests.head_sha) AND excluded.head_sha <> ''
              AND starts_with(git_pull_requests.head_sha, excluded.head_sha)
         THEN git_pull_requests.head_sha
@@ -926,7 +965,8 @@ type UpsertGitPullRequestParams struct {
 }
 
 // An abbreviated head that starts the stored full one names the same commit:
-// the full one is kept, so its CI runs are still found.
+// the full one is kept, so its CI runs are still found. An empty head (a
+// GitLab webhook without its last commit) keeps the stored one.
 func (q *Queries) UpsertGitPullRequest(ctx context.Context, arg UpsertGitPullRequestParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, upsertGitPullRequest,
 		arg.RepositoryID,

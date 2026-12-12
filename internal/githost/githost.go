@@ -65,11 +65,23 @@ const (
 	CISkipped  CIStatus = "skipped"
 )
 
-// CIRun is a run of a CI workflow on a commit. Legacy marks a report of an
-// older, coarser kind (Forgejo's action run events): it does not replace a
-// report of the same time.
+// CIKind tells a workflow run from a commit status. A status and a run may
+// have the same name, so they are reported apart.
+type CIKind string
+
+// The kinds of CI report.
+const (
+	CIKindRun    CIKind = "run"
+	CIKindStatus CIKind = "status"
+)
+
+// CIRun is a run of a CI workflow on a commit, or a status a CI system set on
+// it (see Kind; empty means a run). Legacy marks a report of an older, coarser
+// kind (Forgejo's action run events): it does not replace a report of the same
+// time.
 type CIRun struct {
 	ExternalID, Name, CommitSHA, URL string
+	Kind                             CIKind
 	Status                           CIStatus
 	UpdatedAt                        time.Time
 	Legacy                           bool
@@ -107,6 +119,10 @@ type ignored struct{ reason string }
 func (e ignored) Error() string { return e.reason }
 func (ignored) Unwrap() error   { return ErrIgnored }
 
+// ReasonEventNotHandled is the reason of an ignored event whose type no
+// provider reads.
+const ReasonEventNotHandled = "event type not handled"
+
 // Ignore returns an error that wraps ErrIgnored and carries why the event
 // has no effect; the reason is shown in the event log.
 func Ignore(reason string) error { return ignored{reason} }
@@ -122,12 +138,19 @@ type Provider interface {
 	// Handles reports whether Parse understands the event type.
 	Handles(eventType string) bool
 	// Parse reads a payload into the events it carries: one for most
-	// hostings, one per change for a Bitbucket push. An error wrapping
-	// ErrIgnored (see Ignore) marks events without effect; a nil error comes
-	// with at least one event.
+	// payloads, several when one payload carries several changes (a
+	// Bitbucket push). An error wrapping ErrIgnored (see Ignore) marks events
+	// without effect; a nil error comes with at least one event.
 	Parse(eventType string, body []byte) ([]Event, error)
 	// BranchURL is the web page of a branch of the repository at repoURL.
 	BranchURL(repoURL, branch string) string
+}
+
+// Pinger is implemented by a provider whose hosting sends a ping to check a
+// webhook. A verified ping does not count against the hourly event budget: it
+// is logged as ignored and never parsed.
+type Pinger interface {
+	IsPing(eventType string) bool
 }
 
 var (

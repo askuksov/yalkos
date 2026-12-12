@@ -20,14 +20,14 @@ func init() { githost.Register("github", Provider{}) }
 // Provider implements githost.Provider for GitHub.
 type Provider struct{}
 
-// handled lists the event types Parse reads (a ping is read to be logged as
-// ignored). A push already says whether a
+// handled lists the event types Parse reads. A push already says whether a
 // branch was created or deleted and carries its head, so create and delete
-// events are left out.
-var handled = map[string]bool{"push": true, "pull_request": true, "workflow_run": true, "status": true, "ping": true}
+// events are left out. A ping is logged on receipt (see IsPing).
+var handled = map[string]bool{"push": true, "pull_request": true, "workflow_run": true, "status": true}
 
-// prActions are the pull request actions that change what Yalkos shows;
-// closed is decided by the merged flag.
+// prActions are the pull request actions that change what Yalkos shows,
+// except closed, which parsePR reads on its own: the merged flag of the body
+// tells a merge from a plain close.
 var prActions = map[string]bool{
 	"opened": true, "edited": true, "reopened": true, "synchronize": true,
 	"ready_for_review": true, "converted_to_draft": true,
@@ -75,6 +75,10 @@ func (Provider) BranchURL(repoURL, branch string) string {
 
 // Handles reports the event types Parse reads.
 func (Provider) Handles(eventType string) bool { return handled[eventType] }
+
+// IsPing reports a ping, which GitHub sends when a webhook is created or
+// tested.
+func (Provider) IsPing(eventType string) bool { return eventType == "ping" }
 
 type repository struct {
 	ID       int64  `json:"id"`
@@ -180,9 +184,11 @@ func parse(eventType string, body []byte) (githost.Event, error) {
 	case "status":
 		return parseStatus(body)
 	case "ping":
+		// Receive logs pings without queuing them; this reads one queued
+		// before it did.
 		return githost.Event{}, githost.Ignore("ping")
 	}
-	return githost.Event{}, githost.Ignore("event type not handled")
+	return githost.Event{}, githost.Ignore(githost.ReasonEventNotHandled)
 }
 
 func decode(body []byte, v any) error {
@@ -247,6 +253,9 @@ func parsePR(body []byte) (githost.Event, error) {
 	// The action only decides whether the event is read; the state is the one
 	// of the pull request in the body (an edit of a merged pull request leaves
 	// it merged).
+	if p.Action == "" {
+		return githost.Event{}, githost.Ignore("pull request without action")
+	}
 	if !prActions[p.Action] && p.Action != "closed" {
 		return githost.Event{}, githost.Ignore("pull request action " + p.Action)
 	}
@@ -287,6 +296,8 @@ func parseWorkflowRun(body []byte) (githost.Event, error) {
 	if run.ID == 0 || run.Updated == nil {
 		return githost.Event{}, errors.New("payload has no workflow run")
 	}
+	// A status or conclusion that is not mapped is ignored on purpose: the run
+	// keeps the last status it had.
 	status, ok := runStatus[run.Status]
 	if run.Status == "completed" {
 		if status, ok = runConclusion[run.Conclusion]; !ok {
@@ -298,6 +309,9 @@ func parseWorkflowRun(body []byte) (githost.Event, error) {
 	name := run.Name
 	if name == "" && p.Workflow != nil {
 		name = p.Workflow.Name
+	}
+	if name == "" {
+		name = "Workflow"
 	}
 	return githost.Event{Kind: githost.KindCIRun, Repo: repo, Run: &githost.CIRun{
 		ExternalID: strconv.FormatInt(run.ID, 10), Name: name, CommitSHA: run.HeadSHA,
@@ -332,6 +346,6 @@ func parseStatus(body []byte) (githost.Event, error) {
 	}
 	return githost.Event{Kind: githost.KindCIRun, Repo: repo, Run: &githost.CIRun{
 		ExternalID: "status:" + p.SHA + ":" + p.Context, Name: p.Context, CommitSHA: p.SHA,
-		URL: target, Status: status, UpdatedAt: *p.Updated,
+		URL: target, Kind: githost.CIKindStatus, Status: status, UpdatedAt: *p.Updated,
 	}}, nil
 }

@@ -61,6 +61,10 @@ type Service struct {
 	setupCode string
 	mailer    Mailer
 
+	// afterPasswordCheck runs after Login or ChangePassword accept a
+	// password (tests only; nil in production).
+	afterPasswordCheck func()
+
 	// Login: 10 failures per (email, client network) per 15 min, and 100 per email per hour.
 	loginPair  *ratelimit.Attempts
 	loginEmail *ratelimit.Attempts
@@ -200,6 +204,11 @@ func bareAddress(s string) (string, error) {
 	}
 	a, err := mail.ParseAddress(v)
 	if err != nil {
+		return "", kit.Input("email", kit.ReasonInvalidFormat, "enter a valid email address")
+	}
+	// A quoted local part such as "a b" loses its quotes in the bare form,
+	// which then cannot be sent to.
+	if _, err := mail.ParseAddress(a.Address); err != nil {
 		return "", kit.Input("email", kit.ReasonInvalidFormat, "enter a valid email address")
 	}
 	return a.Address, nil

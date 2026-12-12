@@ -1,6 +1,7 @@
 package gitlink
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -98,7 +99,7 @@ func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error 
 		return errors.New("payload has no events")
 	}
 	for _, ev := range events {
-		if err := s.applyEvent(ctx, tx, e.ConnectionID, p, ev); err != nil {
+		if err := s.applyEvent(ctx, tx, e.ConnectionID, p, ev, now); err != nil {
 			return err
 		}
 	}
@@ -107,9 +108,9 @@ func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error 
 	return tx.FinishGitEvent(ctx, q.FinishGitEventParams{ID: id, Status: statusProcessed, Repository: &repoName, Now: &now})
 }
 
-// applyEvent stores one parsed event of a connection.
-func (s *Service) applyEvent(ctx context.Context, tx *q.Queries, connID uuid.UUID, p githost.Provider, ev githost.Event) error {
-	now := s.opts.Now()
+// applyEvent stores one parsed event of a connection; now is the time of the
+// whole apply.
+func (s *Service) applyEvent(ctx context.Context, tx *q.Queries, connID uuid.UUID, p githost.Provider, ev githost.Event, now time.Time) error {
 	repoID, err := tx.UpsertGitRepository(ctx, q.UpsertGitRepositoryParams{
 		ConnectionID: connID, ExternalID: cleanText(ev.Repo.ExternalID, maxTitle), FullName: cleanText(ev.Repo.FullName, maxTitle),
 		Url: cleanText(ev.Repo.URL, maxText), Now: now,
@@ -117,7 +118,7 @@ func (s *Service) applyEvent(ctx context.Context, tx *q.Queries, connID uuid.UUI
 	if err != nil {
 		return fmt.Errorf("upsert repository: %w", err)
 	}
-	a := applier{s: s, tx: tx, repo: repoID, repoURL: ev.Repo.URL, provider: p}
+	a := applier{s: s, tx: tx, repo: repoID, repoURL: ev.Repo.URL, provider: p, now: now}
 	switch ev.Kind {
 	case githost.KindPush, githost.KindBranchCreate:
 		return a.push(ctx, ev)
@@ -129,7 +130,8 @@ func (s *Service) applyEvent(ctx context.Context, tx *q.Queries, connID uuid.UUI
 		r := ev.Run
 		params := q.UpsertGitCIRunParams{
 			RepositoryID: repoID, ExternalID: cleanText(r.ExternalID, maxTitle), Name: cleanText(r.Name, maxTitle),
-			Status: string(r.Status), CommitSha: cleanText(r.CommitSHA, maxSHALen), Url: cleanText(r.URL, maxText),
+			Kind: string(cmp.Or(r.Kind, githost.CIKindRun)), Status: string(r.Status),
+			CommitSha: cleanText(r.CommitSHA, maxSHALen), Url: cleanText(r.URL, maxText),
 			SourceUpdatedAt: r.UpdatedAt,
 		}
 		if r.Legacy {
@@ -146,20 +148,20 @@ type applier struct {
 	repo     uuid.UUID
 	repoURL  string
 	provider githost.Provider
+	now      time.Time // one reading of the clock for the whole apply
 }
 
 func (a applier) push(ctx context.Context, ev githost.Event) error {
-	now := a.s.opts.Now()
 	name, head := branchName(ev.Branch), cleanText(ev.HeadSHA, maxSHALen)
 	branchID, err := a.tx.UpsertGitBranch(ctx, q.UpsertGitBranchParams{
 		RepositoryID: a.repo, Name: name, HeadSha: head,
-		Url: cleanText(a.provider.BranchURL(a.repoURL, ev.Branch), maxText), Now: now,
+		Url: cleanText(a.provider.BranchURL(a.repoURL, ev.Branch), maxText), Now: a.now,
 	})
 	if err != nil {
 		return fmt.Errorf("upsert branch: %w", err)
 	}
 	// A pull request event that came before the push holds an abbreviated head.
-	if len(head) == fullSHALen {
+	if isFullSHA(head) {
 		if err := a.tx.CompleteGitPullRequestHeads(ctx, q.CompleteGitPullRequestHeadsParams{RepositoryID: a.repo, Name: name, FullSha: head}); err != nil {
 			return fmt.Errorf("complete pull request heads: %w", err)
 		}
@@ -170,7 +172,7 @@ func (a applier) push(ctx context.Context, ev githost.Event) error {
 	for _, c := range ev.Commits {
 		at := c.At
 		if at.IsZero() {
-			at = now
+			at = a.now
 		}
 		title, _, _ := strings.Cut(c.Message, "\n")
 		id, err := a.tx.InsertGitCommit(ctx, q.InsertGitCommitParams{
@@ -222,15 +224,25 @@ func (a applier) pullRequest(ctx context.Context, pr *githost.PullRequest) error
 	return a.link(ctx, target{pr: &id}, ms)
 }
 
-// fullSHALen is the length of a full SHA-1 commit hash.
-const fullSHALen = 40
+const (
+	// minHeadLen is the shortest head taken as the start of a commit: a shorter
+	// one (an empty one included) is never completed.
+	minHeadLen = 7
+	// sha1Len and sha256Len are the lengths of a full commit hash.
+	sha1Len   = 40
+	sha256Len = 64
+)
+
+// isFullSHA tells a full commit hash, SHA-1 or SHA-256, from an abbreviated one.
+func isFullSHA(s string) bool { return len(s) == sha1Len || len(s) == sha256Len }
 
 // fullHeadSHA completes an abbreviated head of a pull request (Bitbucket
 // writes 12 characters, CI statuses come with the full hash) from the stored
 // branch it comes from: the branch's head when it starts with the given one.
-// A full hash, an unknown branch or another commit leave the head as it is.
+// A full hash (SHA-1 or SHA-256), a head shorter than minHeadLen, an unknown
+// branch or another commit leave the head as it is.
 func (a applier) fullHeadSHA(ctx context.Context, branch, sha string) (string, error) {
-	if sha == "" || len(sha) >= fullSHALen {
+	if len(sha) < minHeadLen || isFullSHA(sha) {
 		return sha, nil
 	}
 	head, err := a.tx.GetGitBranchHead(ctx, q.GetGitBranchHeadParams{RepositoryID: a.repo, Name: branch})
@@ -252,9 +264,8 @@ type target struct{ branch, commit, pr *uuid.UUID }
 // link resolves mentions to issues, milestones and comments and links the
 // object to each; mentions of nothing are dropped.
 func (a applier) link(ctx context.Context, t target, ms []Mention) error {
-	now := a.s.opts.Now()
 	for _, m := range ms {
-		p := q.InsertGitLinkParams{BranchID: t.branch, CommitID: t.commit, PullRequestID: t.pr, Source: string(m.Source), Now: now}
+		p := q.InsertGitLinkParams{BranchID: t.branch, CommitID: t.commit, PullRequestID: t.pr, Source: string(m.Source), Now: a.now}
 		var err error
 		switch m.Kind {
 		case MentionIssue:
