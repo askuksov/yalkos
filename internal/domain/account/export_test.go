@@ -7,6 +7,10 @@ var EmailStatusOf = emailStatusOf
 // its effects as soon as the call returns.
 func SetSyncBackground(s *Service) { s.background = func(f func()) { f() } }
 
+// SetAfterPasswordCheck runs f after Login and ChangePassword accept a
+// password and before they store anything (nil = nothing).
+func SetAfterPasswordCheck(s *Service, f func()) { s.afterPasswordCheck = f }
+
 // FillResetJobs takes every background slot of reset requests until t ends.
 func FillResetJobs(t interface{ Cleanup(func()) }, s *Service) {
 	n := 0

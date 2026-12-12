@@ -190,11 +190,44 @@ func (s *Service) Login(ctx context.Context, email, password, ip string) (User, 
 		failed = true
 		return User{}, "", ErrInvalidCredentials
 	}
-	token, err := s.newSession(ctx, s.q, u.ID)
+	if s.afterPasswordCheck != nil {
+		s.afterPasswordCheck()
+	}
+	var token string
+	err = s.inTx(ctx, func(tx *q.Queries) error {
+		var err error
+		if err = s.recheckPassword(ctx, tx, u); err != nil {
+			return err
+		}
+		token, err = s.newSession(ctx, tx, u.ID)
+		return err
+	})
+	if errors.Is(err, ErrInvalidCredentials) {
+		failed = true
+		return User{}, "", err
+	}
 	if err != nil {
 		return User{}, "", err
 	}
 	return toUser(u), token, nil
+}
+
+// recheckPassword locks the user and fails with ErrInvalidCredentials when
+// the password or the disabled flag changed after u was read: a password
+// reset that committed while the password was being checked wins, so neither
+// a session nor a password from the old one outlives it.
+func (s *Service) recheckPassword(ctx context.Context, tx *q.Queries, u q.User) error {
+	cur, err := tx.LockUser(ctx, u.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidCredentials
+	}
+	if err != nil {
+		return err
+	}
+	if cur.PasswordHash != u.PasswordHash || cur.Disabled {
+		return ErrInvalidCredentials
+	}
+	return nil
 }
 
 // Logout deletes the session.
@@ -242,11 +275,17 @@ func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, current,
 		failed = true
 		return ErrInvalidCredentials
 	}
+	if s.afterPasswordCheck != nil {
+		s.afterPasswordCheck()
+	}
 	hash, err := hashPassword(ctx, next)
 	if err != nil {
 		return err
 	}
 	return s.inTx(ctx, func(tx *q.Queries) error {
+		if err := s.recheckPassword(ctx, tx, u); err != nil {
+			return err
+		}
 		if err := tx.UpdateUserPassword(ctx, q.UpdateUserPasswordParams{ID: userID, PasswordHash: hash}); err != nil {
 			return err
 		}
