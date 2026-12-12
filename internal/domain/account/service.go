@@ -206,6 +206,11 @@ func bareAddress(s string) (string, error) {
 	if err != nil {
 		return "", kit.Input("email", kit.ReasonInvalidFormat, "enter a valid email address")
 	}
+	// A quoted local part such as "a b" loses its quotes in the bare form,
+	// which then cannot be sent to.
+	if _, err := mail.ParseAddress(a.Address); err != nil {
+		return "", kit.Input("email", kit.ReasonInvalidFormat, "enter a valid email address")
+	}
 	return a.Address, nil
 }
 
