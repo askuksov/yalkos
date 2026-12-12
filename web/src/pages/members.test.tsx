@@ -1,11 +1,11 @@
-import { screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { request } from '../api/client'
 import { formatDateTime } from '../lib/date'
 import { renderAt } from '../test/render'
-import { serve } from '../test/serve'
+import { callsOf, serve } from '../test/serve'
 
 vi.mock('../api/client', async (orig) => {
   const actual = await orig<typeof import('../api/client')>()
@@ -20,11 +20,11 @@ beforeEach(() => {
   vi.mocked(request).mockReset()
   serve({
     Projects: () => ({ projects: { nodes: [] } }),
-    SetupStatus: () => ({ setupStatus: { needed: false } }),
+    SetupStatus: () => ({ setupStatus: { needed: false, emailEnabled: false } }),
     Viewer: () => ({ viewer: owner }),
     Members: () => ({ members: [owner] }),
     Invites: () => ({ invites: [{ id: 'i1', role: 'MEMBER', expiresAt }] }),
-    CreateInvite: () => ({ createInvite: { url: inviteURL, invite: { id: 'i2' } } }),
+    CreateInvite: () => ({ createInvite: { url: inviteURL, emailQueued: false, invite: { id: 'i2' } } }),
   })
 })
 
@@ -67,5 +67,133 @@ describe('MembersPage', () => {
     await createInvite(user)
     await user.click(screen.getByRole('button', { name: 'Copy invite link' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Copy failed: select the text and copy it manually.')
+  })
+
+  it('sends the invite to an email address', async () => {
+    const user = userEvent.setup()
+    serve({
+      Projects: () => ({ projects: { nodes: [] } }),
+      SetupStatus: () => ({ setupStatus: { needed: false } }),
+      Viewer: () => ({ viewer: owner }),
+      Members: () => ({ members: [owner] }),
+      Invites: () => ({ invites: [] }),
+      CreateInvite: () => ({ createInvite: { url: inviteURL, emailQueued: true, invite: { id: 'i2' } } }),
+    })
+    renderAt('/settings/members')
+    await user.type(await screen.findByLabelText('Email'), 'new@example.com')
+    await user.click(screen.getByRole('button', { name: 'Create invite link' }))
+    expect(await screen.findByText('Invite sent to new@example.com')).toBeInTheDocument()
+    expect(screen.getByText(inviteURL)).toBeInTheDocument()
+    expect(callsOf('CreateInvite')).toEqual([{ role: 'MEMBER', days: 7, email: 'new@example.com' }])
+  })
+
+  it('says to send the link yourself when email is not configured', async () => {
+    const user = userEvent.setup()
+    renderAt('/settings/members')
+    await user.type(await screen.findByLabelText('Email'), 'new@example.com')
+    await user.click(screen.getByRole('button', { name: 'Create invite link' }))
+    expect(await screen.findByText('Email is not configured. Copy the link and send it yourself.')).toBeInTheDocument()
+    expect(screen.getByText(inviteURL)).toBeInTheDocument()
+    expect(screen.queryByText(/Invite sent to/)).not.toBeInTheDocument()
+  })
+
+  it('says the invite email is sent when email is set up', async () => {
+    serve({
+      Projects: () => ({ projects: { nodes: [] } }),
+      SetupStatus: () => ({ setupStatus: { needed: false, emailEnabled: true } }),
+      Viewer: () => ({ viewer: owner }),
+      Members: () => ({ members: [owner] }),
+      Invites: () => ({ invites: [] }),
+    })
+    renderAt('/settings/members')
+    expect(await screen.findByText('Optional: the link is emailed to this address.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription('Optional: the link is emailed to this address.')
+  })
+
+  it('says the address is only saved when email is off', async () => {
+    renderAt('/settings/members')
+    const hint = 'Optional: saved for the invite page; email is not configured.'
+    expect(await screen.findByText(hint)).toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toHaveAccessibleDescription(hint)
+    expect(screen.queryByText('Optional: the link is emailed to this address.')).not.toBeInTheDocument()
+  })
+
+  it('creates a link without an email', async () => {
+    const user = userEvent.setup()
+    await createInvite(user)
+    expect(callsOf('CreateInvite')).toEqual([{ role: 'MEMBER', days: 7, email: null }])
+    expect(screen.queryByText('Email is not configured. Copy the link and send it yourself.')).not.toBeInTheDocument()
+  })
+
+  it('shows the email and its status in the invite list', async () => {
+    serve({
+      Projects: () => ({ projects: { nodes: [] } }),
+      SetupStatus: () => ({ setupStatus: { needed: false } }),
+      Viewer: () => ({ viewer: owner }),
+      Members: () => ({ members: [owner] }),
+      Invites: () => ({
+        invites: [
+          { id: 'i1', role: 'MEMBER', expiresAt, email: 'a@example.com', emailStatus: 'PENDING', emailError: null },
+          { id: 'i2', role: 'MEMBER', expiresAt, email: 'b@example.com', emailStatus: 'SENT', emailError: null },
+          { id: 'i3', role: 'MEMBER', expiresAt, email: 'c@example.com', emailStatus: 'FAILED', emailError: '550 no such user' },
+          { id: 'i4', role: 'MEMBER', expiresAt, email: null, emailStatus: null, emailError: null },
+        ],
+      }),
+    })
+    renderAt('/settings/members')
+    const table = (await screen.findByRole('columnheader', { name: 'Expires' })).closest('table')!
+    const row = (email: string) => within(table).getByText(email).closest('tr')!
+    expect(within(row('a@example.com')).getByText('Sending')).toBeInTheDocument()
+    expect(within(row('b@example.com')).getByText('Sent')).toBeInTheDocument()
+    expect(within(row('c@example.com')).getByText('Failed')).toHaveAttribute('title', '550 no such user')
+    expect(within(table).getAllByRole('row')).toHaveLength(5)
+  })
+
+  describe('while an invite email is sending', () => {
+    const now = new Date('2026-12-08T12:00:00Z')
+    const minutesAgo = (m: number) => new Date(now.getTime() - m * 60_000).toISOString()
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    // renderInvites shows the list with one invite; the returned function
+    // advances the clock by ms and counts the invite reloads meanwhile.
+    async function renderInvites(emailStatus: string | null, createdAt: string) {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      vi.setSystemTime(now)
+      serve({
+        Projects: () => ({ projects: { nodes: [] } }),
+        SetupStatus: () => ({ setupStatus: { needed: false } }),
+        Viewer: () => ({ viewer: owner }),
+        Members: () => ({ members: [owner] }),
+        Invites: () => ({
+          invites: [{ id: 'i1', role: 'MEMBER', createdAt, expiresAt, email: 'a@example.com', emailStatus, emailError: null }],
+        }),
+      })
+      renderAt('/settings/members')
+      await screen.findByText('a@example.com')
+      return async (ms: number) => {
+        const before = callsOf('Invites').length
+        await act(() => vi.advanceTimersByTimeAsync(ms))
+        return callsOf('Invites').length - before
+      }
+    }
+
+    it('reloads the invites every 5 s right after the invite', async () => {
+      const readsAfter = await renderInvites('PENDING', minutesAgo(1))
+      expect(await readsAfter(5_000)).toBe(1)
+    })
+
+    it('reloads every 30 s once the invite is older', async () => {
+      const readsAfter = await renderInvites('PENDING', minutesAgo(3))
+      expect(await readsAfter(25_000)).toBe(0)
+      expect(await readsAfter(5_000)).toBe(1)
+    })
+
+    it('does not reload once no email is pending', async () => {
+      const readsAfter = await renderInvites('SENT', minutesAgo(1))
+      expect(await readsAfter(30_000)).toBe(0)
+    })
   })
 })

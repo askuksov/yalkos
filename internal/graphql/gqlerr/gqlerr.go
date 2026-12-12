@@ -11,6 +11,7 @@ import (
 	"github.com/vektah/gqlparser/v2/gqlerror"
 
 	"github.com/askuksov/yalkos/internal/domain/account"
+	"github.com/askuksov/yalkos/internal/domain/email"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 )
 
@@ -63,7 +64,7 @@ func From(ctx context.Context, err error) *gqlerror.Error {
 		return newErr(ctx, "This action needs a signed-in session; API keys cannot manage keys, passwords or invites", "FORBIDDEN", "forbidden", true)
 	case errors.Is(err, kit.ErrForbidden):
 		return newErr(ctx, "You do not have permission to do this", "FORBIDDEN", "forbidden", true)
-	case errors.Is(err, account.ErrRateLimited):
+	case errors.Is(err, account.ErrRateLimited), errors.Is(err, email.ErrRateLimited):
 		return newErr(ctx, "Too many attempts. Try again in a few minutes.", "RATE_LIMITED", "ratelimited", true)
 	case errors.Is(err, account.ErrBusy):
 		return newErr(ctx, "Server is busy. Try again in a moment.", "RATE_LIMITED", "ratelimited", true)
@@ -75,6 +76,10 @@ func From(ctx context.Context, err error) *gqlerror.Error {
 		return newErr(ctx, "This changed while saving. Try again.", "CONFLICT", "lock timeout", true)
 	case errors.Is(err, account.ErrInviteInvalid):
 		return newErr(ctx, "This invite link is invalid or has expired.", "INVITE_INVALID", "invalid input", true)
+	case errors.Is(err, account.ErrResetInvalid):
+		return newErr(ctx, "This password reset link is invalid or has expired.", "RESET_LINK_INVALID", "invalid input", true)
+	case errors.Is(err, account.ErrEmailOff), errors.Is(err, email.ErrOff):
+		return newErr(ctx, "Email is not configured on this server.", "EMAIL_NOT_CONFIGURED", "invalid input", true)
 	default:
 		return newErr(ctx, "Internal error", CodeInternal, "internal error", false)
 	}

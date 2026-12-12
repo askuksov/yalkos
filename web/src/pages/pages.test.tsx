@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { DocumentNode } from 'graphql'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -25,7 +25,7 @@ function serve(handlers: Record<string, Handler>) {
 
 const signedOut = {
   Projects: () => ({ projects: { nodes: [] } }),
-  SetupStatus: () => ({ setupStatus: { needed: false } }),
+  SetupStatus: () => ({ setupStatus: { needed: false, emailEnabled: false } }),
   Viewer: () => {
     throw new GraphQLRequestError('AUTHENTICATION_ERROR', 'Authentication required')
   },
@@ -89,6 +89,145 @@ describe('LoginPage', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'bad-password')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(await screen.findByText('Too many attempts. Try again in a few minutes.')).toBeInTheDocument()
+  })
+
+  it('links to the forgot password page when email is set up', async () => {
+    serve({ ...signedOut, SetupStatus: () => ({ setupStatus: { needed: false, emailEnabled: true } }) })
+    renderAt('/login')
+    expect(await screen.findByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/forgot-password')
+  })
+
+  it('has no forgot password link when email is off', async () => {
+    let settled = false
+    serve({
+      ...signedOut,
+      SetupStatus: () => {
+        settled = true
+        return { setupStatus: { needed: false, emailEnabled: false } }
+      },
+    })
+    renderAt('/login')
+    await screen.findByLabelText('Email')
+    await waitFor(() => expect(settled).toBe(true))
+    await act(async () => {})
+    expect(screen.queryByRole('link', { name: 'Forgot password?' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ForgotPasswordPage', () => {
+  it('says a link was sent whether or not the account exists', async () => {
+    serve({
+      ...signedOut,
+      RequestPasswordReset: (vars) => {
+        expect(vars).toEqual({ email: 'o@example.com' })
+        return { requestPasswordReset: true }
+      },
+    })
+    renderAt('/forgot-password')
+    await userEvent.type(await screen.findByLabelText('Email'), 'o@example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Send reset link' }))
+    expect(
+      await screen.findByText("If an account exists for this email, we've sent a link. It is valid for 1 hour."),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Send reset link' })).not.toBeInTheDocument()
+  })
+
+  it('shows rate limit message', async () => {
+    serve({
+      ...signedOut,
+      RequestPasswordReset: () => {
+        throw new GraphQLRequestError('RATE_LIMITED', 'whatever')
+      },
+    })
+    renderAt('/forgot-password')
+    await userEvent.type(await screen.findByLabelText('Email'), 'o@example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Send reset link' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Try again in a few minutes.')
+    expect(screen.queryByText(/If an account exists/)).not.toBeInTheDocument()
+  })
+})
+
+describe('ResetPasswordPage', () => {
+  it('says up front that the link is no longer valid', async () => {
+    serve({
+      ...signedOut,
+      PasswordReset: (vars) => {
+        expect(vars).toEqual({ token: 'rst123' })
+        return { passwordReset: false }
+      },
+    })
+    renderAt('/reset-password/rst123')
+    expect(await screen.findByText('This password reset link is invalid or has expired.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Request a new link' })).toHaveAttribute('href', '/forgot-password')
+    expect(screen.queryByLabelText('New password')).not.toBeInTheDocument()
+  })
+
+  it('does not send passwords that do not match', async () => {
+    serve({ ...signedOut, PasswordReset: () => ({ passwordReset: true }), ResetPassword: () => ({ resetPassword: { id: 'u1' } }) })
+    renderAt('/reset-password/rst123')
+    await userEvent.type(await screen.findByLabelText('New password'), 'new-password')
+    await userEvent.type(screen.getByLabelText('Confirm password'), 'other-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Set password' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Passwords do not match')
+    expect(mocked.mock.calls.filter(([doc]) => opName(doc as unknown as DocumentNode) === 'ResetPassword')).toHaveLength(0)
+  })
+
+  it('clears the mismatch message once a password changes', async () => {
+    serve({ ...signedOut, PasswordReset: () => ({ passwordReset: true }) })
+    renderAt('/reset-password/rst123')
+    await userEvent.type(await screen.findByLabelText('New password'), 'new-password')
+    await userEvent.type(screen.getByLabelText('Confirm password'), 'other-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Set password' }))
+    expect(await screen.findByText('Passwords do not match')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Confirm password'), 'x')
+    expect(screen.queryByText('Passwords do not match')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Set password' }))
+    expect(await screen.findByText('Passwords do not match')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('New password'), 'x')
+    expect(screen.queryByText('Passwords do not match')).not.toBeInTheDocument()
+  })
+
+  it('shows the error of a link that stopped working', async () => {
+    serve({
+      ...signedOut,
+      PasswordReset: () => ({ passwordReset: true }),
+      ResetPassword: () => {
+        throw new GraphQLRequestError('RESET_LINK_INVALID', 'x')
+      },
+    })
+    renderAt('/reset-password/rst123')
+    await userEvent.type(await screen.findByLabelText('New password'), 'new-password')
+    await userEvent.type(screen.getByLabelText('Confirm password'), 'new-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Set password' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('This password reset link is invalid or has expired.')
+  })
+
+  it('sets the password and goes home signed in', async () => {
+    let done = false
+    let resetReads = 0
+    serve({
+      ...signedOut,
+      Viewer: () => {
+        if (!done) throw new GraphQLRequestError('AUTHENTICATION_ERROR', 'Authentication required')
+        return { viewer: owner }
+      },
+      PasswordReset: () => {
+        resetReads++
+        return { passwordReset: !done }
+      },
+      ResetPassword: (vars) => {
+        expect(vars).toEqual({ token: 'rst123', password: 'new-password' })
+        done = true
+        return { resetPassword: { id: 'u1' } }
+      },
+    })
+    renderAt('/reset-password/rst123')
+    await userEvent.type(await screen.findByLabelText('New password'), 'new-password')
+    await userEvent.type(screen.getByLabelText('Confirm password'), 'new-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Set password' }))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/my-issues$/))
+    expect(await screen.findByRole('button', { name: /Olga/ })).toBeInTheDocument()
+    expect(resetReads).toBe(1)
   })
 })
 
@@ -533,9 +672,76 @@ describe('SessionWatcher', () => {
 })
 
 describe('InvitePage', () => {
+  const details = { email: 'mia@example.com', role: 'MEMBER', expiresAt: '2026-12-15T10:00:00Z' }
+
+  it('prefills the invited email and lets it change', async () => {
+    let accepted: unknown
+    serve({
+      SetupStatus: () => ({ setupStatus: { needed: false } }),
+      InviteByToken: (vars) => {
+        expect(vars).toEqual({ token: 'tok123' })
+        return { invite: details }
+      },
+      AcceptInvite: (vars) => {
+        accepted = vars
+        throw new GraphQLRequestError('INVITE_INVALID', 'x')
+      },
+    })
+    renderAt('/invite/tok123')
+    const email = await screen.findByLabelText('Email')
+    await waitFor(() => expect(email).toHaveValue('mia@example.com'))
+    await userEvent.clear(email)
+    await userEvent.type(email, 'mia@work.example')
+    await userEvent.type(screen.getByLabelText('Name'), 'Mia')
+    await userEvent.type(screen.getByLabelText('Password'), 'mia-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Join workspace' }))
+    await screen.findByRole('alert')
+    expect(accepted).toEqual({ input: { token: 'tok123', name: 'Mia', email: 'mia@work.example', password: 'mia-password' } })
+  })
+
+  it('goes home after joining without reloading the used invite', async () => {
+    let joined = false
+    let inviteReads = 0
+    serve({
+      ...shell,
+      SetupStatus: () => ({ setupStatus: { needed: false } }),
+      Viewer: () => {
+        if (!joined) throw new GraphQLRequestError('AUTHENTICATION_ERROR', 'Authentication required')
+        return { viewer: owner }
+      },
+      InviteByToken: () => {
+        inviteReads++
+        return { invite: joined ? null : details }
+      },
+      AcceptInvite: () => {
+        joined = true
+        return { acceptInvite: { id: 'u2' } }
+      },
+    })
+    renderAt('/invite/tok123')
+    await waitFor(() => expect(screen.getByLabelText('Email')).toHaveValue('mia@example.com'))
+    await userEvent.type(screen.getByLabelText('Name'), 'Mia')
+    await userEvent.type(screen.getByLabelText('Password'), 'mia-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Join workspace' }))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/my-issues$/))
+    expect(inviteReads).toBe(1)
+  })
+
+  it('says up front that the link is no longer valid', async () => {
+    serve({
+      SetupStatus: () => ({ setupStatus: { needed: false } }),
+      InviteByToken: () => ({ invite: null }),
+    })
+    renderAt('/invite/tok123')
+    expect(await screen.findByText('This invite link is invalid or has expired.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Join workspace' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Email')).not.toBeInTheDocument()
+  })
+
   it('shows invalid link message', async () => {
     serve({
       SetupStatus: () => ({ setupStatus: { needed: false } }),
+      InviteByToken: () => ({ invite: { ...details, email: null } }),
       AcceptInvite: () => {
         throw new GraphQLRequestError('INVITE_INVALID', 'x')
       },

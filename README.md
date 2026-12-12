@@ -346,16 +346,16 @@ Keyboard shortcuts (shortcuts follow the physical key, so they work with any key
 Requirements: **Docker only** (with the Compose plugin). Go 1.26, Node.js 24, pnpm, air and golangci-lint are installed in the development images, so nothing else needs to be installed locally.
 
 ```sh
-make dev     # build the images and start PostgreSQL + Go + Vite
+make dev     # build the images and start PostgreSQL + Go + Vite + Mailpit
 ```
 
-Open http://localhost:5173. The first run builds the images (a few minutes); later runs are fast. Saving a Go or SQL file rebuilds and restarts the server with [air](.air.toml); saving a frontend file hot-reloads it in Vite. The Go server serves the API on :8080 and Vite on :5173 proxies `/api`, `/graphql`, `/healthz` and `/readyz` to it. Uploaded files appear in `./data`.
+Open http://localhost:5173. The first run builds the images (a few minutes); later runs are fast. Saving a Go or SQL file rebuilds and restarts the server with [air](.air.toml); saving a frontend file hot-reloads it in Vite. The Go server serves the API on :8080 and Vite on :5173 proxies `/api`, `/graphql`, `/healthz` and `/readyz` to it. Uploaded files appear in `./data`. Every email the app sends (invites, password resets, test emails) is caught by [Mailpit](https://mailpit.axllent.org) at http://localhost:8025; nothing leaves the machine.
 
-Optional settings live in `deploy/.env` (copy `deploy/.env.example`): the database password and the three ports. The defaults work without a file.
+Optional settings live in `deploy/.env` (copy `deploy/.env.example`): the database password and the four ports. The defaults work without a file.
 
 | Command | What it does |
 | :--- | :--- |
-| `make dev` / `make up` | Build and start PostgreSQL, the Go server and Vite in Docker |
+| `make dev` / `make up` | Build and start PostgreSQL, the Go server, Vite and Mailpit in Docker |
 | `make stop` / `make down` | Stop the stack / stop and remove its containers (data is kept) |
 | `make restart` / `make rebuild` | Restart the containers / rebuild the images and recreate them |
 | `make ps` / `make logs` | Show container state / follow all logs |
@@ -408,6 +408,7 @@ Local ports used by `make dev` / `make test`, override if they are taken:
 | `YALKOS_PORT` | `8080` | Go server |
 | `YALKOS_WEB_PORT` | `5173` | Vite dev server (127.0.0.1 only) |
 | `YALKOS_DB_PORT` | `54320` | PostgreSQL container |
+| `YALKOS_MAIL_PORT` | `8025` | Mailpit web UI (127.0.0.1 only) |
 
 ## Contributing
 

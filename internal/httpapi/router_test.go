@@ -269,9 +269,22 @@ func TestInviteTokenNotLogged(t *testing.T) {
 	}
 }
 
+func TestResetTokenNotLogged(t *testing.T) {
+	var buf bytes.Buffer
+	h := newTestRouter(t, func(d *Deps) { d.Logger = slog.New(slog.NewJSONHandler(&buf, nil)) })
+	do(h, "GET", "/reset-password/SECRETtoken456")
+	do(h, "POST", "/reset-password/SECRETtoken789")
+	if strings.Contains(buf.String(), "SECRETtoken") {
+		t.Errorf("reset token in logs: %s", buf.String())
+	}
+	if strings.Count(buf.String(), `"path":"/reset-password/[redacted]"`) != 2 {
+		t.Errorf("redacted path not logged: %s", buf.String())
+	}
+}
+
 func TestReferrerPolicy(t *testing.T) {
 	h := newTestRouter(t, nil)
-	for _, p := range []string{"/", "/invite/abc", "/healthz"} {
+	for _, p := range []string{"/", "/invite/abc", "/reset-password/abc", "/healthz"} {
 		if got := do(h, "GET", p).Header().Get("Referrer-Policy"); got != "no-referrer" {
 			t.Errorf("GET %s Referrer-Policy = %q, want no-referrer", p, got)
 		}

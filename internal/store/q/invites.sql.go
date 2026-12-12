@@ -13,9 +13,9 @@ import (
 )
 
 const createInvite = `-- name: CreateInvite :one
-INSERT INTO invites (token_hash, role, created_by, expires_at)
-VALUES ($1, $2, $3, $4)
-RETURNING id, token_hash, role, created_by, created_at, expires_at, used_at, used_by, revoked_at
+INSERT INTO invites (token_hash, role, created_by, expires_at, email)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, token_hash, role, created_by, created_at, expires_at, used_at, used_by, revoked_at, email
 `
 
 type CreateInviteParams struct {
@@ -23,6 +23,7 @@ type CreateInviteParams struct {
 	Role      string
 	CreatedBy uuid.UUID
 	ExpiresAt time.Time
+	Email     *string
 }
 
 func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Invite, error) {
@@ -31,6 +32,7 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 		arg.Role,
 		arg.CreatedBy,
 		arg.ExpiresAt,
+		arg.Email,
 	)
 	var i Invite
 	err := row.Scan(
@@ -43,12 +45,13 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 		&i.UsedAt,
 		&i.UsedBy,
 		&i.RevokedAt,
+		&i.Email,
 	)
 	return i, err
 }
 
 const getInvite = `-- name: GetInvite :one
-SELECT id, token_hash, role, created_by, created_at, expires_at, used_at, used_by, revoked_at FROM invites WHERE token_hash = $1
+SELECT id, token_hash, role, created_by, created_at, expires_at, used_at, used_by, revoked_at, email FROM invites WHERE token_hash = $1
 `
 
 func (q *Queries) GetInvite(ctx context.Context, tokenHash []byte) (Invite, error) {
@@ -64,12 +67,13 @@ func (q *Queries) GetInvite(ctx context.Context, tokenHash []byte) (Invite, erro
 		&i.UsedAt,
 		&i.UsedBy,
 		&i.RevokedAt,
+		&i.Email,
 	)
 	return i, err
 }
 
 const getInviteForUpdate = `-- name: GetInviteForUpdate :one
-SELECT id, token_hash, role, created_by, created_at, expires_at, used_at, used_by, revoked_at FROM invites WHERE token_hash = $1 FOR UPDATE
+SELECT id, token_hash, role, created_by, created_at, expires_at, used_at, used_by, revoked_at, email FROM invites WHERE token_hash = $1 FOR UPDATE
 `
 
 func (q *Queries) GetInviteForUpdate(ctx context.Context, tokenHash []byte) (Invite, error) {
@@ -85,35 +89,55 @@ func (q *Queries) GetInviteForUpdate(ctx context.Context, tokenHash []byte) (Inv
 		&i.UsedAt,
 		&i.UsedBy,
 		&i.RevokedAt,
+		&i.Email,
 	)
 	return i, err
 }
 
 const listActiveInvites = `-- name: ListActiveInvites :many
-SELECT id, token_hash, role, created_by, created_at, expires_at, used_at, used_by, revoked_at FROM invites
-WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > $1::timestamptz
-ORDER BY created_at DESC
+SELECT i.id, i.role, i.email, i.created_at, i.expires_at,
+    COALESCE(m.status, '')::text AS email_status,
+    COALESCE(m.last_error, '')::text AS email_error
+FROM invites i
+LEFT JOIN LATERAL (
+    SELECT status, last_error FROM email_messages
+    WHERE invite_id = i.id
+    ORDER BY created_at DESC, id DESC
+    LIMIT 1
+) m ON true
+WHERE i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > $1::timestamptz
+ORDER BY i.created_at DESC
 `
 
-func (q *Queries) ListActiveInvites(ctx context.Context, now time.Time) ([]Invite, error) {
+type ListActiveInvitesRow struct {
+	ID          uuid.UUID
+	Role        string
+	Email       *string
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	EmailStatus string
+	EmailError  string
+}
+
+// email_status and email_error come from the newest email of the invite;
+// both are empty when no email was queued.
+func (q *Queries) ListActiveInvites(ctx context.Context, now time.Time) ([]ListActiveInvitesRow, error) {
 	rows, err := q.db.Query(ctx, listActiveInvites, now)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Invite
+	var items []ListActiveInvitesRow
 	for rows.Next() {
-		var i Invite
+		var i ListActiveInvitesRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.TokenHash,
 			&i.Role,
-			&i.CreatedBy,
+			&i.Email,
 			&i.CreatedAt,
 			&i.ExpiresAt,
-			&i.UsedAt,
-			&i.UsedBy,
-			&i.RevokedAt,
+			&i.EmailStatus,
+			&i.EmailError,
 		); err != nil {
 			return nil, err
 		}

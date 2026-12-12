@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -243,5 +244,78 @@ func TestRunRateLimitsAPIKeys(t *testing.T) {
 	wait, err := strconv.Atoi(r.Header.Get("Retry-After"))
 	if r.StatusCode != http.StatusTooManyRequests || err != nil || wait < 1 || wait > 1800 {
 		t.Fatalf("3rd key request on /mcp: %d %v", r.StatusCode, r.Header)
+	}
+}
+
+// TestRunWarnsLocalEmailLinks: with email on, a local BASE_URL is logged as a
+// warning (links in emails would not work elsewhere); without SMTP, or with a
+// public BASE_URL, nothing is said.
+func TestRunWarnsLocalEmailLinks(t *testing.T) {
+	const warning = "links in emails point to a local address"
+	smtp := config.SMTP{Host: "127.0.0.1", Port: 1, TLS: config.SMTPNoTLS, From: "yalkos@example.com"}
+	public, err := neturl.Parse("https://tracker.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		cfg  config.Config
+		want bool
+	}{
+		{"local", config.Config{SMTP: smtp}, true},
+		{"public", config.Config{SMTP: smtp, BaseURL: public}, false},
+		{"email off", config.Config{}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			url, _ := testdb.New(t)
+			cfg := c.cfg
+			cfg.DatabaseURL, cfg.ListenAddr, cfg.DataDir = url, "127.0.0.1:0", t.TempDir()
+			logs := runAndCaptureLogs(t, cfg)
+			if got := strings.Contains(logs, warning); got != c.want {
+				t.Errorf("warning logged = %v, want %v: %s", got, c.want, logs)
+			}
+			if c.want && !strings.Contains(logs, `"base_url":"http://localhost:8080"`) {
+				t.Errorf("warning without base_url: %s", logs)
+			}
+		})
+	}
+}
+
+// TestRunFailsWaitingEmailWhenOff: a message left waiting by a run with email
+// on is failed at a start without SMTP, and the count is logged.
+func TestRunFailsWaitingEmailWhenOff(t *testing.T) {
+	url, pool := testdb.New(t)
+	ctx := context.Background()
+	if err := store.Migrate(ctx, pool, db.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	svc := account.New(pool, time.Now, "http://localhost:8080")
+	_ = svc.RefreshSetupCode(ctx)
+	owner, _, err := svc.Setup(ctx, account.SetupInput{Code: svc.SetupCode(), WorkspaceName: "W", Name: "O",
+		Email: "o@example.com", Password: "owner-password"}, "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := svc.CreateInvite(ctx, owner, account.RoleMember, 7, "new@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO email_messages (kind, recipient, subject, body_text, body_html,
+		invite_id, status, created_at) VALUES ('invite', 'new@example.com', 'S', 't', 'h', $1, 'pending', now())`,
+		inv.ID); err != nil {
+		t.Fatal(err)
+	}
+	logs := runAndCaptureLogs(t, config.Config{DatabaseURL: url, ListenAddr: "127.0.0.1:0", DataDir: t.TempDir()})
+	var status, lastError string
+	var body *string
+	if err := pool.QueryRow(ctx, `SELECT status, last_error, body_text FROM email_messages WHERE invite_id = $1`,
+		inv.ID).Scan(&status, &lastError, &body); err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" || lastError != "email is not configured" || body != nil {
+		t.Errorf("message = %s, %q, body %v; want failed, email is not configured, no body", status, lastError, body)
+	}
+	if !strings.Contains(logs, `"count":1`) || !strings.Contains(logs, "email is not configured") {
+		t.Errorf("no count logged: %s", logs)
 	}
 }

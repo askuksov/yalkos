@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"strings"
 	"sync"
@@ -17,7 +18,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/askuksov/yalkos/internal/auth"
+	"github.com/askuksov/yalkos/internal/domain/email"
 	"github.com/askuksov/yalkos/internal/domain/kit"
+	"github.com/askuksov/yalkos/internal/ratelimit"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
 
@@ -56,32 +59,95 @@ type Service struct {
 
 	mu        sync.Mutex
 	setupCode string
+	mailer    Mailer
 
 	// Login: 10 failures per (email, client network) per 15 min, and 100 per email per hour.
-	loginPair  *attemptLimiter
-	loginEmail *attemptLimiter
+	loginPair  *ratelimit.Attempts
+	loginEmail *ratelimit.Attempts
 	// Setup code: 10 failures per client network per 15 min, 100 in total per hour.
-	setupFails  *attemptLimiter
-	setupGlobal *attemptLimiter
+	setupFails  *ratelimit.Attempts
+	setupGlobal *ratelimit.Attempts
 	// Current-password check in ChangePassword: 10 failures per user per 15 min.
-	passwordFails *attemptLimiter
+	passwordFails *ratelimit.Attempts
+	// Password reset requests (every request counts): 5 per client network
+	// per 15 min, 3 per email address per hour.
+	resetIP    *ratelimit.Attempts
+	resetEmail *ratelimit.Attempts
+
+	// background runs work that outlives the request; bg tracks it.
+	// resetJobs bounds the reset requests in the background at once.
+	background func(func())
+	bg         sync.WaitGroup
+	resetJobs  chan struct{}
+	logger     *slog.Logger
 }
 
 // New builds the service; now is the clock (time.Now in production),
 // baseURL is the public URL used in invite links.
 func New(pool *pgxpool.Pool, now func() time.Time, baseURL string) *Service {
-	return &Service{
+	s := &Service{
 		pool:          pool,
 		q:             q.New(pool),
 		now:           now,
 		baseURL:       strings.TrimRight(baseURL, "/"),
-		loginPair:     newAttemptLimiter(10, 15*time.Minute),
-		loginEmail:    newAttemptLimiter(100, time.Hour),
-		setupFails:    newAttemptLimiter(10, 15*time.Minute),
-		setupGlobal:   newAttemptLimiter(100, time.Hour),
-		passwordFails: newAttemptLimiter(10, 15*time.Minute),
+		loginPair:     ratelimit.NewAttempts(10, 15*time.Minute, time.Now),
+		loginEmail:    ratelimit.NewAttempts(100, time.Hour, time.Now),
+		setupFails:    ratelimit.NewAttempts(10, 15*time.Minute, time.Now),
+		setupGlobal:   ratelimit.NewAttempts(100, time.Hour, time.Now),
+		passwordFails: ratelimit.NewAttempts(10, 15*time.Minute, time.Now),
+		resetIP:       ratelimit.NewAttempts(5, 15*time.Minute, time.Now),
+		resetEmail:    ratelimit.NewAttempts(3, time.Hour, time.Now),
+		resetJobs:     make(chan struct{}, maxResetJobs),
+		logger:        slog.Default(),
 	}
+	s.background = func(f func()) { s.bg.Go(f) }
+	return s
 }
+
+// WaitBackground waits for the background work started so far (password
+// reset requests), so it ends before the database pool closes.
+func (s *Service) WaitBackground() { s.bg.Wait() }
+
+// SetLogger sets the logger of background work (slog.Default until set).
+func (s *Service) SetLogger(l *slog.Logger) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.logger = l
+}
+
+func (s *Service) log() *slog.Logger {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.logger
+}
+
+// Mailer is the part of email.Service account uses; nil = email off.
+type Mailer interface {
+	Enabled() bool
+	Queue(ctx context.Context, tx pgx.Tx, db *q.Queries, o email.Outgoing) (bool, error)
+}
+
+// SetMailer sets the outgoing email service; without one, invites are not
+// emailed.
+func (s *Service) SetMailer(m Mailer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mailer = m
+}
+
+// mailerOn returns the mailer when email can be sent, else nil.
+func (s *Service) mailerOn() Mailer {
+	s.mu.Lock()
+	m := s.mailer
+	s.mu.Unlock()
+	if m == nil || !m.Enabled() {
+		return nil
+	}
+	return m
+}
+
+// EmailEnabled reports whether email can be sent (invites, password resets).
+func (s *Service) EmailEnabled() bool { return s.mailerOn() != nil }
 
 func toUser(u q.User) User {
 	return User{ID: u.ID, Email: u.Email, Name: u.Name, Role: Role(u.Role), Disabled: u.Disabled, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt}
@@ -122,6 +188,21 @@ func validateEmail(email string) (string, error) {
 		return "", kit.Input("email", kit.ReasonInvalidFormat, "enter a valid email address")
 	}
 	return email, nil
+}
+
+// bareAddress validates one email address and returns it without a display
+// name: "Bob <bob@example.com>" gives "bob@example.com". A list of addresses
+// is refused.
+func bareAddress(s string) (string, error) {
+	v, err := validateEmail(s)
+	if err != nil {
+		return "", err
+	}
+	a, err := mail.ParseAddress(v)
+	if err != nil {
+		return "", kit.Input("email", kit.ReasonInvalidFormat, "enter a valid email address")
+	}
+	return a.Address, nil
 }
 
 func validateText(field, v string) (string, error) {

@@ -1,0 +1,9 @@
+{{define "subject"}}{{t "invite.subject" .}}{{end}}
+{{define "content" -}}
+{{t "invite.intro" .}}
+
+{{t "invite.action" .}}
+{{.url}}
+
+{{t "invite.expires" .}} {{t "invite.ignore" .}}
+{{end}}

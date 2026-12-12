@@ -56,16 +56,17 @@ func (s *Service) UpdateMemberRole(ctx context.Context, actor User, userID uuid.
 			return err
 		}
 		if role == RoleMember {
-			// A member cannot invite: their pending invites go away.
-			return tx.RevokeInvitesByCreator(ctx, userID)
+			// A member cannot invite: their pending invites and the emails
+			// still waiting for them go away.
+			return revokeInvitesOf(ctx, tx, userID)
 		}
 		return nil
 	})
 }
 
 // SetMemberDisabled disables or re-enables a user (Owner and Admin; never the
-// Owner, never oneself). Disabling ends the user's sessions and revokes their
-// pending invites; their API keys stop working because key lookup skips disabled users.
+// Owner, never oneself). Disabling ends the user's sessions, revokes their
+// pending invites and deletes their password reset links; their API keys stop working because key lookup skips disabled users.
 func (s *Service) SetMemberDisabled(ctx context.Context, actor User, userID uuid.UUID, disabled bool) error {
 	if !actor.IsAdmin() || userID == actor.ID {
 		return ErrForbidden
@@ -82,7 +83,12 @@ func (s *Service) SetMemberDisabled(ctx context.Context, actor User, userID uuid
 			return err
 		}
 		if disabled {
-			if err := tx.RevokeInvitesByCreator(ctx, userID); err != nil {
+			if err := revokeInvitesOf(ctx, tx, userID); err != nil {
+				return err
+			}
+			// Reset links go too, with their waiting emails, so enabling
+			// the user again does not bring an old link back.
+			if err := tx.DeleteUserPasswordResets(ctx, userID); err != nil {
 				return err
 			}
 			return tx.DeleteUserSessions(ctx, userID)
@@ -117,4 +123,13 @@ func (s *Service) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]User, erro
 		}
 	}
 	return out, nil
+}
+
+// revokeInvitesOf revokes the pending invites a user created and cancels
+// their waiting emails.
+func revokeInvitesOf(ctx context.Context, tx *q.Queries, userID uuid.UUID) error {
+	if err := tx.CancelInviteEmailsByCreator(ctx, userID); err != nil {
+		return err
+	}
+	return tx.RevokeInvitesByCreator(ctx, userID)
 }

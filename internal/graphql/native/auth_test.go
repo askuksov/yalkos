@@ -11,20 +11,25 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
+	"net/textproto"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/askuksov/yalkos/db"
 	"github.com/askuksov/yalkos/internal/authn"
 	"github.com/askuksov/yalkos/internal/blob"
+	"github.com/askuksov/yalkos/internal/config"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/email"
 	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
@@ -33,7 +38,9 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/timeline"
 	"github.com/askuksov/yalkos/internal/domain/webhook"
 	"github.com/askuksov/yalkos/internal/graphql/native"
+	"github.com/askuksov/yalkos/internal/mail"
 	"github.com/askuksov/yalkos/internal/store"
+	"github.com/askuksov/yalkos/internal/store/q"
 	"github.com/askuksov/yalkos/internal/testdb"
 	"github.com/askuksov/yalkos/internal/webhook/delivery"
 	"github.com/askuksov/yalkos/internal/webhook/linearpayload"
@@ -103,6 +110,7 @@ func testDeps(t *testing.T, pool *pgxpool.Pool, accounts *account.Service) nativ
 		Milestones: milestone.New(pool, projects, time.Now), Labels: label.New(pool, time.Now),
 		Comments: comment.New(pool, issues, attachments, time.Now), Attachments: attachments,
 		Timeline: timeline.New(pool), Webhooks: webhooks, Git: gitlink.New(pool, gitlink.Options{BaseURL: "http://yalkos.test"}),
+		Email:   email.New(pool, email.Options{BaseURL: "http://yalkos.test", Logger: quiet}),
 		BaseURL: "http://yalkos.test", Logger: quiet,
 	}
 }
@@ -305,6 +313,151 @@ func TestInviteAcceptFlow(t *testing.T) {
 	}
 }
 
+// queueMailer is a mailer that is on and accepts every message.
+type queueMailer struct{}
+
+func (queueMailer) Enabled() bool { return true }
+
+func (queueMailer) Queue(context.Context, pgx.Tx, *q.Queries, email.Outgoing) (bool, error) {
+	return true, nil
+}
+
+func TestCreateInviteEmailField(t *testing.T) {
+	s := newServer(t)
+	owner := ownerBrowser(t, s)
+	const create = `mutation($e: String) { createInvite(role: MEMBER, email: $e) { emailQueued url invite { email emailStatus } } }`
+
+	r := owner.do(create, map[string]any{"e": "new@example.com"})
+	if len(r.Errors) > 0 || !strings.Contains(r.raw, `"emailQueued":false`) || r.str(t, "createInvite", "invite.email") != "new@example.com" {
+		t.Fatalf("createInvite without SMTP: %s", r.raw)
+	}
+	if r := owner.do(`{ invites { email emailStatus emailError } }`, nil); !strings.Contains(r.raw, `"email":"new@example.com","emailStatus":null,"emailError":null`) {
+		t.Errorf("invites: %s", r.raw)
+	}
+	if r := owner.do(create, map[string]any{"e": "nope"}); r.code() != "INVALID_INPUT" || r.field() != "email" {
+		t.Errorf("invalid email: %s", r.raw)
+	}
+	if r := owner.do(`mutation { createInvite(role: MEMBER) { emailQueued invite { email } } }`, nil); !strings.Contains(r.raw, `"emailQueued":false,"invite":{"email":null}`) {
+		t.Errorf("createInvite without email: %s", r.raw)
+	}
+
+	s.svc.SetMailer(queueMailer{})
+	if r := owner.do(create, map[string]any{"e": "other@example.com"}); !strings.Contains(r.raw, `"emailQueued":true`) {
+		t.Errorf("createInvite with SMTP: %s", r.raw)
+	}
+}
+
+// The accept page reads the invite before anyone signs in.
+func TestInviteQueryPublic(t *testing.T) {
+	s := newServer(t)
+	owner := ownerBrowser(t, s)
+	r := owner.do(`mutation { createInvite(role: ADMIN, email: "new@example.com") { url } }`, nil)
+	inviteURL := r.str(t, "createInvite", "url")
+	token := inviteURL[strings.LastIndex(inviteURL, "/")+1:]
+
+	const query = `query($t: String!) { invite(token: $t) { email role expiresAt } }`
+	anon := s.browser(t)
+	r = anon.do(query, map[string]any{"t": token})
+	if len(r.Errors) > 0 || r.str(t, "invite", "email") != "new@example.com" || r.str(t, "invite", "role") != "ADMIN" || r.str(t, "invite", "expiresAt") == "" {
+		t.Fatalf("invite: %s", r.raw)
+	}
+	r = anon.do(query, map[string]any{"t": "bogus"})
+	if len(r.Errors) > 0 || string(r.Data["invite"]) != "null" {
+		t.Errorf("bogus token: %s", r.raw)
+	}
+}
+
+func TestSetupStatusEmailEnabled(t *testing.T) {
+	s := newServer(t)
+	anon := s.browser(t)
+	if r := anon.do(`{ setupStatus { emailEnabled } }`, nil); !strings.Contains(r.raw, `"emailEnabled":false`) {
+		t.Fatalf("without a mailer: %s", r.raw)
+	}
+	s.svc.SetMailer(queueMailer{})
+	if r := anon.do(`{ setupStatus { emailEnabled } }`, nil); !strings.Contains(r.raw, `"emailEnabled":true`) {
+		t.Fatalf("with a mailer: %s", r.raw)
+	}
+}
+
+// resetMailer is a mailer that is on and keeps the reset links it is given.
+type resetMailer struct{ links chan string }
+
+func (resetMailer) Enabled() bool { return true }
+
+func (m resetMailer) Queue(_ context.Context, _ pgx.Tx, _ *q.Queries, o email.Outgoing) (bool, error) {
+	m.links <- resetLinkIn.FindString(o.Message.Text)
+	return true, nil
+}
+
+var resetLinkIn = regexp.MustCompile(`http://yalkos\.test/reset-password/[A-Za-z0-9_-]+`)
+
+const requestReset = `mutation($e: String!) { requestPasswordReset(email: $e) }`
+
+func TestResetPasswordSetsCookie(t *testing.T) {
+	s := newServer(t)
+	owner := ownerBrowser(t, s)
+	m := resetMailer{links: make(chan string, 1)}
+	s.svc.SetMailer(m)
+
+	anon := s.browser(t)
+	if r := anon.do(requestReset, map[string]any{"e": "owner@example.com"}); len(r.Errors) > 0 || string(r.Data["requestPasswordReset"]) != "true" {
+		t.Fatalf("requestPasswordReset: %s", r.raw)
+	}
+	s.svc.WaitBackground()
+	var link string
+	select {
+	case link = <-m.links:
+	default:
+		t.Fatal("no reset email queued")
+	}
+	token := link[strings.LastIndex(link, "/")+1:]
+
+	const valid = `query($t: String!) { passwordReset(token: $t) }`
+	if r := anon.do(valid, map[string]any{"t": token}); string(r.Data["passwordReset"]) != "true" {
+		t.Fatalf("passwordReset: %s", r.raw)
+	}
+	if r := anon.do(valid, map[string]any{"t": "bogus"}); len(r.Errors) > 0 || string(r.Data["passwordReset"]) != "false" {
+		t.Fatalf("passwordReset of a bogus token: %s", r.raw)
+	}
+	const reset = `mutation($t: String!, $p: String!) { resetPassword(token: $t, password: $p) { email } }`
+	if r := anon.do(reset, map[string]any{"t": token, "p": "new-owner-password"}); r.str(t, "resetPassword", "email") != "owner@example.com" {
+		t.Fatalf("resetPassword: %s", r.raw)
+	}
+	if r := anon.do(`{ viewer { email } }`, nil); r.str(t, "viewer", "email") != "owner@example.com" {
+		t.Fatalf("viewer after reset: %s", r.raw)
+	}
+	if r := owner.do(`{ viewer { email } }`, nil); r.code() != "AUTHENTICATION_ERROR" {
+		t.Errorf("session from before the reset: %s", r.raw)
+	}
+	r := s.browser(t).do(reset, map[string]any{"t": token, "p": "other-password"})
+	if r.code() != "RESET_LINK_INVALID" || r.Errors[0].Message != "This password reset link is invalid or has expired." {
+		t.Errorf("second use: %s", r.raw)
+	}
+}
+
+func TestRequestPasswordResetUnknownEmail(t *testing.T) {
+	s := newServer(t)
+	ownerBrowser(t, s)
+	anon := s.browser(t)
+	r := anon.do(requestReset, map[string]any{"e": "nobody@example.com"})
+	if r.code() != "EMAIL_NOT_CONFIGURED" || r.Errors[0].Message != "Email is not configured on this server." {
+		t.Errorf("without a mailer: %s", r.raw)
+	}
+
+	m := resetMailer{links: make(chan string, 1)}
+	s.svc.SetMailer(m)
+	if r := anon.do(requestReset, map[string]any{"e": "nobody@example.com"}); len(r.Errors) > 0 || string(r.Data["requestPasswordReset"]) != "true" {
+		t.Fatalf("unknown email: %s", r.raw)
+	}
+	s.svc.WaitBackground()
+	if len(m.links) != 0 {
+		t.Error("an email was queued for an unknown address")
+	}
+	if r := anon.do(requestReset, map[string]any{"e": "nope"}); r.code() != "INVALID_INPUT" || r.field() != "email" {
+		t.Errorf("invalid email: %s", r.raw)
+	}
+}
+
 func TestApiKeyFlow(t *testing.T) {
 	s := newServer(t)
 	owner := ownerBrowser(t, s)
@@ -421,4 +574,119 @@ func TestRootFieldLimit(t *testing.T) {
 	if r := s.browser(t).do(`{ a: setupStatus { needed } b: setupStatus { needed } }`, nil); len(r.Errors) > 0 {
 		t.Fatalf("2 root fields: %s", r.raw)
 	}
+}
+
+// failingSender is an SMTP server that refuses the login.
+type failingSender struct{}
+
+func (failingSender) Send(context.Context, mail.Message) error {
+	return fmt.Errorf("smtp auth: %w", &textproto.Error{Code: 535, Msg: "5.7.8 Authentication failed"})
+}
+
+// mailOn turns email on in the API with sender and a full configuration.
+func mailOn(sender mail.Sender) func(*native.Deps) {
+	return func(d *native.Deps) {
+		d.Email = email.New(nil, email.Options{
+			Sender: sender, BaseURL: "http://localhost:8080", Logger: quiet,
+			SMTP: config.SMTP{
+				Host: "smtp.example.com", Port: 587, TLS: config.SMTPStartTLS,
+				Username: "yalkos", Password: "smtp-password-123", From: "yalkos@example.com",
+			},
+		})
+	}
+}
+
+const emailSettingsQuery = `{ emailSettings { enabled host port tls usernameSet from baseUrl baseUrlIsLocal } }`
+
+func TestEmailSettingsForbiddenForMember(t *testing.T) {
+	s := newServerWith(t, mailOn(failingSender{}))
+	owner := ownerBrowser(t, s)
+	member := userBrowser(t, s, owner, "MEMBER")
+	if r := member.do(emailSettingsQuery, nil); r.code() != "FORBIDDEN" {
+		t.Errorf("member emailSettings: %s", r.raw)
+	}
+	if r := member.do(`mutation { sendTestEmail { ok } }`, nil); r.code() != "FORBIDDEN" {
+		t.Errorf("member sendTestEmail: %s", r.raw)
+	}
+
+	admin := userBrowser(t, s, owner, "ADMIN")
+	r := admin.do(emailSettingsQuery, nil)
+	want := `{"emailSettings":{"enabled":true,"host":"smtp.example.com","port":587,"tls":"STARTTLS","usernameSet":true,` +
+		`"from":"yalkos@example.com","baseUrl":"http://localhost:8080","baseUrlIsLocal":true}}`
+	if len(r.Errors) > 0 || string(mustJSON(t, r.Data)) != want {
+		t.Errorf("admin emailSettings: %s", r.raw)
+	}
+	if strings.Contains(r.raw, "smtp-password-123") {
+		t.Errorf("emailSettings shows the password: %s", r.raw)
+	}
+
+	// API keys carry their user's role: an admin's key may, a member's may not.
+	apiKey := func(b *client) *client {
+		r := b.do(`mutation { createApiKey(name: "bot") { key } }`, nil)
+		return s.apiClient(t, r.str(t, "createApiKey", "key"))
+	}
+	adminKey, memberKey := apiKey(admin), apiKey(member)
+	if r := adminKey.do(emailSettingsQuery, nil); len(r.Errors) > 0 || string(mustJSON(t, r.Data)) != want {
+		t.Errorf("admin key emailSettings: %s", r.raw)
+	}
+	r = adminKey.do(`mutation { sendTestEmail { ok sentTo error } }`, nil)
+	if len(r.Errors) > 0 || !strings.Contains(r.raw, `"ok":false`) || !strings.HasPrefix(r.str(t, "sendTestEmail", "sentTo"), "user") {
+		t.Errorf("admin key sendTestEmail: %s", r.raw)
+	}
+	if r := memberKey.do(emailSettingsQuery, nil); r.code() != "FORBIDDEN" {
+		t.Errorf("member key emailSettings: %s", r.raw)
+	}
+	if r := memberKey.do(`mutation { sendTestEmail { ok } }`, nil); r.code() != "FORBIDDEN" {
+		t.Errorf("member key sendTestEmail: %s", r.raw)
+	}
+}
+
+func TestSendTestEmailResult(t *testing.T) {
+	s := newServerWith(t, mailOn(failingSender{}))
+	owner := ownerBrowser(t, s)
+	r := owner.do(`mutation { sendTestEmail { ok sentTo error } }`, nil)
+	want := `{"sendTestEmail":{"ok":false,"sentTo":"owner@example.com","error":"smtp auth: 535 5.7.8 Authentication failed"}}`
+	if len(r.Errors) > 0 || string(mustJSON(t, r.Data)) != want {
+		t.Fatalf("sendTestEmail: %s", r.raw)
+	}
+
+	ok := newServerWith(t, mailOn(&recordingSender{}))
+	r = ownerBrowser(t, ok).do(`mutation { sendTestEmail { ok sentTo error } }`, nil)
+	if want := `{"sendTestEmail":{"ok":true,"sentTo":"owner@example.com","error":null}}`; string(mustJSON(t, r.Data)) != want {
+		t.Fatalf("sendTestEmail that went out: %s", r.raw)
+	}
+
+	off := newServer(t)
+	offOwner := ownerBrowser(t, off)
+	if r := offOwner.do(`mutation { sendTestEmail { ok } }`, nil); r.code() != "EMAIL_NOT_CONFIGURED" {
+		t.Errorf("sendTestEmail with email off: %s", r.raw)
+	}
+	r = offOwner.do(emailSettingsQuery, nil)
+	want = `{"emailSettings":{"enabled":false,"host":null,"port":null,"tls":null,"usernameSet":false,` +
+		`"from":null,"baseUrl":"http://yalkos.test","baseUrlIsLocal":false}}`
+	if string(mustJSON(t, r.Data)) != want {
+		t.Errorf("emailSettings with email off: %s", r.raw)
+	}
+
+	// The sixth test email in ten minutes is refused.
+	for range 4 {
+		owner.do(`mutation { sendTestEmail { ok } }`, nil)
+	}
+	if r := owner.do(`mutation { sendTestEmail { ok } }`, nil); r.code() != "RATE_LIMITED" {
+		t.Errorf("sixth sendTestEmail: %s", r.raw)
+	}
+}
+
+// recordingSender accepts every message.
+type recordingSender struct{}
+
+func (*recordingSender) Send(context.Context, mail.Message) error { return nil }
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }

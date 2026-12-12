@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 
 	"github.com/askuksov/yalkos/db"
 	"github.com/askuksov/yalkos/internal/authn"
@@ -23,6 +25,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/comment"
+	"github.com/askuksov/yalkos/internal/domain/email"
 	"github.com/askuksov/yalkos/internal/domain/gitlink"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
@@ -37,6 +40,7 @@ import (
 	"github.com/askuksov/yalkos/internal/graphql/linear"
 	"github.com/askuksov/yalkos/internal/graphql/native"
 	"github.com/askuksov/yalkos/internal/httpapi"
+	"github.com/askuksov/yalkos/internal/mail"
 	"github.com/askuksov/yalkos/internal/mcpserver"
 	"github.com/askuksov/yalkos/internal/ratelimit"
 	"github.com/askuksov/yalkos/internal/store"
@@ -79,6 +83,10 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		baseURL = &url.URL{Scheme: "http", Host: "localhost:8080"}
 	}
 	accounts := account.New(pool, time.Now, baseURL.String())
+	accounts.SetLogger(logger)
+	// Password reset requests finish their background work (bounded) before
+	// the pool closes.
+	defer accounts.WaitBackground()
 	if err := accounts.RefreshSetupCode(ctx); err != nil {
 		return err
 	}
@@ -147,6 +155,41 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	// Every few minutes: events whose job is gone are failed (they can be
 	// processed again), finished events older than seven days are removed.
 	go gits.RunCleanup(ctx, 5*time.Minute, logger)
+	// Email: messages are stored with their job in the transaction that causes
+	// them and sent by a third River client, built only when SMTP is set up.
+	// The sender stays a nil interface when it is not, so the service sees
+	// email as off.
+	var smtpSender mail.Sender
+	var mailQueue *river.Client[pgx.Tx]
+	if cfg.SMTP.Enabled() {
+		smtpSender = mail.NewSMTPSender(cfg.SMTP, baseURL.Hostname())
+	}
+	mailer := email.New(pool, email.Options{
+		Sender: smtpSender, SMTP: cfg.SMTP, BaseURL: baseURL.String(), Now: time.Now, Logger: logger,
+	})
+	if mailer.Enabled() {
+		mailQueue, err = email.NewClient(pool, &email.Worker{Service: mailer})
+		if err != nil {
+			return err
+		}
+		mailer.SetQueue(mailQueue)
+		if mailer.Settings().BaseURLLocal {
+			logger.Warn("links in emails point to a local address; set BASE_URL", slog.String("base_url", baseURL.String()))
+		}
+		// Hourly: waiting messages whose job is gone are failed, finished
+		// messages older than 30 days are removed.
+		go mailer.RunCleanup(ctx, time.Hour, logger)
+	} else {
+		// Nothing sends messages left waiting from a run with email on:
+		// they are failed, so invites do not show them as sending forever.
+		// Their jobs end without sending if email is turned on again.
+		if n, err := mailer.FailUnsendable(ctx, email.ReasonNotConfigured); err != nil {
+			logger.Error("could not fail waiting email messages", slog.String("error", err.Error()))
+		} else if n > 0 {
+			logger.Info("waiting email messages failed: email is not configured", slog.Int64("count", n))
+		}
+	}
+	accounts.SetMailer(mailer)
 	var limiter *ratelimit.Limiter
 	if cfg.APIRateLimit > 0 {
 		limiter = ratelimit.New(cfg.APIRateLimit, time.Now)
@@ -159,7 +202,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		NativeGraphQL: native.NewHandler(native.Deps{
 			Accounts: accounts, Projects: projects, Issues: issues, Audit: audit.New(pool),
 			Milestones: milestones, Labels: labels, Comments: comments, Attachments: attachments,
-			Timeline: timeline.New(pool), Webhooks: webhooks, Git: gits, BaseURL: baseURL.String(), Logger: logger,
+			Timeline: timeline.New(pool), Webhooks: webhooks, Git: gits, Email: mailer, BaseURL: baseURL.String(), Logger: logger,
 		}),
 		LinearGraphQL: linear.NewHandler(linear.Deps{
 			Accounts: accounts, Projects: projects, Issues: issues, Milestones: milestones,
@@ -181,16 +224,24 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	// The queue runs on a context that a shutdown signal does not cancel:
 	// running deliveries get their time to finish (see stopQueue). Whatever
 	// path leaves Run, the queue is stopped before the pool closes.
-	stopDeliveries := sync.OnceFunc(func() { stopQueue(queue, queueSoftStop, queueHardStop, logger) })
+	stopDeliveries := sync.OnceFunc(func() { stopQueue(queue, "delivery", queueSoftStop, queueHardStop, logger) })
 	if err := queue.Start(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("start delivery queue: %w", err)
 	}
 	defer stopDeliveries()
-	stopGit := sync.OnceFunc(func() { stopQueue(gitQueue, queueSoftStop, queueHardStop, logger) })
+	stopGit := sync.OnceFunc(func() { stopQueue(gitQueue, "git", queueSoftStop, queueHardStop, logger) })
 	if err := gitQueue.Start(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("start git queue: %w", err)
 	}
 	defer stopGit()
+	stopMail := func() {}
+	if mailQueue != nil {
+		stopMail = sync.OnceFunc(func() { stopQueue(mailQueue, "email", queueSoftStop, queueHardStop, logger) })
+		if err := mailQueue.Start(context.WithoutCancel(ctx)); err != nil {
+			return fmt.Errorf("start email queue: %w", err)
+		}
+		defer stopMail()
+	}
 
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {
@@ -223,6 +274,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 			var wg sync.WaitGroup
 			wg.Go(stopDeliveries)
 			wg.Go(stopGit)
+			wg.Go(stopMail)
 			wg.Wait()
 		}()
 		err := srv.Shutdown(shutdownCtx)
@@ -242,19 +294,20 @@ type queueStopper interface {
 
 // stopQueue stops taking new jobs and gives running ones soft to finish. If
 // they do not, they are canceled (a canceled attempt is put back and retried
-// later) and waited for up to hard.
-func stopQueue(q queueStopper, soft, hard time.Duration, logger *slog.Logger) {
+// later) and waited for up to hard. name tells the queue apart in the logs.
+func stopQueue(q queueStopper, name string, soft, hard time.Duration, logger *slog.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), soft)
 	defer cancel()
 	err := q.Stop(ctx)
 	if err == nil {
 		return
 	}
-	logger.Warn("delivery queue did not stop in time, canceling running attempts", slog.String("error", err.Error()))
+	logger.Warn("queue did not stop in time, canceling running attempts",
+		slog.String("queue", name), slog.String("error", err.Error()))
 	ctx, cancelHard := context.WithTimeout(context.Background(), hard)
 	defer cancelHard()
 	if err := q.StopAndCancel(ctx); err != nil {
-		logger.Error("delivery queue hard stop failed", slog.String("error", err.Error()))
+		logger.Error("queue hard stop failed", slog.String("queue", name), slog.String("error", err.Error()))
 	}
 }
 

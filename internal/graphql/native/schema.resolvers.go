@@ -7,9 +7,11 @@ package native
 
 import (
 	"context"
+	"errors"
 
 	"github.com/askuksov/yalkos/internal/authn"
 	"github.com/askuksov/yalkos/internal/domain/account"
+	"github.com/askuksov/yalkos/internal/domain/email"
 )
 
 // Setup is the resolver for the setup field.
@@ -67,8 +69,26 @@ func (r *mutationResolver) AcceptInvite(ctx context.Context, input AcceptInviteI
 	return userOut(u), nil
 }
 
+// RequestPasswordReset is the resolver for the requestPasswordReset field.
+func (r *mutationResolver) RequestPasswordReset(ctx context.Context, email string) (bool, error) {
+	if err := r.Accounts.RequestPasswordReset(ctx, email, authn.ClientIP(ctx)); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ResetPassword is the resolver for the resetPassword field.
+func (r *mutationResolver) ResetPassword(ctx context.Context, token string, password string) (*User, error) {
+	u, session, err := r.Accounts.ResetPasswordWithToken(ctx, token, password)
+	if err != nil {
+		return nil, err
+	}
+	authn.SetSessionCookie(ctx, session)
+	return userOut(u), nil
+}
+
 // CreateInvite is the resolver for the createInvite field.
-func (r *mutationResolver) CreateInvite(ctx context.Context, role Role, expiresInDays *int) (*CreatedInvite, error) {
+func (r *mutationResolver) CreateInvite(ctx context.Context, role Role, expiresInDays *int, email *string) (*CreatedInvite, error) {
 	a, err := sessionActor(ctx)
 	if err != nil {
 		return nil, err
@@ -77,11 +97,15 @@ func (r *mutationResolver) CreateInvite(ctx context.Context, role Role, expiresI
 	if expiresInDays != nil {
 		days = *expiresInDays
 	}
-	inv, err := r.Accounts.CreateInvite(ctx, a.User, roleIn(role), days)
+	addr := ""
+	if email != nil {
+		addr = *email
+	}
+	inv, err := r.Accounts.CreateInvite(ctx, a.User, roleIn(role), days, addr)
 	if err != nil {
 		return nil, err
 	}
-	return &CreatedInvite{Invite: inviteOut(inv), URL: inv.URL}, nil
+	return &CreatedInvite{Invite: inviteOut(inv), URL: inv.URL, EmailQueued: inv.EmailQueued}, nil
 }
 
 // RevokeInvite is the resolver for the revokeInvite field.
@@ -169,6 +193,24 @@ func (r *mutationResolver) RevokeAPIKey(ctx context.Context, id string) (bool, e
 	return true, nil
 }
 
+// SendTestEmail is the resolver for the sendTestEmail field.
+func (r *mutationResolver) SendTestEmail(ctx context.Context) (*TestEmailResult, error) {
+	a, err := adminActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := &TestEmailResult{Ok: true, SentTo: a.User.Email}
+	err = r.Email.SendTestAs(ctx, a.User.ID, a.User.Email, a.User.Name)
+	var failed *email.SendError
+	switch {
+	case errors.As(err, &failed):
+		out.Ok, out.Error = false, &failed.Text
+	case err != nil:
+		return nil, err
+	}
+	return out, nil
+}
+
 // Viewer is the resolver for the viewer field.
 func (r *queryResolver) Viewer(ctx context.Context) (*User, error) {
 	a, err := actor(ctx)
@@ -184,7 +226,7 @@ func (r *queryResolver) SetupStatus(ctx context.Context) (*SetupStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &SetupStatus{Needed: needed}, nil
+	return &SetupStatus{Needed: needed, EmailEnabled: r.Accounts.EmailEnabled()}, nil
 }
 
 // Members is the resolver for the members field.
@@ -221,6 +263,23 @@ func (r *queryResolver) Invites(ctx context.Context) ([]Invite, error) {
 	return out, nil
 }
 
+// Invite is the resolver for the invite field.
+func (r *queryResolver) Invite(ctx context.Context, token string) (*InviteDetails, error) {
+	d, err := r.Accounts.InviteDetails(ctx, token)
+	if errors.Is(err, account.ErrInviteInvalid) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return inviteDetailsOut(d), nil
+}
+
+// PasswordReset is the resolver for the passwordReset field.
+func (r *queryResolver) PasswordReset(ctx context.Context, token string) (bool, error) {
+	return r.Accounts.PasswordResetValid(ctx, token)
+}
+
 // APIKeys is the resolver for the apiKeys field.
 func (r *queryResolver) APIKeys(ctx context.Context) ([]APIKey, error) {
 	a, err := actor(ctx)
@@ -236,6 +295,14 @@ func (r *queryResolver) APIKeys(ctx context.Context) ([]APIKey, error) {
 		out = append(out, *apiKeyOut(k))
 	}
 	return out, nil
+}
+
+// EmailSettings is the resolver for the emailSettings field.
+func (r *queryResolver) EmailSettings(ctx context.Context) (*EmailSettings, error) {
+	if _, err := adminActor(ctx); err != nil {
+		return nil, err
+	}
+	return emailSettingsOut(r.Email.Settings()), nil
 }
 
 // Mutation returns MutationResolver implementation.

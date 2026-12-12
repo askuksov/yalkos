@@ -65,6 +65,31 @@ func statesOut(in []project.State) []State {
 func stateTypeOut(t project.StateType) StateType { return StateType(strings.ToUpper(string(t))) }
 func stateTypeIn(t StateType) project.StateType  { return project.StateType(strings.ToLower(string(t))) }
 
+// optString is nil for an empty string.
+func optString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// emailStatusOut maps an invite email status; anything other than pending,
+// sent or failed shows as no status.
+func emailStatusOut(s string) *EmailStatus {
+	var out EmailStatus
+	switch s {
+	case "pending":
+		out = EmailStatusPending
+	case "sent":
+		out = EmailStatusSent
+	case "failed":
+		out = EmailStatusFailed
+	default:
+		return nil
+	}
+	return &out
+}
+
 func pageArgs(first *int, after *string, last *int, before *string) page.Args {
 	return page.Args{First: first, After: after, Last: last, Before: before}
 }

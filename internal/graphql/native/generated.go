@@ -97,8 +97,20 @@ type ComplexityRoot struct {
 	}
 
 	CreatedInvite struct {
-		Invite func(childComplexity int) int
-		URL    func(childComplexity int) int
+		EmailQueued func(childComplexity int) int
+		Invite      func(childComplexity int) int
+		URL         func(childComplexity int) int
+	}
+
+	EmailSettings struct {
+		BaseURL        func(childComplexity int) int
+		BaseURLIsLocal func(childComplexity int) int
+		Enabled        func(childComplexity int) int
+		From           func(childComplexity int) int
+		Host           func(childComplexity int) int
+		Port           func(childComplexity int) int
+		TLS            func(childComplexity int) int
+		UsernameSet    func(childComplexity int) int
 	}
 
 	FieldChange struct {
@@ -194,9 +206,18 @@ type ComplexityRoot struct {
 	}
 
 	Invite struct {
-		CreatedAt func(childComplexity int) int
+		CreatedAt   func(childComplexity int) int
+		Email       func(childComplexity int) int
+		EmailError  func(childComplexity int) int
+		EmailStatus func(childComplexity int) int
+		ExpiresAt   func(childComplexity int) int
+		ID          func(childComplexity int) int
+		Role        func(childComplexity int) int
+	}
+
+	InviteDetails struct {
+		Email     func(childComplexity int) int
 		ExpiresAt func(childComplexity int) int
-		ID        func(childComplexity int) int
 		Role      func(childComplexity int) int
 	}
 
@@ -290,7 +311,7 @@ type ComplexityRoot struct {
 		CreateAPIKey              func(childComplexity int, name string) int
 		CreateComment             func(childComplexity int, issueID string, body string, attachmentIds []string) int
 		CreateGitConnection       func(childComplexity int, input CreateGitConnectionInput) int
-		CreateInvite              func(childComplexity int, role Role, expiresInDays *int) int
+		CreateInvite              func(childComplexity int, role Role, expiresInDays *int, email *string) int
 		CreateIssue               func(childComplexity int, input CreateIssueInput) int
 		CreateLabel               func(childComplexity int, input CreateLabelInput) int
 		CreateMilestone           func(childComplexity int, projectID string, input CreateMilestoneInput) int
@@ -313,10 +334,13 @@ type ComplexityRoot struct {
 		ReorderMilestones         func(childComplexity int, projectID string, milestoneIds []string) int
 		ReorderStates             func(childComplexity int, projectID string, stateIds []string) int
 		ReprocessGitEvent         func(childComplexity int, id string) int
+		RequestPasswordReset      func(childComplexity int, email string) int
+		ResetPassword             func(childComplexity int, token string, password string) int
 		RevokeAPIKey              func(childComplexity int, id string) int
 		RevokeInvite              func(childComplexity int, id string) int
 		RotateGitConnectionSecret func(childComplexity int, id string) int
 		RotateWebhookSecret       func(childComplexity int, id string) int
+		SendTestEmail             func(childComplexity int) int
 		SetDefaultType            func(childComplexity int, labelID *string) int
 		SetMemberDisabled         func(childComplexity int, userID string, disabled bool) int
 		Setup                     func(childComplexity int, input SetupInput) int
@@ -374,8 +398,10 @@ type ComplexityRoot struct {
 
 	Query struct {
 		APIKeys        func(childComplexity int) int
+		EmailSettings  func(childComplexity int) int
 		GitConnection  func(childComplexity int, id string) int
 		GitConnections func(childComplexity int) int
+		Invite         func(childComplexity int, token string) int
 		Invites        func(childComplexity int) int
 		Issue          func(childComplexity int, id string) int
 		Issues         func(childComplexity int, filter *IssueFilter, orderBy *IssueOrder, first *int, after *string, last *int, before *string) int
@@ -384,6 +410,7 @@ type ComplexityRoot struct {
 		Limits         func(childComplexity int) int
 		Members        func(childComplexity int) int
 		Milestone      func(childComplexity int, id string) int
+		PasswordReset  func(childComplexity int, token string) int
 		Project        func(childComplexity int, id string) int
 		Projects       func(childComplexity int, includeArchived *bool, first *int, after *string, last *int, before *string) int
 		SetupStatus    func(childComplexity int) int
@@ -393,7 +420,8 @@ type ComplexityRoot struct {
 	}
 
 	SetupStatus struct {
-		Needed func(childComplexity int) int
+		EmailEnabled func(childComplexity int) int
+		Needed       func(childComplexity int) int
 	}
 
 	State struct {
@@ -404,6 +432,12 @@ type ComplexityRoot struct {
 		Position  func(childComplexity int) int
 		Project   func(childComplexity int) int
 		Type      func(childComplexity int) int
+	}
+
+	TestEmailResult struct {
+		Error  func(childComplexity int) int
+		Ok     func(childComplexity int) int
+		SentTo func(childComplexity int) int
 	}
 
 	TimelineConnection struct {
@@ -530,12 +564,15 @@ type MutationResolver interface {
 	Logout(ctx context.Context) (bool, error)
 	ChangePassword(ctx context.Context, current string, next string) (bool, error)
 	AcceptInvite(ctx context.Context, input AcceptInviteInput) (*User, error)
-	CreateInvite(ctx context.Context, role Role, expiresInDays *int) (*CreatedInvite, error)
+	RequestPasswordReset(ctx context.Context, email string) (bool, error)
+	ResetPassword(ctx context.Context, token string, password string) (*User, error)
+	CreateInvite(ctx context.Context, role Role, expiresInDays *int, email *string) (*CreatedInvite, error)
 	RevokeInvite(ctx context.Context, id string) (bool, error)
 	UpdateMemberRole(ctx context.Context, userID string, role Role) (*User, error)
 	SetMemberDisabled(ctx context.Context, userID string, disabled bool) (*User, error)
 	CreateAPIKey(ctx context.Context, name string) (*CreatedAPIKey, error)
 	RevokeAPIKey(ctx context.Context, id string) (bool, error)
+	SendTestEmail(ctx context.Context) (*TestEmailResult, error)
 	DeleteAttachment(ctx context.Context, id string) (bool, error)
 	CreateComment(ctx context.Context, issueID string, body string, attachmentIds []string) (*Comment, error)
 	UpdateComment(ctx context.Context, id string, body string) (*Comment, error)
@@ -585,7 +622,10 @@ type QueryResolver interface {
 	SetupStatus(ctx context.Context) (*SetupStatus, error)
 	Members(ctx context.Context) ([]User, error)
 	Invites(ctx context.Context) ([]Invite, error)
+	Invite(ctx context.Context, token string) (*InviteDetails, error)
+	PasswordReset(ctx context.Context, token string) (bool, error)
 	APIKeys(ctx context.Context) ([]APIKey, error)
+	EmailSettings(ctx context.Context) (*EmailSettings, error)
 	Limits(ctx context.Context) (*Limits, error)
 	GitConnections(ctx context.Context) ([]GitConnection, error)
 	GitConnection(ctx context.Context, id string) (*GitConnection, error)
@@ -814,6 +854,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.CreatedApiKey.Key(childComplexity), true
 
+	case "CreatedInvite.emailQueued":
+		if e.ComplexityRoot.CreatedInvite.EmailQueued == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CreatedInvite.EmailQueued(childComplexity), true
 	case "CreatedInvite.invite":
 		if e.ComplexityRoot.CreatedInvite.Invite == nil {
 			break
@@ -826,6 +872,55 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CreatedInvite.URL(childComplexity), true
+
+	case "EmailSettings.baseUrl":
+		if e.ComplexityRoot.EmailSettings.BaseURL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmailSettings.BaseURL(childComplexity), true
+	case "EmailSettings.baseUrlIsLocal":
+		if e.ComplexityRoot.EmailSettings.BaseURLIsLocal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmailSettings.BaseURLIsLocal(childComplexity), true
+	case "EmailSettings.enabled":
+		if e.ComplexityRoot.EmailSettings.Enabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmailSettings.Enabled(childComplexity), true
+	case "EmailSettings.from":
+		if e.ComplexityRoot.EmailSettings.From == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmailSettings.From(childComplexity), true
+	case "EmailSettings.host":
+		if e.ComplexityRoot.EmailSettings.Host == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmailSettings.Host(childComplexity), true
+	case "EmailSettings.port":
+		if e.ComplexityRoot.EmailSettings.Port == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmailSettings.Port(childComplexity), true
+	case "EmailSettings.tls":
+		if e.ComplexityRoot.EmailSettings.TLS == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmailSettings.TLS(childComplexity), true
+	case "EmailSettings.usernameSet":
+		if e.ComplexityRoot.EmailSettings.UsernameSet == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EmailSettings.UsernameSet(childComplexity), true
 
 	case "FieldChange.field":
 		if e.ComplexityRoot.FieldChange.Field == nil {
@@ -1186,6 +1281,24 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Invite.CreatedAt(childComplexity), true
+	case "Invite.email":
+		if e.ComplexityRoot.Invite.Email == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Invite.Email(childComplexity), true
+	case "Invite.emailError":
+		if e.ComplexityRoot.Invite.EmailError == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Invite.EmailError(childComplexity), true
+	case "Invite.emailStatus":
+		if e.ComplexityRoot.Invite.EmailStatus == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Invite.EmailStatus(childComplexity), true
 	case "Invite.expiresAt":
 		if e.ComplexityRoot.Invite.ExpiresAt == nil {
 			break
@@ -1204,6 +1317,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Invite.Role(childComplexity), true
+
+	case "InviteDetails.email":
+		if e.ComplexityRoot.InviteDetails.Email == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InviteDetails.Email(childComplexity), true
+	case "InviteDetails.expiresAt":
+		if e.ComplexityRoot.InviteDetails.ExpiresAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InviteDetails.ExpiresAt(childComplexity), true
+	case "InviteDetails.role":
+		if e.ComplexityRoot.InviteDetails.Role == nil {
+			break
+		}
+
+		return e.ComplexityRoot.InviteDetails.Role(childComplexity), true
 
 	case "Issue.assignee":
 		if e.ComplexityRoot.Issue.Assignee == nil {
@@ -1690,7 +1822,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.CreateInvite(childComplexity, args["role"].(Role), args["expiresInDays"].(*int)), true
+		return e.ComplexityRoot.Mutation.CreateInvite(childComplexity, args["role"].(Role), args["expiresInDays"].(*int), args["email"].(*string)), true
 	case "Mutation.createIssue":
 		if e.ComplexityRoot.Mutation.CreateIssue == nil {
 			break
@@ -1928,6 +2060,28 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ReprocessGitEvent(childComplexity, args["id"].(string)), true
+	case "Mutation.requestPasswordReset":
+		if e.ComplexityRoot.Mutation.RequestPasswordReset == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_requestPasswordReset_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RequestPasswordReset(childComplexity, args["email"].(string)), true
+	case "Mutation.resetPassword":
+		if e.ComplexityRoot.Mutation.ResetPassword == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_resetPassword_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ResetPassword(childComplexity, args["token"].(string), args["password"].(string)), true
 	case "Mutation.revokeApiKey":
 		if e.ComplexityRoot.Mutation.RevokeAPIKey == nil {
 			break
@@ -1972,6 +2126,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.RotateWebhookSecret(childComplexity, args["id"].(string)), true
+	case "Mutation.sendTestEmail":
+		if e.ComplexityRoot.Mutation.SendTestEmail == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mutation.SendTestEmail(childComplexity), true
 	case "Mutation.setDefaultType":
 		if e.ComplexityRoot.Mutation.SetDefaultType == nil {
 			break
@@ -2287,6 +2447,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.APIKeys(childComplexity), true
+	case "Query.emailSettings":
+		if e.ComplexityRoot.Query.EmailSettings == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.EmailSettings(childComplexity), true
 	case "Query.gitConnection":
 		if e.ComplexityRoot.Query.GitConnection == nil {
 			break
@@ -2305,6 +2471,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.GitConnections(childComplexity), true
 
+	case "Query.invite":
+		if e.ComplexityRoot.Query.Invite == nil {
+			break
+		}
+
+		args, err := ec.field_Query_invite_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.Invite(childComplexity, args["token"].(string)), true
 	case "Query.invites":
 		if e.ComplexityRoot.Query.Invites == nil {
 			break
@@ -2368,6 +2545,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Milestone(childComplexity, args["id"].(string)), true
+	case "Query.passwordReset":
+		if e.ComplexityRoot.Query.PasswordReset == nil {
+			break
+		}
+
+		args, err := ec.field_Query_passwordReset_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.PasswordReset(childComplexity, args["token"].(string)), true
 	case "Query.project":
 		if e.ComplexityRoot.Query.Project == nil {
 			break
@@ -2420,6 +2608,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Query.Webhooks(childComplexity), true
 
+	case "SetupStatus.emailEnabled":
+		if e.ComplexityRoot.SetupStatus.EmailEnabled == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SetupStatus.EmailEnabled(childComplexity), true
 	case "SetupStatus.needed":
 		if e.ComplexityRoot.SetupStatus.Needed == nil {
 			break
@@ -2469,6 +2663,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.State.Type(childComplexity), true
+
+	case "TestEmailResult.error":
+		if e.ComplexityRoot.TestEmailResult.Error == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TestEmailResult.Error(childComplexity), true
+	case "TestEmailResult.ok":
+		if e.ComplexityRoot.TestEmailResult.Ok == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TestEmailResult.Ok(childComplexity), true
+	case "TestEmailResult.sentTo":
+		if e.ComplexityRoot.TestEmailResult.SentTo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TestEmailResult.SentTo(childComplexity), true
 
 	case "TimelineConnection.edges":
 		if e.ComplexityRoot.TimelineConnection.Edges == nil {
@@ -3536,17 +3749,39 @@ type User {
   createdAt: Time!
 }
 
+"How the invite email went. A message waiting for a retry is PENDING."
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
 type Invite {
   id: ID!
   role: Role!
   createdAt: Time!
   expiresAt: Time!
+  "The address the invite is meant for; null when none was given."
+  email: String
+  "Null when no email was sent for the invite."
+  emailStatus: EmailStatus
+  "Why the invite email failed; null unless emailStatus is FAILED."
+  emailError: String
 }
 
 "Returned once, right after creation: the URL contains the secret token."
 type CreatedInvite {
   invite: Invite!
   url: String!
+  "True when an email with the link was queued to the invite address."
+  emailQueued: Boolean!
+}
+
+"What the accept page shows before anyone signs in."
+type InviteDetails {
+  email: String
+  role: Role!
+  expiresAt: Time!
 }
 
 type ApiKey {
@@ -3563,8 +3798,44 @@ type CreatedApiKey {
   key: String!
 }
 
+"How the server connects to its SMTP server."
+enum SmtpTls {
+  "Plain connection upgraded with STARTTLS."
+  STARTTLS
+  "TLS from the start (SMTPS)."
+  TLS
+  "No encryption (a local relay)."
+  NONE
+}
+
+"The email configuration, for admins. The SMTP password is never shown."
+type EmailSettings {
+  "True when an SMTP server is configured; the SMTP fields are null otherwise."
+  enabled: Boolean!
+  host: String
+  port: Int
+  tls: SmtpTls
+  "Whether the server signs in to SMTP with a username."
+  usernameSet: Boolean!
+  from: String
+  "Links in emails start with this address."
+  baseUrl: String!
+  "True when baseUrl points to localhost or a loopback address, so links work only on the server itself."
+  baseUrlIsLocal: Boolean!
+}
+
+type TestEmailResult {
+  ok: Boolean!
+  "The address the test email went to: the current user's."
+  sentTo: String!
+  "Why sending failed: the SMTP server's reply or the network error. Null when ok."
+  error: String
+}
+
 type SetupStatus {
   needed: Boolean!
+  "True when the server can send email (invites, password reset links)."
+  emailEnabled: Boolean!
 }
 
 type Query {
@@ -3573,7 +3844,13 @@ type Query {
   setupStatus: SetupStatus!
   members: [User!]!
   invites: [Invite!]!
+  "Public: the invite behind a link; null when it is unknown, used, revoked or expired."
+  invite(token: String!): InviteDetails
+  "Public: whether a password reset link can still be used."
+  passwordReset(token: String!): Boolean!
   apiKeys: [ApiKey!]!
+  "Owner or admin: the email configuration."
+  emailSettings: EmailSettings!
 }
 
 input SetupInput {
@@ -3597,12 +3874,19 @@ type Mutation {
   logout: Boolean!
   changePassword(current: String!, next: String!): Boolean!
   acceptInvite(input: AcceptInviteInput!): User!
-  createInvite(role: Role!, expiresInDays: Int = 7): CreatedInvite!
+  "Public: emails a password reset link when the address belongs to an active account. The answer is the same either way."
+  requestPasswordReset(email: String!): Boolean!
+  "Public: sets a new password with a reset link, ends the user's other sessions and signs in."
+  resetPassword(token: String!, password: String!): User!
+  "With email, the invite remembers the address and, when email is set up, sends the link to it."
+  createInvite(role: Role!, expiresInDays: Int = 7, email: String): CreatedInvite!
   revokeInvite(id: ID!): Boolean!
   updateMemberRole(userId: ID!, role: Role!): User!
   setMemberDisabled(userId: ID!, disabled: Boolean!): User!
   createApiKey(name: String!): CreatedApiKey!
   revokeApiKey(id: ID!): Boolean!
+  "Owner or admin: sends a test email to the current user right away. A failed send is a result with ok false, not an error."
+  sendTestEmail: TestEmailResult!
 }
 `, BuiltIn: false},
 	{Name: "../../../api/graphql/native/webhooks.graphqls", Input: `enum WebhookResource { ISSUE COMMENT LABEL MILESTONE }
@@ -3786,8 +4070,32 @@ func (ec *executionContext) childFields_CreatedInvite(ctx context.Context, field
 		return ec.fieldContext_CreatedInvite_invite(ctx, field)
 	case "url":
 		return ec.fieldContext_CreatedInvite_url(ctx, field)
+	case "emailQueued":
+		return ec.fieldContext_CreatedInvite_emailQueued(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type CreatedInvite", field.Name)
+}
+
+func (ec *executionContext) childFields_EmailSettings(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "enabled":
+		return ec.fieldContext_EmailSettings_enabled(ctx, field)
+	case "host":
+		return ec.fieldContext_EmailSettings_host(ctx, field)
+	case "port":
+		return ec.fieldContext_EmailSettings_port(ctx, field)
+	case "tls":
+		return ec.fieldContext_EmailSettings_tls(ctx, field)
+	case "usernameSet":
+		return ec.fieldContext_EmailSettings_usernameSet(ctx, field)
+	case "from":
+		return ec.fieldContext_EmailSettings_from(ctx, field)
+	case "baseUrl":
+		return ec.fieldContext_EmailSettings_baseUrl(ctx, field)
+	case "baseUrlIsLocal":
+		return ec.fieldContext_EmailSettings_baseUrlIsLocal(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EmailSettings", field.Name)
 }
 
 func (ec *executionContext) childFields_FieldChange(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -3984,8 +4292,26 @@ func (ec *executionContext) childFields_Invite(ctx context.Context, field graphq
 		return ec.fieldContext_Invite_createdAt(ctx, field)
 	case "expiresAt":
 		return ec.fieldContext_Invite_expiresAt(ctx, field)
+	case "email":
+		return ec.fieldContext_Invite_email(ctx, field)
+	case "emailStatus":
+		return ec.fieldContext_Invite_emailStatus(ctx, field)
+	case "emailError":
+		return ec.fieldContext_Invite_emailError(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Invite", field.Name)
+}
+
+func (ec *executionContext) childFields_InviteDetails(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "email":
+		return ec.fieldContext_InviteDetails_email(ctx, field)
+	case "role":
+		return ec.fieldContext_InviteDetails_role(ctx, field)
+	case "expiresAt":
+		return ec.fieldContext_InviteDetails_expiresAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type InviteDetails", field.Name)
 }
 
 func (ec *executionContext) childFields_Issue(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -4234,6 +4560,8 @@ func (ec *executionContext) childFields_SetupStatus(ctx context.Context, field g
 	switch field.Name {
 	case "needed":
 		return ec.fieldContext_SetupStatus_needed(ctx, field)
+	case "emailEnabled":
+		return ec.fieldContext_SetupStatus_emailEnabled(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SetupStatus", field.Name)
 }
@@ -4256,6 +4584,18 @@ func (ec *executionContext) childFields_State(ctx context.Context, field graphql
 		return ec.fieldContext_State_project(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type State", field.Name)
+}
+
+func (ec *executionContext) childFields_TestEmailResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "ok":
+		return ec.fieldContext_TestEmailResult_ok(ctx, field)
+	case "sentTo":
+		return ec.fieldContext_TestEmailResult_sentTo(ctx, field)
+	case "error":
+		return ec.fieldContext_TestEmailResult_error(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TestEmailResult", field.Name)
 }
 
 func (ec *executionContext) childFields_TimelineConnection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -4853,6 +5193,14 @@ func (ec *executionContext) field_Mutation_createInvite_args(ctx context.Context
 		return nil, err
 	}
 	args["expiresInDays"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "email",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["email"] = arg2
 	return args, nil
 }
 
@@ -5230,6 +5578,42 @@ func (ec *executionContext) field_Mutation_reprocessGitEvent_args(ctx context.Co
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_requestPasswordReset_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "email",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["email"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_resetPassword_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "token",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["token"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "password",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["password"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_revokeApiKey_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -5604,6 +5988,20 @@ func (ec *executionContext) field_Query_gitConnection_args(ctx context.Context, 
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_invite_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "token",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["token"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_issue_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -5683,6 +6081,20 @@ func (ec *executionContext) field_Query_milestone_args(ctx context.Context, rawA
 		return nil, err
 	}
 	args["id"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_passwordReset_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "token",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["token"] = arg0
 	return args, nil
 }
 
@@ -6672,6 +7084,213 @@ func (ec *executionContext) _CreatedInvite_url(ctx context.Context, field graphq
 }
 func (ec *executionContext) fieldContext_CreatedInvite_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("CreatedInvite", field, false, false, "String")
+}
+
+func (ec *executionContext) _CreatedInvite_emailQueued(ctx context.Context, field graphql.CollectedField, obj *CreatedInvite) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CreatedInvite_emailQueued(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EmailQueued, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CreatedInvite_emailQueued(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CreatedInvite", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _EmailSettings_enabled(ctx context.Context, field graphql.CollectedField, obj *EmailSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmailSettings_enabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Enabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmailSettings_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmailSettings", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _EmailSettings_host(ctx context.Context, field graphql.CollectedField, obj *EmailSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmailSettings_host(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Host, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EmailSettings_host(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmailSettings", field, false, false, "String")
+}
+
+func (ec *executionContext) _EmailSettings_port(ctx context.Context, field graphql.CollectedField, obj *EmailSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmailSettings_port(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Port, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *int) graphql.Marshaler {
+			return ec.marshalOInt2ᚖint(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EmailSettings_port(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmailSettings", field, false, false, "Int")
+}
+
+func (ec *executionContext) _EmailSettings_tls(ctx context.Context, field graphql.CollectedField, obj *EmailSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmailSettings_tls(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TLS, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *SMTPTLS) graphql.Marshaler {
+			return ec.marshalOSmtpTls2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐSMTPTLS(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EmailSettings_tls(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmailSettings", field, false, false, "SmtpTls")
+}
+
+func (ec *executionContext) _EmailSettings_usernameSet(ctx context.Context, field graphql.CollectedField, obj *EmailSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmailSettings_usernameSet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UsernameSet, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmailSettings_usernameSet(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmailSettings", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _EmailSettings_from(ctx context.Context, field graphql.CollectedField, obj *EmailSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmailSettings_from(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.From, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_EmailSettings_from(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmailSettings", field, false, false, "String")
+}
+
+func (ec *executionContext) _EmailSettings_baseUrl(ctx context.Context, field graphql.CollectedField, obj *EmailSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmailSettings_baseUrl(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.BaseURL, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmailSettings_baseUrl(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmailSettings", field, false, false, "String")
+}
+
+func (ec *executionContext) _EmailSettings_baseUrlIsLocal(ctx context.Context, field graphql.CollectedField, obj *EmailSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EmailSettings_baseUrlIsLocal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.BaseURLIsLocal, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EmailSettings_baseUrlIsLocal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EmailSettings", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) _FieldChange_field(ctx context.Context, field graphql.CollectedField, obj *FieldChange) (ret graphql.Marshaler) {
@@ -8172,6 +8791,144 @@ func (ec *executionContext) _Invite_expiresAt(ctx context.Context, field graphql
 }
 func (ec *executionContext) fieldContext_Invite_expiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Invite", field, false, false, "Time")
+}
+
+func (ec *executionContext) _Invite_email(ctx context.Context, field graphql.CollectedField, obj *Invite) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Invite_email(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Email, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Invite_email(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Invite", field, false, false, "String")
+}
+
+func (ec *executionContext) _Invite_emailStatus(ctx context.Context, field graphql.CollectedField, obj *Invite) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Invite_emailStatus(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EmailStatus, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *EmailStatus) graphql.Marshaler {
+			return ec.marshalOEmailStatus2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐEmailStatus(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Invite_emailStatus(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Invite", field, false, false, "EmailStatus")
+}
+
+func (ec *executionContext) _Invite_emailError(ctx context.Context, field graphql.CollectedField, obj *Invite) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Invite_emailError(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EmailError, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Invite_emailError(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Invite", field, false, false, "String")
+}
+
+func (ec *executionContext) _InviteDetails_email(ctx context.Context, field graphql.CollectedField, obj *InviteDetails) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InviteDetails_email(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Email, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_InviteDetails_email(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InviteDetails", field, false, false, "String")
+}
+
+func (ec *executionContext) _InviteDetails_role(ctx context.Context, field graphql.CollectedField, obj *InviteDetails) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InviteDetails_role(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Role, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v Role) graphql.Marshaler {
+			return ec.marshalNRole2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐRole(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InviteDetails_role(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InviteDetails", field, false, false, "Role")
+}
+
+func (ec *executionContext) _InviteDetails_expiresAt(ctx context.Context, field graphql.CollectedField, obj *InviteDetails) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_InviteDetails_expiresAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ExpiresAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_InviteDetails_expiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("InviteDetails", field, false, false, "Time")
 }
 
 func (ec *executionContext) _Issue_id(ctx context.Context, field graphql.CollectedField, obj *Issue) (ret graphql.Marshaler) {
@@ -10097,6 +10854,94 @@ func (ec *executionContext) fieldContext_Mutation_acceptInvite(ctx context.Conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_requestPasswordReset(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_requestPasswordReset(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RequestPasswordReset(ctx, fc.Args["email"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_requestPasswordReset(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_requestPasswordReset_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_resetPassword(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_resetPassword(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ResetPassword(ctx, fc.Args["token"].(string), fc.Args["password"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *User) graphql.Marshaler {
+			return ec.marshalNUser2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐUser(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_resetPassword(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_User(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_resetPassword_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_createInvite(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -10107,7 +10952,7 @@ func (ec *executionContext) _Mutation_createInvite(ctx context.Context, field gr
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().CreateInvite(ctx, fc.Args["role"].(Role), fc.Args["expiresInDays"].(*int))
+			return ec.Resolvers.Mutation().CreateInvite(ctx, fc.Args["role"].(Role), fc.Args["expiresInDays"].(*int), fc.Args["email"].(*string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *CreatedInvite) graphql.Marshaler {
@@ -10357,6 +11202,38 @@ func (ec *executionContext) fieldContext_Mutation_revokeApiKey(ctx context.Conte
 	if fc.Args, err = ec.field_Mutation_revokeApiKey_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_sendTestEmail(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_sendTestEmail(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Mutation().SendTestEmail(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *TestEmailResult) graphql.Marshaler {
+			return ec.marshalNTestEmailResult2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐTestEmailResult(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_sendTestEmail(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TestEmailResult(ctx, field)
+		},
 	}
 	return fc, nil
 }
@@ -12744,6 +13621,94 @@ func (ec *executionContext) fieldContext_Query_invites(_ context.Context, field 
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_invite(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_invite(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().Invite(ctx, fc.Args["token"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *InviteDetails) graphql.Marshaler {
+			return ec.marshalOInviteDetails2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐInviteDetails(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_Query_invite(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_InviteDetails(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_invite_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_passwordReset(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_passwordReset(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().PasswordReset(ctx, fc.Args["token"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_passwordReset(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_passwordReset_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_apiKeys(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -12771,6 +13736,38 @@ func (ec *executionContext) fieldContext_Query_apiKeys(_ context.Context, field 
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_ApiKey(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_emailSettings(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_emailSettings(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().EmailSettings(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *EmailSettings) graphql.Marshaler {
+			return ec.marshalNEmailSettings2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐEmailSettings(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_emailSettings(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EmailSettings(ctx, field)
 		},
 	}
 	return fc, nil
@@ -13343,6 +14340,29 @@ func (ec *executionContext) fieldContext_SetupStatus_needed(_ context.Context, f
 	return graphql.NewScalarFieldContext("SetupStatus", field, false, false, "Boolean")
 }
 
+func (ec *executionContext) _SetupStatus_emailEnabled(ctx context.Context, field graphql.CollectedField, obj *SetupStatus) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SetupStatus_emailEnabled(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EmailEnabled, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SetupStatus_emailEnabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SetupStatus", field, false, false, "Boolean")
+}
+
 func (ec *executionContext) _State_id(ctx context.Context, field graphql.CollectedField, obj *State) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -13511,6 +14531,75 @@ func (ec *executionContext) fieldContext_State_project(_ context.Context, field 
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _TestEmailResult_ok(ctx context.Context, field graphql.CollectedField, obj *TestEmailResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TestEmailResult_ok(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Ok, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TestEmailResult_ok(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TestEmailResult", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _TestEmailResult_sentTo(ctx context.Context, field graphql.CollectedField, obj *TestEmailResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TestEmailResult_sentTo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SentTo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TestEmailResult_sentTo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TestEmailResult", field, false, false, "String")
+}
+
+func (ec *executionContext) _TestEmailResult_error(ctx context.Context, field graphql.CollectedField, obj *TestEmailResult) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TestEmailResult_error(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Error, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TestEmailResult_error(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TestEmailResult", field, false, false, "String")
 }
 
 func (ec *executionContext) _TimelineConnection_nodes(ctx context.Context, field graphql.CollectedField, obj *TimelineConnection) (ret graphql.Marshaler) {
@@ -17679,6 +18768,79 @@ func (ec *executionContext) _CreatedInvite(ctx context.Context, sel ast.Selectio
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "emailQueued":
+			out.Values[i] = ec._CreatedInvite_emailQueued(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var emailSettingsImplementors = []string{"EmailSettings"}
+
+func (ec *executionContext) _EmailSettings(ctx context.Context, sel ast.SelectionSet, obj *EmailSettings) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, emailSettingsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EmailSettings")
+		case "enabled":
+			out.Values[i] = ec._EmailSettings_enabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "host":
+			out.Values[i] = ec._EmailSettings_host(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "port":
+			out.Values[i] = ec._EmailSettings_port(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "tls":
+			out.Values[i] = ec._EmailSettings_tls(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "usernameSet":
+			out.Values[i] = ec._EmailSettings_usernameSet(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "from":
+			out.Values[i] = ec._EmailSettings_from(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "baseUrl":
+			out.Values[i] = ec._EmailSettings_baseUrl(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "baseUrlIsLocal":
+			out.Values[i] = ec._EmailSettings_baseUrlIsLocal(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -18346,6 +19508,64 @@ func (ec *executionContext) _Invite(ctx context.Context, sel ast.SelectionSet, o
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "email":
+			out.Values[i] = ec._Invite_email(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "emailStatus":
+			out.Values[i] = ec._Invite_emailStatus(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "emailError":
+			out.Values[i] = ec._Invite_emailError(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var inviteDetailsImplementors = []string{"InviteDetails"}
+
+func (ec *executionContext) _InviteDetails(ctx context.Context, sel ast.SelectionSet, obj *InviteDetails) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, inviteDetailsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("InviteDetails")
+		case "email":
+			out.Values[i] = ec._InviteDetails_email(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "role":
+			out.Values[i] = ec._InviteDetails_role(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "expiresAt":
+			out.Values[i] = ec._InviteDetails_expiresAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -18947,6 +20167,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "requestPasswordReset":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_requestPasswordReset(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "resetPassword":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_resetPassword(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "createInvite":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_createInvite(ctx, field)
@@ -18985,6 +20219,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "revokeApiKey":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_revokeApiKey(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sendTestEmail":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_sendTestEmail(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -19572,11 +20813,29 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_invites(ctx, field)
 				})
+		case "invite":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_invite(ctx, field)
+				})
+		case "passwordReset":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_passwordReset(ctx, field)
+				})
 		case "apiKeys":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_apiKeys(ctx, field)
+				})
+		case "emailSettings":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_emailSettings(ctx, field)
 				})
 		case "limits":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
@@ -19697,6 +20956,11 @@ func (ec *executionContext) _SetupStatus(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "emailEnabled":
+			out.Values[i] = ec._SetupStatus_emailEnabled(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -19761,6 +21025,49 @@ func (ec *executionContext) _State(ctx context.Context, sel ast.SelectionSet, ob
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._State_project(ctx, field, obj)
 				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var testEmailResultImplementors = []string{"TestEmailResult"}
+
+func (ec *executionContext) _TestEmailResult(ctx context.Context, sel ast.SelectionSet, obj *TestEmailResult) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, testEmailResultImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TestEmailResult")
+		case "ok":
+			out.Values[i] = ec._TestEmailResult_ok(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sentTo":
+			out.Values[i] = ec._TestEmailResult_sentTo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "error":
+			out.Values[i] = ec._TestEmailResult_error(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -20637,6 +21944,14 @@ func (ec *executionContext) marshalNCreatedInvite2ᚖgithubᚗcomᚋaskuksovᚋy
 	return ec._CreatedInvite(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNEmailSettings2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐEmailSettings(ctx context.Context, sel ast.SelectionSet, v *EmailSettings) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "EmailSettings!")
+		return graphql.Null
+	}
+	return ec._EmailSettings(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNFieldChange2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐFieldChange(ctx context.Context, sel ast.SelectionSet, v FieldChange) graphql.Marshaler {
 	return ec._FieldChange(ctx, sel, &v)
 }
@@ -21291,6 +22606,14 @@ func (ec *executionContext) marshalNString2string(ctx context.Context, sel ast.S
 	return res
 }
 
+func (ec *executionContext) marshalNTestEmailResult2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐTestEmailResult(ctx context.Context, sel ast.SelectionSet, v *TestEmailResult) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "TestEmailResult!")
+		return graphql.Null
+	}
+	return ec._TestEmailResult(ctx, sel, v)
+}
+
 func (ec *executionContext) unmarshalNTime2timeᚐTime(ctx context.Context, v any) (time.Time, error) {
 	res, err := graphql.UnmarshalTime(v)
 	return res, graphql.ErrorOnPath(ctx, err)
@@ -21722,6 +23045,22 @@ func (ec *executionContext) unmarshalODateComparator2ᚖgithubᚗcomᚋaskuksov�
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) unmarshalOEmailStatus2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐEmailStatus(ctx context.Context, v any) (*EmailStatus, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(EmailStatus)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOEmailStatus2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐEmailStatus(ctx context.Context, sel ast.SelectionSet, v *EmailStatus) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
+}
+
 func (ec *executionContext) unmarshalOFloat2ᚖfloat64(ctx context.Context, v any) (*float64, error) {
 	if v == nil {
 		return nil, nil
@@ -21884,6 +23223,13 @@ func (ec *executionContext) unmarshalOIntComparator2ᚖgithubᚗcomᚋaskuksov�
 	return &res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) marshalOInviteDetails2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐInviteDetails(ctx context.Context, sel ast.SelectionSet, v *InviteDetails) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._InviteDetails(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalOIssue2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐIssue(ctx context.Context, sel ast.SelectionSet, v *Issue) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -21966,6 +23312,22 @@ func (ec *executionContext) marshalOProject2ᚖgithubᚗcomᚋaskuksovᚋyalkos�
 		return graphql.Null
 	}
 	return ec._Project(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOSmtpTls2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐSMTPTLS(ctx context.Context, v any) (*SMTPTLS, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(SMTPTLS)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOSmtpTls2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐSMTPTLS(ctx context.Context, sel ast.SelectionSet, v *SMTPTLS) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
 }
 
 func (ec *executionContext) unmarshalOStateType2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐStateTypeᚄ(ctx context.Context, v any) ([]StateType, error) {

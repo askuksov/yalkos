@@ -2,7 +2,7 @@ import { graphql } from '../gql'
 
 export const SetupStatusQuery = graphql(`
   query SetupStatus {
-    setupStatus { needed }
+    setupStatus { needed emailEnabled }
   }
 `)
 
@@ -36,6 +36,30 @@ export const AcceptInviteMutation = graphql(`
   }
 `)
 
+export const InviteByTokenQuery = graphql(`
+  query InviteByToken($token: String!) {
+    invite(token: $token) { email role expiresAt }
+  }
+`)
+
+export const RequestPasswordResetMutation = graphql(`
+  mutation RequestPasswordReset($email: String!) {
+    requestPasswordReset(email: $email)
+  }
+`)
+
+export const PasswordResetQuery = graphql(`
+  query PasswordReset($token: String!) {
+    passwordReset(token: $token)
+  }
+`)
+
+export const ResetPasswordMutation = graphql(`
+  mutation ResetPassword($token: String!, $password: String!) {
+    resetPassword(token: $token, password: $password) { id }
+  }
+`)
+
 export const MembersQuery = graphql(`
   query Members {
     members { id name email role disabled }
@@ -44,13 +68,13 @@ export const MembersQuery = graphql(`
 
 export const InvitesQuery = graphql(`
   query Invites {
-    invites { id role expiresAt }
+    invites { id role createdAt expiresAt email emailStatus emailError }
   }
 `)
 
 export const CreateInviteMutation = graphql(`
-  mutation CreateInvite($role: Role!, $days: Int) {
-    createInvite(role: $role, expiresInDays: $days) { url invite { id } }
+  mutation CreateInvite($role: Role!, $days: Int, $email: String) {
+    createInvite(role: $role, expiresInDays: $days, email: $email) { url emailQueued invite { id } }
   }
 `)
 
@@ -87,6 +111,18 @@ export const CreateApiKeyMutation = graphql(`
 export const RevokeApiKeyMutation = graphql(`
   mutation RevokeApiKey($id: ID!) {
     revokeApiKey(id: $id)
+  }
+`)
+
+export const EmailSettingsQuery = graphql(`
+  query EmailSettings {
+    emailSettings { enabled host port tls usernameSet from baseUrl baseUrlIsLocal }
+  }
+`)
+
+export const SendTestEmailMutation = graphql(`
+  mutation SendTestEmail {
+    sendTestEmail { ok sentTo error }
   }
 `)
 

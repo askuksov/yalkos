@@ -74,7 +74,7 @@ func AddUser(t *testing.T, pool *pgxpool.Pool, owner account.User, role account.
 	t.Helper()
 	ctx := context.Background()
 	svc := account.New(pool, time.Now, baseURL)
-	inv, err := svc.CreateInvite(ctx, owner, role, 7)
+	inv, err := svc.CreateInvite(ctx, owner, role, 7, "")
 	if err != nil {
 		t.Fatalf("testfx: invite: %v", err)
 	}

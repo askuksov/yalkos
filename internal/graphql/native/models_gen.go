@@ -116,6 +116,8 @@ type CreatedAPIKey struct {
 type CreatedInvite struct {
 	Invite *Invite `json:"invite"`
 	URL    string  `json:"url"`
+	// True when an email with the link was queued to the invite address.
+	EmailQueued bool `json:"emailQueued"`
 }
 
 type DateComparator struct {
@@ -125,6 +127,22 @@ type DateComparator struct {
 	Gt   graphql.Omittable[*Date] `json:"gt,omitempty"`
 	Gte  graphql.Omittable[*Date] `json:"gte,omitempty"`
 	Null graphql.Omittable[*bool] `json:"null,omitempty"`
+}
+
+// The email configuration, for admins. The SMTP password is never shown.
+type EmailSettings struct {
+	// True when an SMTP server is configured; the SMTP fields are null otherwise.
+	Enabled bool     `json:"enabled"`
+	Host    *string  `json:"host,omitempty"`
+	Port    *int     `json:"port,omitempty"`
+	TLS     *SMTPTLS `json:"tls,omitempty"`
+	// Whether the server signs in to SMTP with a username.
+	UsernameSet bool    `json:"usernameSet"`
+	From        *string `json:"from,omitempty"`
+	// Links in emails start with this address.
+	BaseURL string `json:"baseUrl"`
+	// True when baseUrl points to localhost or a loopback address, so links work only on the server itself.
+	BaseURLIsLocal bool `json:"baseUrlIsLocal"`
 }
 
 // from/to are JSON-encoded values (null when absent).
@@ -236,6 +254,19 @@ type Invite struct {
 	Role      Role      `json:"role"`
 	CreatedAt time.Time `json:"createdAt"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	// The address the invite is meant for; null when none was given.
+	Email *string `json:"email,omitempty"`
+	// Null when no email was sent for the invite.
+	EmailStatus *EmailStatus `json:"emailStatus,omitempty"`
+	// Why the invite email failed; null unless emailStatus is FAILED.
+	EmailError *string `json:"emailError,omitempty"`
+}
+
+// What the accept page shows before anyone signs in.
+type InviteDetails struct {
+	Email     *string   `json:"email,omitempty"`
+	Role      Role      `json:"role"`
+	ExpiresAt time.Time `json:"expiresAt"`
 }
 
 type IssueEdge struct {
@@ -316,12 +347,22 @@ type SetupInput struct {
 
 type SetupStatus struct {
 	Needed bool `json:"needed"`
+	// True when the server can send email (invites, password reset links).
+	EmailEnabled bool `json:"emailEnabled"`
 }
 
 type StateTypeComparator struct {
 	Eq  graphql.Omittable[*StateType]  `json:"eq,omitempty"`
 	In  graphql.Omittable[[]StateType] `json:"in,omitempty"`
 	Nin graphql.Omittable[[]StateType] `json:"nin,omitempty"`
+}
+
+type TestEmailResult struct {
+	Ok bool `json:"ok"`
+	// The address the test email went to: the current user's.
+	SentTo string `json:"sentTo"`
+	// Why sending failed: the SMTP server's reply or the network error. Null when ok.
+	Error *string `json:"error,omitempty"`
 }
 
 type TimelineConnection struct {
@@ -427,6 +468,64 @@ type UserComparator struct {
 	Nin  graphql.Omittable[[]string] `json:"nin,omitempty"`
 	Null graphql.Omittable[*bool]    `json:"null,omitempty"`
 	IsMe graphql.Omittable[*bool]    `json:"isMe,omitempty"`
+}
+
+// How the invite email went. A message waiting for a retry is PENDING.
+type EmailStatus string
+
+const (
+	EmailStatusPending EmailStatus = "PENDING"
+	EmailStatusSent    EmailStatus = "SENT"
+	EmailStatusFailed  EmailStatus = "FAILED"
+)
+
+var AllEmailStatus = []EmailStatus{
+	EmailStatusPending,
+	EmailStatusSent,
+	EmailStatusFailed,
+}
+
+func (e EmailStatus) IsValid() bool {
+	switch e {
+	case EmailStatusPending, EmailStatusSent, EmailStatusFailed:
+		return true
+	}
+	return false
+}
+
+func (e EmailStatus) String() string {
+	return string(e)
+}
+
+func (e *EmailStatus) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = EmailStatus(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid EmailStatus", str)
+	}
+	return nil
+}
+
+func (e EmailStatus) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *EmailStatus) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e EmailStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
 }
 
 type GitCIStatus string
@@ -957,6 +1056,67 @@ func (e *Role) UnmarshalJSON(b []byte) error {
 }
 
 func (e Role) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// How the server connects to its SMTP server.
+type SMTPTLS string
+
+const (
+	// Plain connection upgraded with STARTTLS.
+	SMTPTLSStarttls SMTPTLS = "STARTTLS"
+	// TLS from the start (SMTPS).
+	SMTPTLSTLS SMTPTLS = "TLS"
+	// No encryption (a local relay).
+	SMTPTLSNone SMTPTLS = "NONE"
+)
+
+var AllSMTPTLS = []SMTPTLS{
+	SMTPTLSStarttls,
+	SMTPTLSTLS,
+	SMTPTLSNone,
+}
+
+func (e SMTPTLS) IsValid() bool {
+	switch e {
+	case SMTPTLSStarttls, SMTPTLSTLS, SMTPTLSNone:
+		return true
+	}
+	return false
+}
+
+func (e SMTPTLS) String() string {
+	return string(e)
+}
+
+func (e *SMTPTLS) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = SMTPTLS(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid SmtpTls", str)
+	}
+	return nil
+}
+
+func (e SMTPTLS) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *SMTPTLS) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e SMTPTLS) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
