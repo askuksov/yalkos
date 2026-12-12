@@ -61,6 +61,10 @@ type Service struct {
 	setupCode string
 	mailer    Mailer
 
+	// afterPasswordCheck runs after Login or ChangePassword accept a
+	// password (tests only; nil in production).
+	afterPasswordCheck func()
+
 	// Login: 10 failures per (email, client network) per 15 min, and 100 per email per hour.
 	loginPair  *ratelimit.Attempts
 	loginEmail *ratelimit.Attempts

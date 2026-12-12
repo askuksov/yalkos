@@ -237,6 +237,56 @@ func TestChangePassword(t *testing.T) {
 	}
 }
 
+// recoverDuringCheck makes the next password check be followed by a CLI
+// password recovery, as if it committed while the check was running.
+func (e env) recoverDuringCheck(t *testing.T) {
+	t.Helper()
+	account.SetAfterPasswordCheck(e.svc, func() {
+		account.SetAfterPasswordCheck(e.svc, nil)
+		if err := e.svc.ResetPassword(context.Background(), ownerEmail, "recovered-password"); err != nil {
+			t.Errorf("ResetPassword: %v", err)
+		}
+	})
+}
+
+func TestLoginDuringRecoveryOpensNoSession(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner, _ := e.setupOwner(t)
+	e.recoverDuringCheck(t)
+
+	if _, tok, err := e.svc.Login(ctx, ownerEmail, ownerPass, ip); !errors.Is(err, account.ErrInvalidCredentials) || tok != "" {
+		t.Fatalf("Login with the old password = %q, %v; want ErrInvalidCredentials", tok, err)
+	}
+	var n int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM sessions WHERE user_id = $1`, owner.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("%d sessions after recovery, want 0", n)
+	}
+	if _, _, err := e.svc.Login(ctx, ownerEmail, "recovered-password", ip); err != nil {
+		t.Errorf("recovered password: %v", err)
+	}
+}
+
+func TestChangePasswordDuringRecoveryKeepsRecoveredPassword(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner, keep := e.setupOwner(t)
+	e.recoverDuringCheck(t)
+
+	if err := e.svc.ChangePassword(ctx, owner.ID, ownerPass, "attacker-password", keep); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Fatalf("ChangePassword = %v, want ErrInvalidCredentials", err)
+	}
+	if _, _, err := e.svc.Login(ctx, ownerEmail, "attacker-password", ip); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Errorf("password from the stale change works: %v", err)
+	}
+	if _, _, err := e.svc.Login(ctx, ownerEmail, "recovered-password", ip); err != nil {
+		t.Errorf("recovered password: %v", err)
+	}
+}
+
 func TestSetupValidation(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
