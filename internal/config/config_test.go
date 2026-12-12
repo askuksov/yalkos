@@ -296,6 +296,7 @@ func TestLoadSMTP(t *testing.T) {
 		{name: "port not a number", env: map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_PORT": "abc"}, err: "SMTP_PORT must be a port number from 1 to 65535"},
 		{name: "from missing", env: map[string]string{"SMTP_HOST": host}, err: "SMTP_FROM is required when SMTP_HOST is set"},
 		{name: "from invalid", env: map[string]string{"SMTP_HOST": host, "SMTP_FROM": "not an address"}, err: `SMTP_FROM: "not an address" is not an email address`},
+		{name: "from with quoted spaces", env: map[string]string{"SMTP_HOST": host, "SMTP_FROM": `"a b"@example.com`}, err: `SMTP_FROM: "\"a b\"@example.com" is not an email address`},
 		{name: "username without password", env: map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_USERNAME": "u"}, err: "SMTP_USERNAME and SMTP_PASSWORD go together"},
 		{name: "password without username", env: map[string]string{"SMTP_HOST": host, "SMTP_FROM": from, "SMTP_PASSWORD": "p"}, err: "SMTP_USERNAME and SMTP_PASSWORD go together"},
 		{

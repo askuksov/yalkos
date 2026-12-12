@@ -396,7 +396,8 @@ func TestInviteEmailDisplayName(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Email != "new@example.com" {
 		t.Fatalf("ListInvites = %+v, %v; want one invite to new@example.com", list, err)
 	}
-	for _, addr := range []string{"a@example.com, b@example.com", "Bob <bob@example.com> extra"} {
+	// A quoted local part with a space parses, but its bare form cannot be sent.
+	for _, addr := range []string{"a@example.com, b@example.com", "Bob <bob@example.com> extra", `"a b"@example.com`} {
 		_, err := e.svc.CreateInvite(ctx, owner, account.RoleMember, 7, addr)
 		if !errors.As(err, &ie) || ie.Field != "email" || ie.Reason != kit.ReasonInvalidFormat {
 			t.Errorf("%q: err = %v, want InputError{email, invalid_format}", addr, err)
