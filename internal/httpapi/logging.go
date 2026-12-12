@@ -25,10 +25,11 @@ func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter 
 var secretPaths = []string{"/invite/", "/reset-password/"}
 
 // logPath hides secrets carried in URL paths (invite and password reset
-// tokens).
+// tokens). The web app matches routes case-insensitively, so the prefix is
+// compared the same way.
 func logPath(p string) string {
 	for _, prefix := range secretPaths {
-		if strings.HasPrefix(p, prefix) {
+		if len(p) >= len(prefix) && strings.EqualFold(p[:len(prefix)], prefix) {
 			return prefix + "[redacted]"
 		}
 	}

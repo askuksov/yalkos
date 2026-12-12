@@ -36,6 +36,10 @@ services:
       SMTP_HOST: mail
       SMTP_PORT: "1025"
       SMTP_TLS: none
+      # Mailpit needs no login; credentials from deploy/.env would clash with SMTP_TLS=none.
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""
+      SMTP_PASSWORD_FILE: ""
       SMTP_FROM: Yalkos <yalkos@localhost>
     volumes:
       - type: bind
