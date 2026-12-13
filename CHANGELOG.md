@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-14
+
 ### Added
 
 - Email over SMTP, configured with `SMTP_*` variables (`YALKOS_SMTP_*` with Docker Compose). Invites can go to an email address, users reset a forgotten password from the login page with a link that works once within one hour, and admins check the settings with a test email under **Settings → Email**. Without SMTP, invites and password resets work as before.
@@ -13,12 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The web UI is served compressed with brotli or gzip, depending on what the browser accepts; the main script goes over the wire about four times smaller.
+- Git hosting pings no longer use the hourly event budget; they have their own limit of 60 an hour.
+- Built with Go 1.26.12 and golang.org/x/net 0.64.0, which fix security issues in the HTTP server and multipart parsing.
 
 ### Fixed
 
 - A GitHub commit status and a workflow run with the same name no longer replace each other in the CI result.
 - A GitLab pipeline reported as pending after it started running no longer shows as queued.
 - Closing or merging a GitLab merge request whose last commit is missing from the webhook is no longer lost.
+- A Bitbucket build status whose commit link has an uppercase hash now attaches to its commit.
+- Invite and password reset links typed with capital letters no longer put their token into the server log.
 
 ## [0.1.4] - 2026-12-07
 
