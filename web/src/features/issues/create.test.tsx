@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GraphQLRequestError } from '../../api/client'
-import { conn, issueRow, owner, signedInAs } from '../../test/fixtures'
+import { conn, issueRow, labelsData, owner, signedInAs } from '../../test/fixtures'
 import { renderAt } from '../../test/render'
 import { callsOf, mocked, serve } from '../../test/serve'
 import { uploadFile } from '../markdown/upload'
@@ -26,9 +26,14 @@ function handlers(extra = {}) {
   created = 2
   return {
     ...signedInAs(owner),
+    Labels: () => labelsData(),
     Limits: () => ({ limits: { maxUploadMb: 25 } }),
     IssueGroup: (v: Record<string, unknown> | undefined) =>
       conn((v?.filter as { state?: { eq?: string } })?.state?.eq === 's-todo' ? [issueRow(1)] : []),
+    CreateLabel: (v: Record<string, unknown> | undefined) => {
+      const input = v?.input as { name: string; color: string }
+      return { createLabel: { id: 'new-label', name: input.name, color: input.color, description: '', isGroup: false, exclusive: false, position: 9000, parent: null, children: [] } }
+    },
     CreateIssue: () => {
       created++
       return { createIssue: { id: `i${created}`, identifier: `YLK-${created}`, project: { id: 'p1' } } }
@@ -39,6 +44,22 @@ function handlers(extra = {}) {
 
 const openDialogs = () => document.querySelectorAll('dialog[open]').length
 const pressC = () => fireEvent.keyDown(document.body, { key: 'c', code: 'KeyC' })
+
+async function openCreate() {
+  renderAt('/p/YLK')
+  await screen.findByText('Issue 1')
+  pressC()
+  return screen.findByRole('dialog', { name: 'New issue' })
+}
+
+/** Opens the Labels picker and picks the named options; the picker stays open. */
+async function pickLabels(dialog: HTMLElement, ...names: string[]) {
+  await userEvent.click(await within(dialog).findByRole('button', { name: 'Labels' }))
+  for (const name of names) await userEvent.click(await screen.findByRole('option', { name: new RegExp(name) }))
+  await userEvent.keyboard('{Escape}')
+}
+
+const chipNames = (dialog: HTMLElement) => within(dialog).queryAllByTestId('label-chip').map((c) => c.textContent)
 
 describe('create issue dialog', () => {
   it('opens with C and creates in the current project', async () => {
@@ -86,6 +107,7 @@ describe('create issue dialog', () => {
     const dialog = await screen.findByRole('dialog', { name: 'New issue' })
     await userEvent.click(within(dialog).getByRole('button', { name: 'Priority' }))
     await userEvent.click(screen.getByRole('option', { name: 'High' }))
+    await pickLabels(dialog, 'Performance')
     await userEvent.click(within(dialog).getByLabelText('Create more'))
     await userEvent.type(within(dialog).getByLabelText('Title'), 'First')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
@@ -95,8 +117,82 @@ describe('create issue dialog', () => {
     await userEvent.type(within(dialog).getByLabelText('Title'), 'Second')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
     await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(2))
-    expect(callsOf('CreateIssue')[1].input).toMatchObject({ title: 'Second', priority: 2, projectId: 'p1' })
+    expect(callsOf('CreateIssue')[1].input).toMatchObject({ title: 'Second', priority: 2, projectId: 'p1', labelIds: ['task', 'perf'] })
+    expect(chipNames(dialog)).toEqual(['Performance'])
     expect(openDialogs()).toBe(1)
+  })
+
+  it('creates with chosen labels and the type', async () => {
+    serve(handlers())
+    const dialog = await openCreate()
+    await pickLabels(dialog, 'Performance', 'Security')
+    expect(chipNames(dialog)).toEqual(['Performance', 'Security'])
+    await userEvent.type(within(dialog).getByLabelText('Title'), 'Labelled')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
+    await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
+    expect(callsOf('CreateIssue')[0].input).toMatchObject({ labelIds: ['task', 'perf', 'security'] })
+  })
+
+  it('an exclusive group keeps one label', async () => {
+    serve(handlers())
+    const dialog = await openCreate()
+    await pickLabels(dialog, 'Frontend')
+    await pickLabels(dialog, 'Backend')
+    expect(chipNames(dialog)).toEqual(['Backend'])
+    await userEvent.type(within(dialog).getByLabelText('Title'), 'One area')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
+    await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
+    expect(callsOf('CreateIssue')[0].input.labelIds).toEqual(['task', 'backend'])
+  })
+
+  it('creates a label from the picker and adds it', async () => {
+    serve(handlers())
+    const dialog = await openCreate()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Labels' }))
+    await userEvent.type(await screen.findByRole('combobox'), 'newone')
+    await userEvent.click(await screen.findByRole('option', { name: 'Create label "newone"' }))
+    await waitFor(() => expect(callsOf('CreateLabel')).toHaveLength(1))
+    expect(callsOf('CreateLabel')[0].input).toMatchObject({ name: 'newone' })
+    await waitFor(() => expect(chipNames(dialog)).toEqual(['newone']))
+    await userEvent.keyboard('{Escape}')
+    await userEvent.type(within(dialog).getByLabelText('Title'), 'With new label')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
+    await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
+    expect(callsOf('CreateIssue')[0].input.labelIds).toEqual(['task', 'new-label'])
+  })
+
+  it('shows an error and adds no chip when creating a label fails', async () => {
+    serve(
+      handlers({
+        CreateLabel: () => {
+          throw new GraphQLRequestError('INVALID_INPUT', 'label name is taken', { field: 'name', reason: 'taken' })
+        },
+      }),
+    )
+    const dialog = await openCreate()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Labels' }))
+    await userEvent.type(await screen.findByRole('combobox'), 'newone')
+    await userEvent.click(await screen.findByRole('option', { name: 'Create label "newone"' }))
+    await waitFor(() => expect(callsOf('CreateLabel')).toHaveLength(1))
+    expect(await screen.findByText('Already taken')).toBeInTheDocument()
+    expect(chipNames(dialog)).toEqual([])
+    await userEvent.keyboard('{Escape}')
+    await userEvent.type(within(dialog).getByLabelText('Title'), 'No label')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
+    await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
+    expect(callsOf('CreateIssue')[0].input.labelIds).toEqual(['task'])
+  })
+
+  it('removes a chosen label with its chip button', async () => {
+    serve(handlers())
+    const dialog = await openCreate()
+    await pickLabels(dialog, 'Performance', 'Security')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove label Performance' }))
+    expect(chipNames(dialog)).toEqual(['Security'])
+    await userEvent.type(within(dialog).getByLabelText('Title'), 'Fewer')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
+    await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
+    expect(callsOf('CreateIssue')[0].input.labelIds).toEqual(['task', 'security'])
   })
 
   it('shows a server field error under the field', async () => {

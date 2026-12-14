@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Labels can be set in the New issue dialog, including creating a new label from the picker.
+
 ### Fixed
 
 - Clients built on `@linear/sdk` 104 can load teams again: `Team.pinnedResources` and `Team.resourceSections` are answered, always empty.

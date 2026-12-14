@@ -99,7 +99,9 @@
     "createMore": "Create more",
     "submit": "Create issue",
     "created": "{{identifier}} created",
-    "type": "Type"
+    "type": "Type",
+    "labels": "Labels",
+    "removeLabel": "Remove label {{name}}"
   },
   "labels": {
     "type": "Type",
