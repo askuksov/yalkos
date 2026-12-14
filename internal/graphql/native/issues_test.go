@@ -214,6 +214,44 @@ func TestIssuesFilterAPI(t *testing.T) {
 	}
 }
 
+// TestIssuesParentStateAPI: a Done parent with a Backlog child. Each state
+// group lists the issues whose parent is in another state (or absent), so the
+// child counts in Backlog and not under its parent in Done.
+func TestIssuesParentStateAPI(t *testing.T) {
+	s := newServer(t)
+	owner := ownerBrowser(t, s)
+	p := createProject(t, owner, "YLK", "Yalkos")
+	backlog, done := stateID(p, "Backlog"), stateID(p, "Done")
+	parent := createIssue(t, owner, map[string]any{"projectId": p.ID, "title": "Parent", "stateId": done})
+	child := createIssue(t, owner, map[string]any{"parentId": parent.ID, "title": "Child", "stateId": backlog})
+
+	group := func(state string) (int, []string) {
+		t.Helper()
+		var conn struct {
+			TotalCount int        `json:"totalCount"`
+			Nodes      []gqlIssue `json:"nodes"`
+		}
+		f := map[string]any{"project": map[string]any{"eq": p.ID}, "state": map[string]any{"eq": state}, "parentState": map[string]any{"neq": state}}
+		owner.do(`query($f: IssueFilter) { issues(filter: $f) { totalCount nodes { identifier } } }`, map[string]any{"f": f}).decode(t, "issues", &conn)
+		ids := make([]string, 0, len(conn.Nodes))
+		for _, n := range conn.Nodes {
+			ids = append(ids, n.Identifier)
+		}
+		return conn.TotalCount, ids
+	}
+	if n, ids := group(backlog); n != 1 || !slices.Equal(ids, []string{child.Identifier}) {
+		t.Errorf("backlog group: total %d, nodes %v; want 1, [%s]", n, ids, child.Identifier)
+	}
+	if n, ids := group(done); n != 1 || !slices.Equal(ids, []string{parent.Identifier}) {
+		t.Errorf("done group: total %d, nodes %v; want 1, [%s]", n, ids, parent.Identifier)
+	}
+
+	r := owner.do(`{ issues(filter: {parentState: {eq: "x"}}) { nodes { id } } }`, nil)
+	if r.code() != "INVALID_INPUT" || r.field() != "filter.parentState.eq" || r.reason() != "invalid_format" {
+		t.Fatalf("bad id: %s", r.raw)
+	}
+}
+
 func TestUnknownFilterFieldRejected(t *testing.T) {
 	s := newServer(t)
 	owner := ownerBrowser(t, s)

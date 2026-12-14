@@ -276,15 +276,17 @@ type IssueEdge struct {
 
 // All set conditions must hold. Issues of archived projects are listed only with project eq/in or includeArchived.
 type IssueFilter struct {
-	Project         graphql.Omittable[*IDComparator]        `json:"project,omitempty"`
-	State           graphql.Omittable[*IDComparator]        `json:"state,omitempty"`
-	StateType       graphql.Omittable[*StateTypeComparator] `json:"stateType,omitempty"`
-	Assignee        graphql.Omittable[*UserComparator]      `json:"assignee,omitempty"`
-	Priority        graphql.Omittable[*IntComparator]       `json:"priority,omitempty"`
-	Parent          graphql.Omittable[*IDComparator]        `json:"parent,omitempty"`
-	HasChildren     graphql.Omittable[*bool]                `json:"hasChildren,omitempty"`
-	DueDate         graphql.Omittable[*DateComparator]      `json:"dueDate,omitempty"`
-	IncludeArchived graphql.Omittable[*bool]                `json:"includeArchived,omitempty"`
+	Project   graphql.Omittable[*IDComparator]        `json:"project,omitempty"`
+	State     graphql.Omittable[*IDComparator]        `json:"state,omitempty"`
+	StateType graphql.Omittable[*StateTypeComparator] `json:"stateType,omitempty"`
+	Assignee  graphql.Omittable[*UserComparator]      `json:"assignee,omitempty"`
+	Priority  graphql.Omittable[*IntComparator]       `json:"priority,omitempty"`
+	Parent    graphql.Omittable[*IDComparator]        `json:"parent,omitempty"`
+	// State of the parent issue; neq and nin keep issues without a parent, a deleted parent counts as none.
+	ParentState     graphql.Omittable[*IDComparator]   `json:"parentState,omitempty"`
+	HasChildren     graphql.Omittable[*bool]           `json:"hasChildren,omitempty"`
+	DueDate         graphql.Omittable[*DateComparator] `json:"dueDate,omitempty"`
+	IncludeArchived graphql.Omittable[*bool]           `json:"includeArchived,omitempty"`
 	// Words of the title and description, each matched as a prefix; an identifier (KEY-N) also matches that issue.
 	Search    graphql.Omittable[*string]          `json:"search,omitempty"`
 	Label     graphql.Omittable[*LabelComparator] `json:"label,omitempty"`

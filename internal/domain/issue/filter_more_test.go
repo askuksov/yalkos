@@ -210,3 +210,53 @@ func TestFilterSubIgnoresArchivedFlag(t *testing.T) {
 	f.check(t, "top-level include archived", issue.Filter{IncludeArchived: true}, all)
 	f.check(t, "top-level include archived + any", issue.Filter{IncludeArchived: true, Any: []issue.Filter{{Title: &issue.TextCond{Eq: ptr("Web bank")}}}}, isWeb)
 }
+
+// TestFilterParentState: P1 Done with C1, P2 Todo with C2, P3 Todo with C3,
+// every child Todo. P3 is soft-deleted afterwards while C3 keeps its parent_id,
+// so C3 has no live parent.
+func TestFilterParentState(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	todo := e.state(t, e.ylk.ID, "Todo")
+	done := e.state(t, e.ylk.ID, "Done")
+	mk := func(title string, st uuid.UUID, parent *uuid.UUID) issue.Issue {
+		t.Helper()
+		in := issue.CreateInput{Title: title, StateID: &st, ParentID: parent}
+		if parent == nil {
+			in.ProjectID = &e.ylk.ID
+		}
+		i, err := e.issues.Create(ctx, e.users.Member, in)
+		if err != nil {
+			t.Fatalf("Create %q: %v", title, err)
+		}
+		return i
+	}
+	p1 := mk("P1", done.ID, nil)
+	c1 := mk("C1", todo.ID, &p1.ID)
+	p2 := mk("P2", todo.ID, nil)
+	c2 := mk("C2", todo.ID, &p2.ID)
+	p3 := mk("P3", todo.ID, nil)
+	c3 := mk("C3", todo.ID, &p3.ID)
+	// Delete would detach C3; mark P3 deleted directly to keep the link.
+	if _, err := e.pool.Exec(ctx, `UPDATE issues SET deleted_at = now() WHERE id = $1`, p3.ID); err != nil {
+		t.Fatal(err)
+	}
+	f := listFixture{env: e, all: []issue.Issue{p1, c1, p2, c2, c3}}
+	is := func(want ...issue.Issue) func(issue.Issue) bool {
+		return func(i issue.Issue) bool {
+			for _, w := range want {
+				if i.ID == w.ID {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	f.check(t, "neq own state", issue.Filter{State: &issue.IDCond{Eq: &todo.ID}, ParentState: &issue.IDCond{Neq: &todo.ID}}, is(p2, c1, c3))
+	f.check(t, "eq done", issue.Filter{ParentState: &issue.IDCond{Eq: &done.ID}}, is(c1))
+	f.check(t, "null: no live parent", issue.Filter{ParentState: &issue.IDCond{Null: ptr(true)}}, is(p1, p2, c3))
+	f.check(t, "in inside any", issue.Filter{Any: []issue.Filter{
+		{ParentState: &issue.IDCond{In: []uuid.UUID{done.ID}}},
+		{ID: &issue.IDCond{Eq: &p2.ID}},
+	}}, is(c1, p2))
+}

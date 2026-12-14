@@ -3380,6 +3380,8 @@ input IssueFilter {
   assignee: UserComparator
   priority: IntComparator
   parent: IDComparator
+  "State of the parent issue; neq and nin keep issues without a parent, a deleted parent counts as none."
+  parentState: IDComparator
   hasChildren: Boolean
   dueDate: DateComparator
   includeArchived: Boolean
@@ -17387,7 +17389,7 @@ func (ec *executionContext) unmarshalInputIssueFilter(ctx context.Context, obj a
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"project", "state", "stateType", "assignee", "priority", "parent", "hasChildren", "dueDate", "includeArchived", "search", "label", "type", "milestone"}
+	fieldsInOrder := [...]string{"project", "state", "stateType", "assignee", "priority", "parent", "parentState", "hasChildren", "dueDate", "includeArchived", "search", "label", "type", "milestone"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -17436,6 +17438,13 @@ func (ec *executionContext) unmarshalInputIssueFilter(ctx context.Context, obj a
 				return it, err
 			}
 			it.Parent = graphql.OmittableOf(data)
+		case "parentState":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("parentState"))
+			data, err := ec.unmarshalOIDComparator2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐIDComparator(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.ParentState = graphql.OmittableOf(data)
 		case "hasChildren":
 			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("hasChildren"))
 			data, err := ec.unmarshalOBoolean2ᚖbool(ctx, v)
