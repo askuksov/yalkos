@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, CornerDownRight, FolderKanban, X } from 'lucide-react'
+import { CalendarDays, CornerDownRight, FolderKanban, Tag, X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -18,8 +18,12 @@ import { PriorityIcon } from '../../ui/PriorityIcon'
 import { StateIcon } from '../../ui/StateIcon'
 import { useToast } from '../../ui/useToast'
 import ls from '../labels/labels.module.css'
+import { Chip } from '../labels/LabelChips'
+import { LabelPicker } from '../labels/LabelPicker'
+import { CreateLabelMutation } from '../labels/operations'
 import { TypePicker } from '../labels/TypePicker'
-import { useLabels } from '../labels/useLabels'
+import { withLabel } from '../labels/useIssueLabels'
+import { colorFor, type IssueLabel, useLabels } from '../labels/useLabels'
 import { MarkdownEditor } from '../markdown/MarkdownEditor'
 import { AssigneePicker } from '../pickers/AssigneePicker'
 import { IssuePicker } from '../pickers/IssuePicker'
@@ -72,7 +76,7 @@ export function CreateIssueProvider({ children }: { children: ReactNode }) {
 }
 
 type Parent = { id: string; identifier: string } | null
-type Open = 'project' | 'state' | 'type' | 'priority' | 'assignee' | 'parent' | null
+type Open = 'project' | 'state' | 'type' | 'labels' | 'priority' | 'assignee' | 'parent' | null
 
 function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () => void }) {
   const { t } = useTranslation(['issues', 'common'])
@@ -92,6 +96,8 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
   const [typeId, setTypeId] = useState<string | null | undefined>(undefined)
   const chosenType = typeId === undefined ? (labels?.defaultTypeId ?? null) : typeId
   const typeLabel = chosenType ? labels?.byId.get(chosenType) : undefined
+  // Labels other than the type, kept across "create more".
+  const [chosenLabels, setChosenLabels] = useState<IssueLabel[]>([])
   const [priority, setPriority] = useState(0)
   const [assigneeId, setAssigneeId] = useState<string | null>(null)
   const [dueDate, setDueDate] = useState('')
@@ -109,6 +115,16 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
 
   const state = project?.states.find((x) => x.id === stateId) ?? project?.states.find((x) => x.isDefault)
   const assignee = users.find((u) => u.id === assigneeId)
+
+  const createLabel = useMutation({
+    mutationFn: (name: string) => request(CreateLabelMutation, { input: { name, color: colorFor(name) } }),
+    onSuccess: (d) => {
+      const l = d.createLabel
+      setChosenLabels((cur) => [...cur.filter((x) => x.id !== l.id), { id: l.id, name: l.name, color: l.color }])
+    },
+    onError: (err) => toast.show(errorMessage(err), { kind: 'error' }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['labels'] }),
+  })
 
   const create = useMutation({
     mutationFn: (input: CreateIssueInput) => request(CreateIssueMutation, { input }),
@@ -156,7 +172,8 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
     if (attachmentIds.length) input.attachmentIds = attachmentIds
     if (stateId) input.stateId = stateId
     if (opts.milestoneId && projectId === opts.projectId) input.milestoneId = opts.milestoneId
-    if (chosenType) input.labelIds = [chosenType]
+    const labelIds = [...(chosenType ? [chosenType] : []), ...chosenLabels.map((l) => l.id)]
+    if (labelIds.length) input.labelIds = labelIds
     if (priority) input.priority = priority
     if (assigneeId) input.assigneeId = assigneeId
     if (dueDate) input.dueDate = dueDate
@@ -233,6 +250,19 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
             {typeLabel ? typeLabel.name : t('labels.noType')}
           </Button>
         )}
+        {labels && (
+          <Button size="sm" aria-label={t('create.labels')} icon={<Tag size={14} aria-hidden />} onClick={opener('labels')}>
+            {t('create.labels')}
+          </Button>
+        )}
+        {chosenLabels.map((l) => (
+          <span key={l.id} className={s.labelItem}>
+            <Chip label={l} />
+            <button type="button" className={s.chipRemove} aria-label={t('create.removeLabel', { name: l.name })} onClick={() => setChosenLabels((cur) => cur.filter((x) => x.id !== l.id))}>
+              <X size={12} aria-hidden />
+            </button>
+          </span>
+        ))}
         <Button size="sm" aria-label={t('create.priority')} icon={<PriorityIcon priority={priority} decorative />} onClick={opener('priority')}>
           {t(`common:priority.${priorityKey(priority)}`)}
         </Button>
@@ -300,6 +330,19 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
               setTypeId(id)
               close()
             }}
+          />
+        )}
+        {open === 'labels' && labels && (
+          <LabelPicker
+            labels={labels}
+            selected={chosenLabels.map((l) => l.id)}
+            onToggle={(label, on) =>
+              setChosenLabels((cur) => (on ? withLabel(labels, cur, label) : cur.filter((l) => l.id !== label.id)))
+            }
+            onCreate={(name) => {
+              if (!createLabel.isPending) createLabel.mutate(name)
+            }}
+            onClose={close}
           />
         )}
         {open === 'priority' && (
