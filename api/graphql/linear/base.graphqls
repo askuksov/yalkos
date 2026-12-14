@@ -286,6 +286,7 @@ enum FrequencyResolutionType {
 type AgentSession { id: ID! }
 type Cycle { id: ID! }
 type Document { id: ID! }
+type EntityExternalLink { id: ID! }
 type ExternalUser { id: ID! }
 type Favorite { id: ID! }
 type Initiative { id: ID! }
@@ -313,6 +314,35 @@ type AiPromptRules {
   archivedAt: DateTime
   createdAt: DateTime!
   id: ID!
+  updatedBy: User
+}
+
+type TeamPinnedResource {
+  archivedAt: DateTime
+  cardSortOrder: Float
+  createdAt: DateTime!
+  creator: User
+  document: Document
+  entityExternalLink: EntityExternalLink
+  id: ID!
+  section: TeamResourceSection
+  showAsCard: Boolean!
+  sortOrder: Float!
+  team: Team!
+  updatedAt: DateTime!
+  updatedBy: User
+}
+
+type TeamResourceSection {
+  archivedAt: DateTime
+  createdAt: DateTime!
+  creator: User
+  id: ID!
+  isDefault: Boolean!
+  sortOrder: Float!
+  team: Team!
+  title: String!
+  updatedAt: DateTime!
   updatedBy: User
 }
 

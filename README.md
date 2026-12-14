@@ -274,7 +274,7 @@ Yalkos serves a Linear-compatible API at `/graphql` and sends webhooks in the Li
 
 | Checked | When | Blocks pull requests |
 | :--- | :--- | :--- |
-| `@linear/sdk` 103.0.0 (pinned in `compat/package.json`) | every pull request and push to `main` (job `compat`) | yes |
+| `@linear/sdk` 104.2.0 (pinned in `compat/package.json`) | every pull request and push to `main` (job `compat`) | yes |
 | the newest `@linear/sdk` on npm | every day (workflow *Compat (latest SDK)*, in a container that gets no runner token) | no; opens an issue, closes the issues of older versions |
 
 Older SDK versions are not tested: the pinned and the newest version are the whole policy.

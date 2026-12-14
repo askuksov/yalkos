@@ -232,6 +232,10 @@ type DueDateSort struct {
 	Order *PaginationSortOrder `json:"order,omitempty"`
 }
 
+type EntityExternalLink struct {
+	ID string `json:"id"`
+}
+
 type ExternalEntityInfo struct {
 	Metadata ExternalEntityInfoMetadata `json:"metadata,omitempty"`
 	Service  ExternalSyncService        `json:"service"`
@@ -1133,7 +1137,11 @@ type Team struct {
 	InviteHash                     string                `json:"inviteHash"`
 	IssueOrderingNoPriorityFirst   bool                  `json:"issueOrderingNoPriorityFirst"`
 	IssueSortOrderDefaultToBottom  bool                  `json:"issueSortOrderDefaultToBottom"`
-	Src                            project.Project       `json:"-"`
+	// Always empty.
+	PinnedResources []TeamPinnedResource `json:"pinnedResources"`
+	// Always empty.
+	ResourceSections []TeamResourceSection `json:"resourceSections"`
+	Src              project.Project       `json:"-"`
 }
 
 // Matches when the project's team matches.
@@ -1163,6 +1171,35 @@ type TeamFilter struct {
 
 type TeamMembership struct {
 	ID string `json:"id"`
+}
+
+type TeamPinnedResource struct {
+	ArchivedAt         *time.Time           `json:"archivedAt,omitempty"`
+	CardSortOrder      *float64             `json:"cardSortOrder,omitempty"`
+	CreatedAt          time.Time            `json:"createdAt"`
+	Creator            *User                `json:"creator,omitempty"`
+	Document           *Document            `json:"document,omitempty"`
+	EntityExternalLink *EntityExternalLink  `json:"entityExternalLink,omitempty"`
+	ID                 string               `json:"id"`
+	Section            *TeamResourceSection `json:"section,omitempty"`
+	ShowAsCard         bool                 `json:"showAsCard"`
+	SortOrder          float64              `json:"sortOrder"`
+	Team               *Team                `json:"team"`
+	UpdatedAt          time.Time            `json:"updatedAt"`
+	UpdatedBy          *User                `json:"updatedBy,omitempty"`
+}
+
+type TeamResourceSection struct {
+	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	Creator    *User      `json:"creator,omitempty"`
+	ID         string     `json:"id"`
+	IsDefault  bool       `json:"isDefault"`
+	SortOrder  float64    `json:"sortOrder"`
+	Team       *Team      `json:"team"`
+	Title      string     `json:"title"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+	UpdatedBy  *User      `json:"updatedBy,omitempty"`
 }
 
 type Template struct {

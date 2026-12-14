@@ -2,6 +2,7 @@ package linear_test
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -500,6 +501,29 @@ func TestOrganizationProjectStatuses(t *testing.T) {
 		if s.ID != w.id || s.Name != w.name || s.Type != w.typ || s.Color != w.color || s.Position != float64(i) || s.Indefinite ||
 			s.Description != nil || s.CreatedAt != out.Organization.CreatedAt || s.UpdatedAt != out.Organization.CreatedAt {
 			t.Errorf("status %d = %+v", i, s)
+		}
+	}
+}
+
+func TestTeamPinnedResourcesAndSectionsEmpty(t *testing.T) {
+	e, _, _, _ := teamsEnv(t)
+	type lists struct {
+		PinnedResources  json.RawMessage
+		ResourceSections json.RawMessage
+	}
+	var out struct {
+		Team  lists
+		Teams struct{ Nodes []lists }
+	}
+	e.gql(t, e.ownerKey, `{ team(id: "YLK") { pinnedResources { id } resourceSections { id } }
+		teams { nodes { pinnedResources { id } resourceSections { id } } } }`, nil).ok(t, &out)
+	all := append([]lists{out.Team}, out.Teams.Nodes...)
+	if len(out.Teams.Nodes) == 0 {
+		t.Fatal("no teams")
+	}
+	for i, l := range all {
+		if string(l.PinnedResources) != "[]" || string(l.ResourceSections) != "[]" {
+			t.Fatalf("team %d: pinnedResources %s, resourceSections %s", i, l.PinnedResources, l.ResourceSections)
 		}
 	}
 }
