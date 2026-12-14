@@ -16,13 +16,15 @@ export type PickerProps<T> = {
   onQuery?: (q: string) => void
   /** Multi-select: which items are chosen (instead of value). */
   isSelected?: (item: T) => boolean
+  /** Wider panel for items with long labels. */
+  wide?: boolean
 }
 
 /**
  * Combobox: type to filter (case-insensitive substring of the label), arrows
  * move, Enter selects, Esc closes; the current value is aria-selected.
  */
-export function Picker<T>({ items, value, getKey, getLabel, renderItem, onSelect, onClose, placeholder, onQuery, isSelected }: PickerProps<T>) {
+export function Picker<T>({ items, value, getKey, getLabel, renderItem, onSelect, onClose, placeholder, onQuery, isSelected, wide }: PickerProps<T>) {
   const { t } = useTranslation()
   const [q, setQ] = useState('')
   const needle = q.trim().toLowerCase()
@@ -39,7 +41,7 @@ export function Picker<T>({ items, value, getKey, getLabel, renderItem, onSelect
   }, [at])
 
   return (
-    <div className={s.picker}>
+    <div className={[s.picker, wide ? s.pickerWide : ''].join(' ')}>
       <input
         autoFocus
         className={s.pickerInput}

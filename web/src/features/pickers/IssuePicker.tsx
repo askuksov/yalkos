@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { request } from '../../api/client'
 import { graphql } from '../../gql'
 import { Picker } from '../../ui/Picker'
+import s from '../../ui/ui.module.css'
 
 const PickIssuesQuery = graphql(`
   query PickIssues($filter: IssueFilter) {
@@ -43,14 +44,17 @@ export function IssuePicker({ projectId, excludeId, value, onSelect, onClose, pl
   const items = (issues.data?.issues.nodes ?? []).filter((i) => i.id !== excludeId)
   return (
     <Picker
+      wide
       items={items}
       value={items.find((i) => i.id === value) ?? null}
       getKey={(i) => i.id}
       getLabel={(i) => `${i.identifier} ${i.title}`}
       renderItem={(i) => (
         <>
-          <span style={{ color: 'var(--fg-muted)', minInlineSize: 56 }}>{i.identifier}</span>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i.title}</span>
+          <span className={s.identifier}>{i.identifier}</span>
+          <span title={i.title} style={{ flex: 1, minInlineSize: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {i.title}
+          </span>
         </>
       )}
       onSelect={onSelect}
