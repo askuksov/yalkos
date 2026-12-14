@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Clients built on `@linear/sdk` 104 can load teams again: `Team.pinnedResources` and `Team.resourceSections` are answered, always empty.
 - Pickers stay inside the window, including in the New issue dialog, and long issue identifiers in the parent picker no longer wrap.
 - With sub-issues nested, an open sub-issue of a parent in another state is listed and counted in its own state group, with its parent shown next to it.
+- While scrolling a long group in the issue list, its header stays visible under the page header.
 
 ## [0.1.5] - 2026-12-14
 
