@@ -82,6 +82,22 @@ func TestSubIssueInheritsMilestone(t *testing.T) {
 	}
 }
 
+func TestSubIssueExplicitNoMilestone(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	m := e.milestone(t, e.ylk, "M")
+	parent := e.create(t, "p")
+	if _, err := setMilestone(e, parent.ID, &m.ID); err != nil {
+		t.Fatal(err)
+	}
+	child, err := e.issues.Create(ctx, e.users.Member, issue.CreateInput{ParentID: &parent.ID, Title: "c", NoMilestone: true})
+	if err != nil || child.MilestoneID != nil {
+		t.Errorf("child milestone = %v, %v", child.MilestoneID, err)
+	}
+	_, err = e.issues.Create(ctx, e.users.Member, issue.CreateInput{ParentID: &parent.ID, Title: "d", NoMilestone: true, MilestoneID: &m.ID})
+	wantInput(t, err, "milestoneId", kit.ReasonNotAllowed)
+}
+
 func TestMoveClearsMilestone(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

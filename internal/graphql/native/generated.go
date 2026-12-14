@@ -3593,7 +3593,7 @@ extend input IssueFilter {
 }
 
 extend input CreateIssueInput {
-  "A sub-issue without it gets its parent's milestone."
+  "A sub-issue without it gets its parent's milestone; explicit null creates it without one."
   milestoneId: ID
 }
 

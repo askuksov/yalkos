@@ -238,10 +238,12 @@ func checkMilestone(ctx context.Context, tx *q.Queries, projectID uuid.UUID, id 
 }
 
 // CreateInput is the new issue form. ProjectID may be omitted for a sub-issue;
-// a sub-issue without MilestoneID gets its parent's milestone.
+// a sub-issue without MilestoneID gets its parent's milestone unless NoMilestone.
 type CreateInput struct {
 	ProjectID, ParentID, StateID, AssigneeID *uuid.UUID
 	MilestoneID                              *uuid.UUID
+	// NoMilestone: no milestone even for a sub-issue (MilestoneID must be nil).
+	NoMilestone bool
 	// LabelIDs without a type get the workspace's default type.
 	LabelIDs []uuid.UUID
 	// AttachmentIDs are the actor's pending uploads to link (with those in Description).
@@ -266,6 +268,9 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 	}
 	if in.ProjectID == nil && in.ParentID == nil {
 		return Issue{}, kit.Input("projectId", kit.ReasonRequired, "choose a project")
+	}
+	if in.NoMilestone && in.MilestoneID != nil {
+		return Issue{}, kit.Input("milestoneId", kit.ReasonNotAllowed, "a milestone and no milestone at once")
 	}
 	var out Issue
 	err = s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
@@ -297,7 +302,7 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 			if parent.ProjectID != projectID {
 				return kit.Input("parentId", kit.ReasonWrongProject, "parent belongs to another project")
 			}
-			if milestoneID == nil {
+			if milestoneID == nil && !in.NoMilestone {
 				milestoneID = parent.MilestoneID
 			}
 		}

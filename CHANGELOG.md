@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Labels can be set in the New issue dialog, including creating a new label from the picker.
+- A milestone can be chosen in the New issue dialog, and a new one can be created from the milestone picker there and on the issue page.
 
 ### Fixed
 

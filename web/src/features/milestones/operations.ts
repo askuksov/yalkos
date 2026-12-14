@@ -21,6 +21,13 @@ export const MilestonePageQuery = graphql(`
   }
 `)
 
+/** An issue's milestone: a new sub-issue starts in its parent's. */
+export const IssueMilestoneQuery = graphql(`
+  query IssueMilestone($id: String!) {
+    issue(id: $id) { id milestone { id name } }
+  }
+`)
+
 export const CreateMilestoneMutation = graphql(`
   mutation CreateMilestone($projectId: ID!, $input: CreateMilestoneInput!) {
     createMilestone(projectId: $projectId, input: $input) { id }

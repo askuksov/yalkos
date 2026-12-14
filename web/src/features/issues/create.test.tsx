@@ -3,9 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GraphQLRequestError } from '../../api/client'
-import { conn, issueRow, labelsData, owner, signedInAs } from '../../test/fixtures'
+import { conn, issueRow, labelsData, milestone, owner, pageIssue, project, signedInAs, timeline } from '../../test/fixtures'
 import { renderAt } from '../../test/render'
-import { callsOf, mocked, serve } from '../../test/serve'
+import { callsOf, deferred, mocked, serve } from '../../test/serve'
 import { uploadFile } from '../markdown/upload'
 
 vi.mock('../../api/client', async (orig) => {
@@ -38,8 +38,41 @@ function handlers(extra = {}) {
       created++
       return { createIssue: { id: `i${created}`, identifier: `YLK-${created}`, project: { id: 'p1' } } }
     },
+    Milestones: (v: Record<string, unknown> | undefined) => ({ project: { id: v?.projectId, milestones: v?.projectId === 'p1' ? milestones : [] } }),
+    CreateMilestone: () => ({ createMilestone: { id: 'm-new' } }),
     ...extra,
   }
+}
+
+const milestones = [
+  milestone(1, { name: 'Bank APIs', status: 'IN_PROGRESS' }),
+  milestone(2, { name: 'Launch' }),
+  milestone(3, { name: 'Shipped', status: 'DONE' }),
+]
+
+/** Handlers for the issue page of YLK-1 whose milestone is the given one. */
+function onIssuePage(parentMilestone: { id: string; name: string } | null) {
+  return handlers({
+    IssuePage: () => ({ issue: pageIssue(1, { milestone: parentMilestone }) }),
+    IssueTimeline: () => timeline([]),
+    IssueAttachments: () => ({ issue: { id: 'i1', attachments: [] } }),
+    IssueChildren: () => ({ issue: { id: 'i1', children: { nodes: [] } } }),
+    IssueMilestone: () => ({ issue: { id: 'i1', milestone: parentMilestone } }),
+  })
+}
+
+async function openSubIssue() {
+  renderAt('/issue/YLK-1')
+  const section = await screen.findByRole('region', { name: 'Sub-issues' })
+  await userEvent.click(within(section).getByRole('button', { name: 'Add sub-issue' }))
+  return screen.findByRole('dialog', { name: 'New issue' })
+}
+
+async function submitTitled(dialog: HTMLElement, title: string) {
+  await userEvent.type(within(dialog).getByLabelText('Title'), title)
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
+  await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
+  return callsOf('CreateIssue')[0].input as Record<string, unknown>
 }
 
 const openDialogs = () => document.querySelectorAll('dialog[open]').length
@@ -142,7 +175,7 @@ describe('create issue dialog', () => {
     await userEvent.type(within(dialog).getByLabelText('Title'), 'One area')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
     await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
-    expect(callsOf('CreateIssue')[0].input.labelIds).toEqual(['task', 'backend'])
+    expect((callsOf('CreateIssue')[0].input as Record<string, unknown>).labelIds).toEqual(['task', 'backend'])
   })
 
   it('creates a label from the picker and adds it', async () => {
@@ -158,7 +191,7 @@ describe('create issue dialog', () => {
     await userEvent.type(within(dialog).getByLabelText('Title'), 'With new label')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
     await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
-    expect(callsOf('CreateIssue')[0].input.labelIds).toEqual(['task', 'new-label'])
+    expect((callsOf('CreateIssue')[0].input as Record<string, unknown>).labelIds).toEqual(['task', 'new-label'])
   })
 
   it('shows an error and adds no chip when creating a label fails', async () => {
@@ -180,7 +213,7 @@ describe('create issue dialog', () => {
     await userEvent.type(within(dialog).getByLabelText('Title'), 'No label')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
     await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
-    expect(callsOf('CreateIssue')[0].input.labelIds).toEqual(['task'])
+    expect((callsOf('CreateIssue')[0].input as Record<string, unknown>).labelIds).toEqual(['task'])
   })
 
   it('removes a chosen label with its chip button', async () => {
@@ -192,7 +225,138 @@ describe('create issue dialog', () => {
     await userEvent.type(within(dialog).getByLabelText('Title'), 'Fewer')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
     await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
-    expect(callsOf('CreateIssue')[0].input.labelIds).toEqual(['task', 'security'])
+    expect((callsOf('CreateIssue')[0].input as Record<string, unknown>).labelIds).toEqual(['task', 'security'])
+  })
+
+  it('chooses a milestone', async () => {
+    serve(handlers())
+    const dialog = await openCreate()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Milestone' }))
+    expect(await screen.findByRole('option', { name: 'Launch' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Shipped' })).toBeNull()
+    await userEvent.click(screen.getByRole('option', { name: 'Bank APIs' }))
+    expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('Bank APIs')
+    expect(await submitTitled(dialog, 'Planned')).toMatchObject({ milestoneId: 'm1' })
+  })
+
+  it('omits the milestone when it is not touched', async () => {
+    serve(handlers())
+    const dialog = await openCreate()
+    expect(await submitTitled(dialog, 'Plain')).not.toHaveProperty('milestoneId')
+  })
+
+  it('prefills the milestone from the milestone page', async () => {
+    serve(handlers({ MilestonePage: () => ({ milestone: { ...milestones[0], description: '', createdBy: { id: owner.id }, development: [] } }) }))
+    renderAt('/p/YLK/milestones/m1')
+    await screen.findByText('Issue 1')
+    pressC()
+    const dialog = await screen.findByRole('dialog', { name: 'New issue' })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('Bank APIs'))
+    expect(await submitTitled(dialog, 'In milestone')).toMatchObject({ milestoneId: 'm1' })
+  })
+
+  it('prefills the parent milestone for a sub-issue', async () => {
+    serve(onIssuePage({ id: 'm1', name: 'Bank APIs' }))
+    const dialog = await openSubIssue()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('Bank APIs'))
+    expect(await submitTitled(dialog, 'Child')).toMatchObject({ parentId: 'i1', milestoneId: 'm1' })
+  })
+
+  it('omits the parent milestone while it is loading or refreshing', async () => {
+    const parentMilestone = { id: 'm1', name: 'Bank APIs' }
+    const later = deferred<unknown>()
+    let calls = 0
+    serve({
+      ...onIssuePage(parentMilestone),
+      IssueMilestone: () => (++calls === 1 ? { issue: { id: 'i1', milestone: parentMilestone } } : later.promise),
+    })
+    let dialog = await openSubIssue()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('Bank APIs'))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(openDialogs()).toBe(0))
+    await userEvent.click(within(screen.getByRole('region', { name: 'Sub-issues' })).getByRole('button', { name: 'Add sub-issue' }))
+    dialog = await screen.findByRole('dialog', { name: 'New issue' })
+    await waitFor(() => expect(calls).toBe(2))
+    expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('No milestone')
+    const input = await submitTitled(dialog, 'Child')
+    expect(input).toMatchObject({ parentId: 'i1' })
+    expect(input).not.toHaveProperty('milestoneId')
+    later.resolve({ issue: { id: 'i1', milestone: parentMilestone } })
+  })
+
+  it('offers no create for the name of a finished milestone', async () => {
+    serve(handlers())
+    const dialog = await openCreate()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Milestone' }))
+    await screen.findByRole('option', { name: 'Launch' })
+    await userEvent.type(screen.getByRole('combobox'), 'shipped')
+    expect(screen.queryByRole('option', { name: /Create milestone/ })).toBeNull()
+  })
+
+  it('No milestone on a sub-issue sends null', async () => {
+    serve(onIssuePage({ id: 'm1', name: 'Bank APIs' }))
+    const dialog = await openSubIssue()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('Bank APIs'))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Milestone' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'No milestone' }))
+    expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('No milestone')
+    expect(await submitTitled(dialog, 'Loose child')).toHaveProperty('milestoneId', null)
+  })
+
+  it('creating a milestone selects it', async () => {
+    serve(handlers())
+    const dialog = await openCreate()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Milestone' }))
+    await userEvent.type(await screen.findByRole('combobox'), 'Q1')
+    await userEvent.click(await screen.findByRole('option', { name: 'Create milestone "Q1"' }))
+    await waitFor(() => expect(callsOf('CreateMilestone')).toEqual([{ projectId: 'p1', input: { name: 'Q1' } }]))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('Q1'))
+    expect(await submitTitled(dialog, 'In Q1')).toMatchObject({ milestoneId: 'm-new' })
+  })
+
+  it('shows an error when creating a milestone fails', async () => {
+    serve(
+      handlers({
+        CreateMilestone: () => {
+          throw new GraphQLRequestError('INVALID_INPUT', 'milestone name is taken', { field: 'name', reason: 'taken' })
+        },
+      }),
+    )
+    const dialog = await openCreate()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Milestone' }))
+    await userEvent.type(await screen.findByRole('combobox'), 'Q1')
+    await userEvent.click(await screen.findByRole('option', { name: 'Create milestone "Q1"' }))
+    expect(await screen.findByText('Already taken')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('No milestone')
+    expect(await submitTitled(dialog, 'No Q1')).not.toHaveProperty('milestoneId')
+  })
+
+  it('hides creating a milestone in an archived project', async () => {
+    localStorage.setItem('yalkos.lastProject', 'p1')
+    serve(handlers({ ...signedInAs(owner, [project({ archivedAt: '2026-10-30T10:00:00Z' })]) }))
+    renderAt('/my-issues')
+    await userEvent.click(await screen.findByRole('button', { name: /New issue/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'New issue' })
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Milestone' }))
+    await userEvent.type(await screen.findByRole('combobox'), 'Q1')
+    expect(screen.queryByRole('option', { name: /Create milestone/ })).toBeNull()
+  })
+
+  it('changing the project clears the milestone', async () => {
+    localStorage.setItem('yalkos.lastProject', 'p1')
+    serve(handlers({ ...signedInAs(owner, [project(), project({ id: 'p2', key: 'WEB', name: 'Website' })]) }))
+    renderAt('/my-issues')
+    await userEvent.click(await screen.findByRole('button', { name: /New issue/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'New issue' })
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Milestone' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Bank APIs' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Project' }))
+    await userEvent.click(await screen.findByRole('option', { name: /WEB/ }))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Project' })).toHaveTextContent('WEB'))
+    expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('No milestone')
+    const input = await submitTitled(dialog, 'Elsewhere')
+    expect(input).toMatchObject({ projectId: 'p2' })
+    expect(input).not.toHaveProperty('milestoneId')
   })
 
   it('shows a server field error under the field', async () => {
