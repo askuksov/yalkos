@@ -1,8 +1,10 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
+import { errorMessage, request } from '../../api/client'
 import { useMembers, useViewer } from '../../api/hooks'
 import { formatDateTime } from '../../lib/date'
 import { useIssueMutation } from '../../lib/issueCache'
@@ -12,6 +14,7 @@ import { Popover } from '../../ui/Popover'
 import { priorityKey } from '../../ui/priority'
 import { PriorityIcon } from '../../ui/PriorityIcon'
 import { StateIcon } from '../../ui/StateIcon'
+import { useToast } from '../../ui/useToast'
 import { AssigneePicker } from '../pickers/AssigneePicker'
 import { IssuePicker } from '../pickers/IssuePicker'
 import { PriorityPicker } from '../pickers/PriorityPicker'
@@ -23,6 +26,7 @@ import { TypePicker } from '../labels/TypePicker'
 import { useIssueLabels } from '../labels/useIssueLabels'
 import { useLabels } from '../labels/useLabels'
 import { MilestonePicker } from '../milestones/MilestonePicker'
+import { CreateMilestoneMutation } from '../milestones/operations'
 import { useMilestones } from '../milestones/useMilestones'
 import s from './issue-page.module.css'
 import type { PageIssue, PropName } from './types'
@@ -42,9 +46,17 @@ export function IssueProperties({ issue, readOnly, open, setOpen, onMove }: Prop
   const viewer = useViewer().data
   const users = useMembers().data ?? []
   const labelCat = useLabels().data
-  const milestones = (useMilestones(open === 'milestone' ? issue.project.key : null).data ?? []).filter(
+  const allMilestones = useMilestones(open === 'milestone' ? issue.project.key : null).data ?? []
+  const milestones = allMilestones.filter(
     (m) => m.id === issue.milestone?.id || (m.status !== 'DONE' && m.status !== 'CANCELED'),
   )
+  const qc = useQueryClient()
+  const toast = useToast()
+  const createMilestone = useMutation({
+    mutationFn: (name: string) => request(CreateMilestoneMutation, { projectId: issue.project.id, input: { name } }),
+    onError: (err) => toast.show(errorMessage(err), { kind: 'error' }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['milestones'] }),
+  })
   const labelActions = useIssueLabels(labelCat, { id: issue.id, type: issue.type ?? null, labels: issue.labels })
   const [anchors, setAnchors] = useState<Partial<Record<PropName, HTMLElement | null>>>({})
   const anchorRef = (p: PropName) => (el: HTMLElement | null) => {
@@ -241,6 +253,7 @@ export function IssueProperties({ issue, readOnly, open, setOpen, onMove }: Prop
         {open === 'milestone' && (
           <MilestonePicker
             milestones={milestones}
+            takenNames={allMilestones.map((m) => m.name)}
             value={issue.milestone?.id ?? null}
             onClose={close}
             onSelect={(milestoneId) => {
@@ -249,6 +262,20 @@ export function IssueProperties({ issue, readOnly, open, setOpen, onMove }: Prop
               const m = milestones.find((x) => x.id === milestoneId)
               update.mutate({ id: issue.id, input: { milestoneId }, optimistic: { milestone: m ? { id: m.id, name: m.name } : null } })
             }}
+            onCreate={
+              issue.project.archivedAt
+                ? undefined
+                : (name) => {
+                    close()
+                    if (createMilestone.isPending) return
+                    createMilestone.mutate(name, {
+                      onSuccess: (d) => {
+                        const id = d.createMilestone.id
+                        update.mutate({ id: issue.id, input: { milestoneId: id }, optimistic: { milestone: { id, name } } })
+                      },
+                    })
+                  }
+            }
           />
         )}
         {open === 'parent' && (

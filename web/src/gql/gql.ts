@@ -86,6 +86,7 @@ type Documents = {
     "\n  fragment MilestoneFields on Milestone {\n    id name targetDate status statusAutomatic overdue\n    progress { completed total }\n    lead { id name }\n    project { id key }\n  }\n": typeof types.MilestoneFieldsFragmentDoc,
     "\n  query Milestones($projectId: String!) {\n    project(id: $projectId) { id milestones { ...MilestoneFields } }\n  }\n": typeof types.MilestonesDocument,
     "\n  query MilestonePage($id: ID!) {\n    milestone(id: $id) { ...MilestoneFields description createdBy { id } development { ...GitItemFields } }\n  }\n": typeof types.MilestonePageDocument,
+    "\n  query IssueMilestone($id: String!) {\n    issue(id: $id) { id milestone { id name } }\n  }\n": typeof types.IssueMilestoneDocument,
     "\n  mutation CreateMilestone($projectId: ID!, $input: CreateMilestoneInput!) {\n    createMilestone(projectId: $projectId, input: $input) { id }\n  }\n": typeof types.CreateMilestoneDocument,
     "\n  mutation UpdateMilestone($id: ID!, $input: UpdateMilestoneInput!) {\n    updateMilestone(id: $id, input: $input) { ...MilestoneFields description }\n  }\n": typeof types.UpdateMilestoneDocument,
     "\n  mutation ReorderMilestones($projectId: ID!, $milestoneIds: [ID!]!) {\n    reorderMilestones(projectId: $projectId, milestoneIds: $milestoneIds) { id }\n  }\n": typeof types.ReorderMilestonesDocument,
@@ -177,6 +178,7 @@ const documents: Documents = {
     "\n  fragment MilestoneFields on Milestone {\n    id name targetDate status statusAutomatic overdue\n    progress { completed total }\n    lead { id name }\n    project { id key }\n  }\n": types.MilestoneFieldsFragmentDoc,
     "\n  query Milestones($projectId: String!) {\n    project(id: $projectId) { id milestones { ...MilestoneFields } }\n  }\n": types.MilestonesDocument,
     "\n  query MilestonePage($id: ID!) {\n    milestone(id: $id) { ...MilestoneFields description createdBy { id } development { ...GitItemFields } }\n  }\n": types.MilestonePageDocument,
+    "\n  query IssueMilestone($id: String!) {\n    issue(id: $id) { id milestone { id name } }\n  }\n": types.IssueMilestoneDocument,
     "\n  mutation CreateMilestone($projectId: ID!, $input: CreateMilestoneInput!) {\n    createMilestone(projectId: $projectId, input: $input) { id }\n  }\n": types.CreateMilestoneDocument,
     "\n  mutation UpdateMilestone($id: ID!, $input: UpdateMilestoneInput!) {\n    updateMilestone(id: $id, input: $input) { ...MilestoneFields description }\n  }\n": types.UpdateMilestoneDocument,
     "\n  mutation ReorderMilestones($projectId: ID!, $milestoneIds: [ID!]!) {\n    reorderMilestones(projectId: $projectId, milestoneIds: $milestoneIds) { id }\n  }\n": types.ReorderMilestonesDocument,
@@ -498,6 +500,10 @@ export function graphql(source: "\n  query Milestones($projectId: String!) {\n  
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query MilestonePage($id: ID!) {\n    milestone(id: $id) { ...MilestoneFields description createdBy { id } development { ...GitItemFields } }\n  }\n"): (typeof documents)["\n  query MilestonePage($id: ID!) {\n    milestone(id: $id) { ...MilestoneFields description createdBy { id } development { ...GitItemFields } }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query IssueMilestone($id: String!) {\n    issue(id: $id) { id milestone { id name } }\n  }\n"): (typeof documents)["\n  query IssueMilestone($id: String!) {\n    issue(id: $id) { id milestone { id name } }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

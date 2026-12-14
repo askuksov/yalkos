@@ -124,6 +124,29 @@ func TestMilestoneAPI(t *testing.T) {
 	}
 }
 
+func TestMilestoneSubIssueCreate(t *testing.T) {
+	s := newServer(t)
+	owner := ownerBrowser(t, s)
+	p := createProject(t, owner, "YLK", "Yalkos")
+	m := createMilestone(t, owner, p.ID, map[string]any{"name": "M"})
+	parent := createIssue(t, owner, map[string]any{"projectId": p.ID, "title": "p", "milestoneId": m.ID})
+	milestoneOf := func(in map[string]any) *gqlMilestone {
+		t.Helper()
+		var out struct {
+			Milestone *gqlMilestone `json:"milestone"`
+		}
+		owner.do(`mutation($in: CreateIssueInput!) { createIssue(input: $in) { milestone { id name } } }`,
+			map[string]any{"in": in}).decode(t, "createIssue", &out)
+		return out.Milestone
+	}
+	if got := milestoneOf(map[string]any{"parentId": parent.ID, "title": "none", "milestoneId": nil}); got != nil {
+		t.Errorf("explicit null milestone = %+v", got)
+	}
+	if got := milestoneOf(map[string]any{"parentId": parent.ID, "title": "inherit"}); got == nil || got.ID != m.ID {
+		t.Errorf("omitted milestone = %+v, want %s", got, m.ID)
+	}
+}
+
 func TestMilestoneIssuesConnection(t *testing.T) {
 	s := newServer(t)
 	owner := ownerBrowser(t, s)

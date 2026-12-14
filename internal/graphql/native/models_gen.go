@@ -62,7 +62,7 @@ type CreateIssueInput struct {
 	LabelIds graphql.Omittable[[]string] `json:"labelIds,omitempty"`
 	// Pending uploads to attach (uploads linked in the description are attached too).
 	AttachmentIds graphql.Omittable[[]string] `json:"attachmentIds,omitempty"`
-	// A sub-issue without it gets its parent's milestone.
+	// A sub-issue without it gets its parent's milestone; explicit null creates it without one.
 	MilestoneID graphql.Omittable[*string] `json:"milestoneId,omitempty"`
 }
 

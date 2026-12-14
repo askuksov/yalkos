@@ -101,7 +101,8 @@
     "created": "{{identifier}} created",
     "type": "Type",
     "labels": "Labels",
-    "removeLabel": "Remove label {{name}}"
+    "removeLabel": "Remove label {{name}}",
+    "milestone": "Milestone"
   },
   "labels": {
     "type": "Type",
@@ -139,6 +140,7 @@
     "title": "{{name}} milestones",
     "new": "New milestone",
     "create": "Create milestone",
+    "createNamed": "Create milestone \"{{name}}\"",
     "empty": "No milestones yet.",
     "milestone": "Milestone",
     "none": "No milestone",

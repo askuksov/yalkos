@@ -126,6 +126,9 @@ func (r *mutationResolver) CreateIssue(ctx context.Context, input CreateIssueInp
 	if in.MilestoneID, err = parseOptID("milestoneId", input.MilestoneID.Value()); err != nil {
 		return nil, err
 	}
+	if v, ok := input.MilestoneID.ValueOK(); ok && v == nil {
+		in.NoMilestone = true
+	}
 	if in.LabelIDs, err = optIDs("labelIds", input.LabelIds.Value()); err != nil {
 		return nil, err
 	}

@@ -1,5 +1,5 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, CornerDownRight, FolderKanban, Tag, X } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { CalendarDays, CornerDownRight, FolderKanban, Tag, Target, X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
@@ -25,6 +25,9 @@ import { TypePicker } from '../labels/TypePicker'
 import { withLabel } from '../labels/useIssueLabels'
 import { colorFor, type IssueLabel, useLabels } from '../labels/useLabels'
 import { MarkdownEditor } from '../markdown/MarkdownEditor'
+import { MilestonePicker } from '../milestones/MilestonePicker'
+import { CreateMilestoneMutation, IssueMilestoneQuery } from '../milestones/operations'
+import { useMilestones } from '../milestones/useMilestones'
 import { AssigneePicker } from '../pickers/AssigneePicker'
 import { IssuePicker } from '../pickers/IssuePicker'
 import { PriorityPicker } from '../pickers/PriorityPicker'
@@ -76,7 +79,8 @@ export function CreateIssueProvider({ children }: { children: ReactNode }) {
 }
 
 type Parent = { id: string; identifier: string } | null
-type Open = 'project' | 'state' | 'type' | 'labels' | 'priority' | 'assignee' | 'parent' | null
+type Open = 'project' | 'state' | 'type' | 'labels' | 'milestone' | 'priority' | 'assignee' | 'parent' | null
+type Milestone = { id: string; name: string }
 
 function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () => void }) {
   const { t } = useTranslation(['issues', 'common'])
@@ -98,6 +102,9 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
   const typeLabel = chosenType ? labels?.byId.get(chosenType) : undefined
   // Labels other than the type, kept across "create more".
   const [chosenLabels, setChosenLabels] = useState<IssueLabel[]>([])
+  // undefined: not touched, so the page's or the parent's milestone applies.
+  // Tagged with its project: a pick never outlives a project change.
+  const [milestonePick, setMilestonePick] = useState<{ projectId: string; value: Milestone | null } | undefined>(undefined)
   const [priority, setPriority] = useState(0)
   const [assigneeId, setAssigneeId] = useState<string | null>(null)
   const [dueDate, setDueDate] = useState('')
@@ -115,6 +122,33 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
 
   const state = project?.states.find((x) => x.id === stateId) ?? project?.states.find((x) => x.isDefault)
   const assignee = users.find((u) => u.id === assigneeId)
+
+  const pickedMilestone = milestonePick && milestonePick.projectId === projectId ? milestonePick.value : undefined
+  const pageMilestoneId = opts.milestoneId && projectId === opts.projectId ? opts.milestoneId : undefined
+  const milestoneList = useMilestones(projectId && (open === 'milestone' || pageMilestoneId) ? projectId : null).data
+  const parentQuery = useQuery({
+    queryKey: ['issueMilestone', parent?.id],
+    queryFn: () => request(IssueMilestoneQuery, { id: parent?.id ?? '' }),
+    enabled: !!parent && !pageMilestoneId && pickedMilestone === undefined,
+    select: (d) => d.issue?.milestone ?? null,
+  })
+  // Until the parent's milestone loads (or while a cached value refreshes) it stays undefined:
+  // omitted, the server inherits the current one.
+  const parentMilestone = parentQuery.isFetching ? undefined : parentQuery.data
+  const prefilledMilestone: Milestone | undefined = pageMilestoneId
+    ? { id: pageMilestoneId, name: milestoneList?.find((m) => m.id === pageMilestoneId)?.name ?? '' }
+    : parent
+      ? (parentMilestone ?? undefined)
+      : undefined
+  const milestone = pickedMilestone !== undefined ? pickedMilestone : prefilledMilestone
+  const milestoneChoices = (milestoneList ?? []).filter((m) => m.id === milestone?.id || (m.status !== 'DONE' && m.status !== 'CANCELED'))
+
+  const createMilestone = useMutation({
+    mutationFn: (v: { projectId: string; name: string }) => request(CreateMilestoneMutation, { projectId: v.projectId, input: { name: v.name } }),
+    onSuccess: (d, v) => setMilestonePick({ projectId: v.projectId, value: { id: d.createMilestone.id, name: v.name } }),
+    onError: (err) => toast.show(errorMessage(err), { kind: 'error' }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['milestones'] }),
+  })
 
   const createLabel = useMutation({
     mutationFn: (name: string) => request(CreateLabelMutation, { input: { name, color: colorFor(name) } }),
@@ -171,7 +205,7 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
     if (description.trim()) input.description = description
     if (attachmentIds.length) input.attachmentIds = attachmentIds
     if (stateId) input.stateId = stateId
-    if (opts.milestoneId && projectId === opts.projectId) input.milestoneId = opts.milestoneId
+    if (milestone !== undefined) input.milestoneId = milestone ? milestone.id : null
     const labelIds = [...(chosenType ? [chosenType] : []), ...chosenLabels.map((l) => l.id)]
     if (labelIds.length) input.labelIds = labelIds
     if (priority) input.priority = priority
@@ -263,6 +297,11 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
             </button>
           </span>
         ))}
+        {projectId && (
+          <Button size="sm" aria-label={t('create.milestone')} icon={<Target size={14} aria-hidden />} onClick={opener('milestone')}>
+            {milestone ? milestone.name || t('create.milestone') : t('milestones.none')}
+          </Button>
+        )}
         <Button size="sm" aria-label={t('create.priority')} icon={<PriorityIcon priority={priority} decorative />} onClick={opener('priority')}>
           {t(`common:priority.${priorityKey(priority)}`)}
         </Button>
@@ -304,6 +343,7 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
               setProjectId(p.id)
               setStateId(undefined)
               setParent(null)
+              setMilestonePick(undefined)
               close()
             }}
             placeholder={t('create.project')}
@@ -343,6 +383,27 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
               if (!createLabel.isPending) createLabel.mutate(name)
             }}
             onClose={close}
+          />
+        )}
+        {open === 'milestone' && projectId && (
+          <MilestonePicker
+            milestones={milestoneChoices}
+            takenNames={milestoneList?.map((m) => m.name)}
+            value={milestone?.id ?? null}
+            onClose={close}
+            onSelect={(id) => {
+              const m = milestoneChoices.find((x) => x.id === id)
+              setMilestonePick({ projectId, value: m ? { id: m.id, name: m.name } : null })
+              close()
+            }}
+            onCreate={
+              project && !project.archivedAt
+                ? (name) => {
+                    close()
+                    if (!createMilestone.isPending) createMilestone.mutate({ projectId, name })
+                  }
+                : undefined
+            }
           />
         )}
         {open === 'priority' && (

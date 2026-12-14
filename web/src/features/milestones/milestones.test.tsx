@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,6 +8,7 @@ import { conn, issueRow, labelsData, milestone, owner, pageIssue, project, signe
 import { renderAt } from '../../test/render'
 import { callsOf, mocked, serve } from '../../test/serve'
 import { ToastProvider } from '../../ui/Toast'
+import { MilestonePicker } from './MilestonePicker'
 import { useMilestoneReorder } from './useMilestoneReorder'
 
 vi.mock('../../api/client', async (orig) => {
@@ -199,6 +200,42 @@ describe('milestones', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Move to project' })
     await userEvent.click(await within(dialog).findByRole('option', { name: /WEB/ }))
     expect(await within(dialog).findByText(/Its milestone will be removed\./)).toBeInTheDocument()
+  })
+
+  it('offers to create a milestone for unknown text', async () => {
+    const onCreate = vi.fn()
+    const list = [{ id: 'm1', name: 'Bank APIs' }]
+    const { unmount } = render(<MilestonePicker milestones={list} value={null} onSelect={vi.fn()} onClose={vi.fn()} onCreate={onCreate} />)
+    await userEvent.type(screen.getByRole('combobox'), 'Q1')
+    await userEvent.click(screen.getByRole('option', { name: 'Create milestone "Q1"' }))
+    expect(onCreate).toHaveBeenCalledWith('Q1')
+    await userEvent.clear(screen.getByRole('combobox'))
+    await userEvent.type(screen.getByRole('combobox'), 'bank apis')
+    expect(screen.getByRole('option', { name: 'Bank APIs' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Create milestone/ })).toBeNull()
+    unmount()
+    const taken = render(<MilestonePicker milestones={list} takenNames={['Bank APIs', 'Shipped']} value={null} onSelect={vi.fn()} onClose={vi.fn()} onCreate={onCreate} />)
+    await userEvent.type(screen.getByRole('combobox'), 'shipped')
+    expect(screen.queryByRole('option', { name: /Create milestone/ })).toBeNull()
+    taken.unmount()
+    render(<MilestonePicker milestones={list} value={null} onSelect={vi.fn()} onClose={vi.fn()} />)
+    await userEvent.type(screen.getByRole('combobox'), 'Q1')
+    expect(screen.queryByRole('option', { name: /Create milestone/ })).toBeNull()
+  })
+
+  it('creates a milestone from the issue page picker', async () => {
+    serve(handlers({
+      IssuePage: () => ({ issue: pageIssue(1) }),
+      CreateMilestone: () => ({ createMilestone: { id: 'm-new' } }),
+      UpdateIssue: () => ({ updateIssue: { ...issueRow(1), milestone: { id: 'm-new', name: 'Q1' } } }),
+    }))
+    renderAt('/issue/YLK-1')
+    const props = await screen.findByRole('complementary', { name: 'Properties' })
+    await userEvent.click(within(props).getByTitle('Milestone'))
+    await userEvent.type(await screen.findByRole('combobox'), 'Q1')
+    await userEvent.click(await screen.findByRole('option', { name: 'Create milestone "Q1"' }))
+    await waitFor(() => expect(callsOf('CreateMilestone')).toEqual([{ projectId: 'p1', input: { name: 'Q1' } }]))
+    await waitFor(() => expect(callsOf('UpdateIssue')).toEqual([{ id: 'i1', input: { milestoneId: 'm-new' } }]))
   })
 
   it('reorders milestones by drag end', async () => {
