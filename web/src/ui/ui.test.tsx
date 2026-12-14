@@ -40,6 +40,18 @@ describe('ui', () => {
     expect(opener).toHaveFocus()
   })
 
+  it('popover is positioned fixed', async () => {
+    const anchor = document.createElement('button')
+    document.body.append(anchor)
+    render(
+      <Popover anchor={anchor} open onClose={() => {}}>
+        <span>content</span>
+      </Popover>,
+    )
+    expect(screen.getByText('content').parentElement?.style.position).toBe('fixed')
+    anchor.remove()
+  })
+
   it('Popover and Menu hand focus back to their button', async () => {
     const user = userEvent.setup()
     function Harness() {

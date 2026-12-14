@@ -1,4 +1,4 @@
-import { autoUpdate, flip, offset, type Placement, shift, useFloating } from '@floating-ui/react-dom'
+import { autoUpdate, flip, offset, type Placement, shift, size, useFloating } from '@floating-ui/react-dom'
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -23,7 +23,23 @@ export function Popover({ anchor, open, onClose, children, placement = 'bottom-s
     elements: { reference: anchor },
     placement,
     open,
-    middleware: [offset(4), flip(), shift({ padding: 8 })],
+    // Fixed, not absolute: a modal <dialog> clips (overflow: auto) anything
+    // positioned inside it, and size() keeps the panel within the window.
+    strategy: 'fixed',
+    middleware: [
+      offset(4),
+      flip({ padding: 8 }),
+      shift({ padding: 8 }),
+      size({
+        padding: 8,
+        apply({ availableHeight, availableWidth, elements }) {
+          Object.assign(elements.floating.style, {
+            maxBlockSize: `${Math.max(120, availableHeight)}px`,
+            maxInlineSize: `${availableWidth}px`,
+          })
+        },
+      }),
+    ],
     whileElementsMounted: autoUpdate,
   })
   const panel = useRef<HTMLDivElement | null>(null)

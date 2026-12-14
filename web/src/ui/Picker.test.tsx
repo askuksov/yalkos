@@ -32,6 +32,14 @@ describe('Picker', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('wide picker gets the wide class', () => {
+    const base = { items: fruits, getKey: (f: Fruit) => f.id, getLabel: (f: Fruit) => f.name, onSelect: () => {}, onClose: () => {}, placeholder: 'Pick' }
+    const { rerender } = render(<Picker {...base} />)
+    expect(screen.getByRole('combobox').parentElement?.className).not.toMatch(/pickerWide/)
+    rerender(<Picker {...base} wide />)
+    expect(screen.getByRole('combobox').parentElement?.className).toMatch(/pickerWide/)
+  })
+
   it('AssigneePicker puts Me first and No assignee last', async () => {
     const onSelect = vi.fn()
     const users = [
