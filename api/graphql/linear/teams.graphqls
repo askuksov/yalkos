@@ -75,6 +75,10 @@ type Team {
   inviteHash: String!
   issueOrderingNoPriorityFirst: Boolean!
   issueSortOrderDefaultToBottom: Boolean!
+  "Always empty."
+  pinnedResources: [TeamPinnedResource!]!
+  "Always empty."
+  resourceSections: [TeamResourceSection!]!
   "The team's states."
   states(after: String, before: String, filter: WorkflowStateFilter, first: Int, includeArchived: Boolean, last: Int, orderBy: PaginationOrderBy): WorkflowStateConnection!
   "Issues of the team."

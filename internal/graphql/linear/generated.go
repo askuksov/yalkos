@@ -190,6 +190,10 @@ type ComplexityRoot struct {
 		WelcomeMessage   func(childComplexity int) int
 	}
 
+	EntityExternalLink struct {
+		ID func(childComplexity int) int
+	}
+
 	ExternalEntityInfo struct {
 		ID       func(childComplexity int) int
 		Metadata func(childComplexity int) int
@@ -785,8 +789,10 @@ type ComplexityRoot struct {
 		MergeableWorkflowState         func(childComplexity int) int
 		Name                           func(childComplexity int) int
 		Parent                         func(childComplexity int) int
+		PinnedResources                func(childComplexity int) int
 		Private                        func(childComplexity int) int
 		RequirePriorityToLeaveTriage   func(childComplexity int) int
+		ResourceSections               func(childComplexity int) int
 		RetiredAt                      func(childComplexity int) int
 		ReviewWorkflowState            func(childComplexity int) int
 		ScimGroupName                  func(childComplexity int) int
@@ -824,6 +830,35 @@ type ComplexityRoot struct {
 
 	TeamMembership struct {
 		ID func(childComplexity int) int
+	}
+
+	TeamPinnedResource struct {
+		ArchivedAt         func(childComplexity int) int
+		CardSortOrder      func(childComplexity int) int
+		CreatedAt          func(childComplexity int) int
+		Creator            func(childComplexity int) int
+		Document           func(childComplexity int) int
+		EntityExternalLink func(childComplexity int) int
+		ID                 func(childComplexity int) int
+		Section            func(childComplexity int) int
+		ShowAsCard         func(childComplexity int) int
+		SortOrder          func(childComplexity int) int
+		Team               func(childComplexity int) int
+		UpdatedAt          func(childComplexity int) int
+		UpdatedBy          func(childComplexity int) int
+	}
+
+	TeamResourceSection struct {
+		ArchivedAt func(childComplexity int) int
+		CreatedAt  func(childComplexity int) int
+		Creator    func(childComplexity int) int
+		ID         func(childComplexity int) int
+		IsDefault  func(childComplexity int) int
+		SortOrder  func(childComplexity int) int
+		Team       func(childComplexity int) int
+		Title      func(childComplexity int) int
+		UpdatedAt  func(childComplexity int) int
+		UpdatedBy  func(childComplexity int) int
 	}
 
 	Template struct {
@@ -1732,6 +1767,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.DocumentContent.WelcomeMessage(childComplexity), true
+
+	case "EntityExternalLink.id":
+		if e.ComplexityRoot.EntityExternalLink.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.EntityExternalLink.ID(childComplexity), true
 
 	case "ExternalEntityInfo.id":
 		if e.ComplexityRoot.ExternalEntityInfo.ID == nil {
@@ -4853,6 +4895,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Team.Parent(childComplexity), true
+	case "Team.pinnedResources":
+		if e.ComplexityRoot.Team.PinnedResources == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Team.PinnedResources(childComplexity), true
 	case "Team.private":
 		if e.ComplexityRoot.Team.Private == nil {
 			break
@@ -4865,6 +4913,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Team.RequirePriorityToLeaveTriage(childComplexity), true
+	case "Team.resourceSections":
+		if e.ComplexityRoot.Team.ResourceSections == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Team.ResourceSections(childComplexity), true
 	case "Team.retiredAt":
 		if e.ComplexityRoot.Team.RetiredAt == nil {
 			break
@@ -5046,6 +5100,146 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TeamMembership.ID(childComplexity), true
+
+	case "TeamPinnedResource.archivedAt":
+		if e.ComplexityRoot.TeamPinnedResource.ArchivedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.ArchivedAt(childComplexity), true
+	case "TeamPinnedResource.cardSortOrder":
+		if e.ComplexityRoot.TeamPinnedResource.CardSortOrder == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.CardSortOrder(childComplexity), true
+	case "TeamPinnedResource.createdAt":
+		if e.ComplexityRoot.TeamPinnedResource.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.CreatedAt(childComplexity), true
+	case "TeamPinnedResource.creator":
+		if e.ComplexityRoot.TeamPinnedResource.Creator == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.Creator(childComplexity), true
+	case "TeamPinnedResource.document":
+		if e.ComplexityRoot.TeamPinnedResource.Document == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.Document(childComplexity), true
+	case "TeamPinnedResource.entityExternalLink":
+		if e.ComplexityRoot.TeamPinnedResource.EntityExternalLink == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.EntityExternalLink(childComplexity), true
+	case "TeamPinnedResource.id":
+		if e.ComplexityRoot.TeamPinnedResource.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.ID(childComplexity), true
+	case "TeamPinnedResource.section":
+		if e.ComplexityRoot.TeamPinnedResource.Section == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.Section(childComplexity), true
+	case "TeamPinnedResource.showAsCard":
+		if e.ComplexityRoot.TeamPinnedResource.ShowAsCard == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.ShowAsCard(childComplexity), true
+	case "TeamPinnedResource.sortOrder":
+		if e.ComplexityRoot.TeamPinnedResource.SortOrder == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.SortOrder(childComplexity), true
+	case "TeamPinnedResource.team":
+		if e.ComplexityRoot.TeamPinnedResource.Team == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.Team(childComplexity), true
+	case "TeamPinnedResource.updatedAt":
+		if e.ComplexityRoot.TeamPinnedResource.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.UpdatedAt(childComplexity), true
+	case "TeamPinnedResource.updatedBy":
+		if e.ComplexityRoot.TeamPinnedResource.UpdatedBy == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamPinnedResource.UpdatedBy(childComplexity), true
+
+	case "TeamResourceSection.archivedAt":
+		if e.ComplexityRoot.TeamResourceSection.ArchivedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamResourceSection.ArchivedAt(childComplexity), true
+	case "TeamResourceSection.createdAt":
+		if e.ComplexityRoot.TeamResourceSection.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamResourceSection.CreatedAt(childComplexity), true
+	case "TeamResourceSection.creator":
+		if e.ComplexityRoot.TeamResourceSection.Creator == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamResourceSection.Creator(childComplexity), true
+	case "TeamResourceSection.id":
+		if e.ComplexityRoot.TeamResourceSection.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamResourceSection.ID(childComplexity), true
+	case "TeamResourceSection.isDefault":
+		if e.ComplexityRoot.TeamResourceSection.IsDefault == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamResourceSection.IsDefault(childComplexity), true
+	case "TeamResourceSection.sortOrder":
+		if e.ComplexityRoot.TeamResourceSection.SortOrder == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamResourceSection.SortOrder(childComplexity), true
+	case "TeamResourceSection.team":
+		if e.ComplexityRoot.TeamResourceSection.Team == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamResourceSection.Team(childComplexity), true
+	case "TeamResourceSection.title":
+		if e.ComplexityRoot.TeamResourceSection.Title == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamResourceSection.Title(childComplexity), true
+	case "TeamResourceSection.updatedAt":
+		if e.ComplexityRoot.TeamResourceSection.UpdatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamResourceSection.UpdatedAt(childComplexity), true
+	case "TeamResourceSection.updatedBy":
+		if e.ComplexityRoot.TeamResourceSection.UpdatedBy == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TeamResourceSection.UpdatedBy(childComplexity), true
 
 	case "Template.id":
 		if e.ComplexityRoot.Template.ID == nil {
@@ -6057,6 +6251,7 @@ enum FrequencyResolutionType {
 type AgentSession { id: ID! }
 type Cycle { id: ID! }
 type Document { id: ID! }
+type EntityExternalLink { id: ID! }
 type ExternalUser { id: ID! }
 type Favorite { id: ID! }
 type Initiative { id: ID! }
@@ -6084,6 +6279,35 @@ type AiPromptRules {
   archivedAt: DateTime
   createdAt: DateTime!
   id: ID!
+  updatedBy: User
+}
+
+type TeamPinnedResource {
+  archivedAt: DateTime
+  cardSortOrder: Float
+  createdAt: DateTime!
+  creator: User
+  document: Document
+  entityExternalLink: EntityExternalLink
+  id: ID!
+  section: TeamResourceSection
+  showAsCard: Boolean!
+  sortOrder: Float!
+  team: Team!
+  updatedAt: DateTime!
+  updatedBy: User
+}
+
+type TeamResourceSection {
+  archivedAt: DateTime
+  createdAt: DateTime!
+  creator: User
+  id: ID!
+  isDefault: Boolean!
+  sortOrder: Float!
+  team: Team!
+  title: String!
+  updatedAt: DateTime!
   updatedBy: User
 }
 
@@ -7071,6 +7295,10 @@ type Team {
   inviteHash: String!
   issueOrderingNoPriorityFirst: Boolean!
   issueSortOrderDefaultToBottom: Boolean!
+  "Always empty."
+  pinnedResources: [TeamPinnedResource!]!
+  "Always empty."
+  resourceSections: [TeamResourceSection!]!
   "The team's states."
   states(after: String, before: String, filter: WorkflowStateFilter, first: Int, includeArchived: Boolean, last: Int, orderBy: PaginationOrderBy): WorkflowStateConnection!
   "Issues of the team."
@@ -7695,6 +7923,14 @@ func (ec *executionContext) childFields_DocumentContent(ctx context.Context, fie
 		return ec.fieldContext_DocumentContent_welcomeMessage(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type DocumentContent", field.Name)
+}
+
+func (ec *executionContext) childFields_EntityExternalLink(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_EntityExternalLink_id(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type EntityExternalLink", field.Name)
 }
 
 func (ec *executionContext) childFields_ExternalEntityInfo(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -8799,6 +9035,10 @@ func (ec *executionContext) childFields_Team(ctx context.Context, field graphql.
 		return ec.fieldContext_Team_issueOrderingNoPriorityFirst(ctx, field)
 	case "issueSortOrderDefaultToBottom":
 		return ec.fieldContext_Team_issueSortOrderDefaultToBottom(ctx, field)
+	case "pinnedResources":
+		return ec.fieldContext_Team_pinnedResources(ctx, field)
+	case "resourceSections":
+		return ec.fieldContext_Team_resourceSections(ctx, field)
 	case "states":
 		return ec.fieldContext_Team_states(ctx, field)
 	case "issues":
@@ -8841,6 +9081,64 @@ func (ec *executionContext) childFields_TeamMembership(ctx context.Context, fiel
 		return ec.fieldContext_TeamMembership_id(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type TeamMembership", field.Name)
+}
+
+func (ec *executionContext) childFields_TeamPinnedResource(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "archivedAt":
+		return ec.fieldContext_TeamPinnedResource_archivedAt(ctx, field)
+	case "cardSortOrder":
+		return ec.fieldContext_TeamPinnedResource_cardSortOrder(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_TeamPinnedResource_createdAt(ctx, field)
+	case "creator":
+		return ec.fieldContext_TeamPinnedResource_creator(ctx, field)
+	case "document":
+		return ec.fieldContext_TeamPinnedResource_document(ctx, field)
+	case "entityExternalLink":
+		return ec.fieldContext_TeamPinnedResource_entityExternalLink(ctx, field)
+	case "id":
+		return ec.fieldContext_TeamPinnedResource_id(ctx, field)
+	case "section":
+		return ec.fieldContext_TeamPinnedResource_section(ctx, field)
+	case "showAsCard":
+		return ec.fieldContext_TeamPinnedResource_showAsCard(ctx, field)
+	case "sortOrder":
+		return ec.fieldContext_TeamPinnedResource_sortOrder(ctx, field)
+	case "team":
+		return ec.fieldContext_TeamPinnedResource_team(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_TeamPinnedResource_updatedAt(ctx, field)
+	case "updatedBy":
+		return ec.fieldContext_TeamPinnedResource_updatedBy(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TeamPinnedResource", field.Name)
+}
+
+func (ec *executionContext) childFields_TeamResourceSection(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "archivedAt":
+		return ec.fieldContext_TeamResourceSection_archivedAt(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_TeamResourceSection_createdAt(ctx, field)
+	case "creator":
+		return ec.fieldContext_TeamResourceSection_creator(ctx, field)
+	case "id":
+		return ec.fieldContext_TeamResourceSection_id(ctx, field)
+	case "isDefault":
+		return ec.fieldContext_TeamResourceSection_isDefault(ctx, field)
+	case "sortOrder":
+		return ec.fieldContext_TeamResourceSection_sortOrder(ctx, field)
+	case "team":
+		return ec.fieldContext_TeamResourceSection_team(ctx, field)
+	case "title":
+		return ec.fieldContext_TeamResourceSection_title(ctx, field)
+	case "updatedAt":
+		return ec.fieldContext_TeamResourceSection_updatedAt(ctx, field)
+	case "updatedBy":
+		return ec.fieldContext_TeamResourceSection_updatedBy(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TeamResourceSection", field.Name)
 }
 
 func (ec *executionContext) childFields_Template(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -13964,6 +14262,29 @@ func (ec *executionContext) fieldContext_DocumentContent_welcomeMessage(_ contex
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _EntityExternalLink_id(ctx context.Context, field graphql.CollectedField, obj *EntityExternalLink) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_EntityExternalLink_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_EntityExternalLink_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("EntityExternalLink", field, false, false, "ID")
 }
 
 func (ec *executionContext) _ExternalEntityInfo_metadata(ctx context.Context, field graphql.CollectedField, obj *ExternalEntityInfo) (ret graphql.Marshaler) {
@@ -27313,6 +27634,70 @@ func (ec *executionContext) fieldContext_Team_issueSortOrderDefaultToBottom(_ co
 	return graphql.NewScalarFieldContext("Team", field, false, false, "Boolean")
 }
 
+func (ec *executionContext) _Team_pinnedResources(ctx context.Context, field graphql.CollectedField, obj *Team) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Team_pinnedResources(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PinnedResources, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []TeamPinnedResource) graphql.Marshaler {
+			return ec.marshalNTeamPinnedResource2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeamPinnedResourceᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Team_pinnedResources(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Team",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TeamPinnedResource(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Team_resourceSections(ctx context.Context, field graphql.CollectedField, obj *Team) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Team_resourceSections(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ResourceSections, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []TeamResourceSection) graphql.Marshaler {
+			return ec.marshalNTeamResourceSection2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeamResourceSectionᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Team_resourceSections(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Team",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TeamResourceSection(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Team_states(ctx context.Context, field graphql.CollectedField, obj *Team) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -27705,6 +28090,616 @@ func (ec *executionContext) _TeamMembership_id(ctx context.Context, field graphq
 }
 func (ec *executionContext) fieldContext_TeamMembership_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("TeamMembership", field, false, false, "ID")
+}
+
+func (ec *executionContext) _TeamPinnedResource_archivedAt(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_archivedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ArchivedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalODateTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_archivedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamPinnedResource", field, false, false, "DateTime")
+}
+
+func (ec *executionContext) _TeamPinnedResource_cardSortOrder(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_cardSortOrder(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CardSortOrder, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *float64) graphql.Marshaler {
+			return ec.marshalOFloat2ᚖfloat64(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_cardSortOrder(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamPinnedResource", field, false, false, "Float")
+}
+
+func (ec *executionContext) _TeamPinnedResource_createdAt(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamPinnedResource", field, false, false, "DateTime")
+}
+
+func (ec *executionContext) _TeamPinnedResource_creator(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_creator(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Creator, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *User) graphql.Marshaler {
+			return ec.marshalOUser2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐUser(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_creator(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TeamPinnedResource",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_User(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TeamPinnedResource_document(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_document(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Document, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Document) graphql.Marshaler {
+			return ec.marshalODocument2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐDocument(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_document(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TeamPinnedResource",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Document(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TeamPinnedResource_entityExternalLink(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_entityExternalLink(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.EntityExternalLink, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *EntityExternalLink) graphql.Marshaler {
+			return ec.marshalOEntityExternalLink2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐEntityExternalLink(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_entityExternalLink(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TeamPinnedResource",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_EntityExternalLink(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TeamPinnedResource_id(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamPinnedResource", field, false, false, "ID")
+}
+
+func (ec *executionContext) _TeamPinnedResource_section(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_section(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Section, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *TeamResourceSection) graphql.Marshaler {
+			return ec.marshalOTeamResourceSection2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeamResourceSection(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_section(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TeamPinnedResource",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TeamResourceSection(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TeamPinnedResource_showAsCard(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_showAsCard(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ShowAsCard, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_showAsCard(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamPinnedResource", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _TeamPinnedResource_sortOrder(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_sortOrder(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SortOrder, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_sortOrder(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamPinnedResource", field, false, false, "Float")
+}
+
+func (ec *executionContext) _TeamPinnedResource_team(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_team(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Team, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Team) graphql.Marshaler {
+			return ec.marshalNTeam2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeam(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_team(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TeamPinnedResource",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Team(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TeamPinnedResource_updatedAt(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_updatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamPinnedResource", field, false, false, "DateTime")
+}
+
+func (ec *executionContext) _TeamPinnedResource_updatedBy(ctx context.Context, field graphql.CollectedField, obj *TeamPinnedResource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamPinnedResource_updatedBy(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedBy, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *User) graphql.Marshaler {
+			return ec.marshalOUser2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐUser(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TeamPinnedResource_updatedBy(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TeamPinnedResource",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_User(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TeamResourceSection_archivedAt(ctx context.Context, field graphql.CollectedField, obj *TeamResourceSection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamResourceSection_archivedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ArchivedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *time.Time) graphql.Marshaler {
+			return ec.marshalODateTime2ᚖtimeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TeamResourceSection_archivedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamResourceSection", field, false, false, "DateTime")
+}
+
+func (ec *executionContext) _TeamResourceSection_createdAt(ctx context.Context, field graphql.CollectedField, obj *TeamResourceSection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamResourceSection_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamResourceSection_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamResourceSection", field, false, false, "DateTime")
+}
+
+func (ec *executionContext) _TeamResourceSection_creator(ctx context.Context, field graphql.CollectedField, obj *TeamResourceSection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamResourceSection_creator(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Creator, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *User) graphql.Marshaler {
+			return ec.marshalOUser2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐUser(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TeamResourceSection_creator(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TeamResourceSection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_User(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TeamResourceSection_id(ctx context.Context, field graphql.CollectedField, obj *TeamResourceSection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamResourceSection_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamResourceSection_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamResourceSection", field, false, false, "ID")
+}
+
+func (ec *executionContext) _TeamResourceSection_isDefault(ctx context.Context, field graphql.CollectedField, obj *TeamResourceSection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamResourceSection_isDefault(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IsDefault, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamResourceSection_isDefault(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamResourceSection", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _TeamResourceSection_sortOrder(ctx context.Context, field graphql.CollectedField, obj *TeamResourceSection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamResourceSection_sortOrder(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SortOrder, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v float64) graphql.Marshaler {
+			return ec.marshalNFloat2float64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamResourceSection_sortOrder(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamResourceSection", field, false, false, "Float")
+}
+
+func (ec *executionContext) _TeamResourceSection_team(ctx context.Context, field graphql.CollectedField, obj *TeamResourceSection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamResourceSection_team(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Team, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *Team) graphql.Marshaler {
+			return ec.marshalNTeam2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeam(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamResourceSection_team(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TeamResourceSection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_Team(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _TeamResourceSection_title(ctx context.Context, field graphql.CollectedField, obj *TeamResourceSection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamResourceSection_title(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Title, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamResourceSection_title(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamResourceSection", field, false, false, "String")
+}
+
+func (ec *executionContext) _TeamResourceSection_updatedAt(ctx context.Context, field graphql.CollectedField, obj *TeamResourceSection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamResourceSection_updatedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNDateTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TeamResourceSection_updatedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TeamResourceSection", field, false, false, "DateTime")
+}
+
+func (ec *executionContext) _TeamResourceSection_updatedBy(ctx context.Context, field graphql.CollectedField, obj *TeamResourceSection) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TeamResourceSection_updatedBy(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UpdatedBy, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *User) graphql.Marshaler {
+			return ec.marshalOUser2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐUser(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TeamResourceSection_updatedBy(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "TeamResourceSection",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_User(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _Template_id(ctx context.Context, field graphql.CollectedField, obj *Template) (ret graphql.Marshaler) {
@@ -35624,6 +36619,39 @@ func (ec *executionContext) _DocumentContent(ctx context.Context, sel ast.Select
 	return out
 }
 
+var entityExternalLinkImplementors = []string{"EntityExternalLink"}
+
+func (ec *executionContext) _EntityExternalLink(ctx context.Context, sel ast.SelectionSet, obj *EntityExternalLink) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, entityExternalLinkImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("EntityExternalLink")
+		case "id":
+			out.Values[i] = ec._EntityExternalLink_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var externalEntityInfoImplementors = []string{"ExternalEntityInfo"}
 
 func (ec *executionContext) _ExternalEntityInfo(ctx context.Context, sel ast.SelectionSet, obj *ExternalEntityInfo) graphql.Marshaler {
@@ -39337,6 +40365,16 @@ func (ec *executionContext) _Team(ctx context.Context, sel ast.SelectionSet, obj
 			if out.Values[i] == graphql.Null {
 				atomic.AddUint32(&out.Invalids, 1)
 			}
+		case "pinnedResources":
+			out.Values[i] = ec._Team_pinnedResources(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "resourceSections":
+			out.Values[i] = ec._Team_resourceSections(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		case "states":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
 				true, true,
@@ -39479,6 +40517,177 @@ func (ec *executionContext) _TeamMembership(ctx context.Context, sel ast.Selecti
 		case "id":
 			out.Values[i] = ec._TeamMembership_id(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var teamPinnedResourceImplementors = []string{"TeamPinnedResource"}
+
+func (ec *executionContext) _TeamPinnedResource(ctx context.Context, sel ast.SelectionSet, obj *TeamPinnedResource) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, teamPinnedResourceImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TeamPinnedResource")
+		case "archivedAt":
+			out.Values[i] = ec._TeamPinnedResource_archivedAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "cardSortOrder":
+			out.Values[i] = ec._TeamPinnedResource_cardSortOrder(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._TeamPinnedResource_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "creator":
+			out.Values[i] = ec._TeamPinnedResource_creator(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "document":
+			out.Values[i] = ec._TeamPinnedResource_document(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "entityExternalLink":
+			out.Values[i] = ec._TeamPinnedResource_entityExternalLink(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "id":
+			out.Values[i] = ec._TeamPinnedResource_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "section":
+			out.Values[i] = ec._TeamPinnedResource_section(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "showAsCard":
+			out.Values[i] = ec._TeamPinnedResource_showAsCard(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sortOrder":
+			out.Values[i] = ec._TeamPinnedResource_sortOrder(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "team":
+			out.Values[i] = ec._TeamPinnedResource_team(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updatedAt":
+			out.Values[i] = ec._TeamPinnedResource_updatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updatedBy":
+			out.Values[i] = ec._TeamPinnedResource_updatedBy(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var teamResourceSectionImplementors = []string{"TeamResourceSection"}
+
+func (ec *executionContext) _TeamResourceSection(ctx context.Context, sel ast.SelectionSet, obj *TeamResourceSection) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, teamResourceSectionImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TeamResourceSection")
+		case "archivedAt":
+			out.Values[i] = ec._TeamResourceSection_archivedAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._TeamResourceSection_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "creator":
+			out.Values[i] = ec._TeamResourceSection_creator(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "id":
+			out.Values[i] = ec._TeamResourceSection_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "isDefault":
+			out.Values[i] = ec._TeamResourceSection_isDefault(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sortOrder":
+			out.Values[i] = ec._TeamResourceSection_sortOrder(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "team":
+			out.Values[i] = ec._TeamResourceSection_team(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "title":
+			out.Values[i] = ec._TeamResourceSection_title(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updatedAt":
+			out.Values[i] = ec._TeamResourceSection_updatedAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "updatedBy":
+			out.Values[i] = ec._TeamResourceSection_updatedBy(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		default:
@@ -41672,6 +42881,46 @@ func (ec *executionContext) unmarshalNTeamFilter2githubᚗcomᚋaskuksovᚋyalko
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) marshalNTeamPinnedResource2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeamPinnedResource(ctx context.Context, sel ast.SelectionSet, v TeamPinnedResource) graphql.Marshaler {
+	return ec._TeamPinnedResource(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNTeamPinnedResource2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeamPinnedResourceᚄ(ctx context.Context, sel ast.SelectionSet, v []TeamPinnedResource) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNTeamPinnedResource2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeamPinnedResource(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNTeamResourceSection2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeamResourceSection(ctx context.Context, sel ast.SelectionSet, v TeamResourceSection) graphql.Marshaler {
+	return ec._TeamResourceSection(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNTeamResourceSection2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeamResourceSectionᚄ(ctx context.Context, sel ast.SelectionSet, v []TeamResourceSection) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNTeamResourceSection2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeamResourceSection(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) unmarshalNTeamVisibility2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeamVisibility(ctx context.Context, v any) (TeamVisibility, error) {
 	var res TeamVisibility
 	err := res.UnmarshalGQL(v)
@@ -42295,6 +43544,13 @@ func (ec *executionContext) unmarshalODueDateSort2ᚖgithubᚗcomᚋaskuksovᚋy
 	}
 	res, err := ec.unmarshalInputDueDateSort(ctx, v)
 	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOEntityExternalLink2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐEntityExternalLink(ctx context.Context, sel ast.SelectionSet, v *EntityExternalLink) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._EntityExternalLink(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOExternalEntityInfo2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐExternalEntityInfoᚄ(ctx context.Context, sel ast.SelectionSet, v []ExternalEntityInfo) graphql.Marshaler {
@@ -43033,6 +44289,13 @@ func (ec *executionContext) marshalOTeamMembership2ᚖgithubᚗcomᚋaskuksovᚋ
 		return graphql.Null
 	}
 	return ec._TeamMembership(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOTeamResourceSection2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTeamResourceSection(ctx context.Context, sel ast.SelectionSet, v *TeamResourceSection) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._TeamResourceSection(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOTemplate2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋlinearᚐTemplate(ctx context.Context, sel ast.SelectionSet, v *Template) graphql.Marshaler {

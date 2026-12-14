@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Clients built on `@linear/sdk` 104 can load teams again: `Team.pinnedResources` and `Team.resourceSections` are answered, always empty.
+
 ## [0.1.5] - 2026-12-14
 
 ### Added
