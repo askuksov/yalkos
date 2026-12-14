@@ -143,6 +143,8 @@ input IssueFilter {
   assignee: UserComparator
   priority: IntComparator
   parent: IDComparator
+  "State of the parent issue; neq and nin keep issues without a parent, a deleted parent counts as none."
+  parentState: IDComparator
   hasChildren: Boolean
   dueDate: DateComparator
   includeArchived: Boolean

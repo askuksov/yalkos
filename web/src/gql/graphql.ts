@@ -152,6 +152,8 @@ export type IssueFilter = {
   label?: LabelComparator | null | undefined;
   milestone?: IdComparator | null | undefined;
   parent?: IdComparator | null | undefined;
+  /** State of the parent issue; neq and nin keep issues without a parent, a deleted parent counts as none. */
+  parentState?: IdComparator | null | undefined;
   priority?: IntComparator | null | undefined;
   project?: IdComparator | null | undefined;
   /** Words of the title and description, each matched as a prefix; an identifier (KEY-N) also matches that issue. */

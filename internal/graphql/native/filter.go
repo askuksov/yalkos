@@ -162,6 +162,9 @@ func issueFilterIn(f *IssueFilter, me uuid.UUID) (issue.Filter, error) {
 	if out.Parent, err = idCondIn("filter.parent", f.Parent.Value()); err != nil {
 		return out, err
 	}
+	if out.ParentState, err = idCondIn("filter.parentState", f.ParentState.Value()); err != nil {
+		return out, err
+	}
 	if out.Assignee, err = userCondIn(f.Assignee.Value(), me); err != nil {
 		return out, err
 	}

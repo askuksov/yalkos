@@ -19,7 +19,7 @@ import { useSelectionContext } from './selection'
 type Props = {
   issue: IssueRowFieldsFragment
   depth?: number
-  /** Nested mode: rows with sub-issues expand; flat mode shows a parent badge. */
+  /** Nested mode: rows with sub-issues expand; flat mode, and a top-level row in nested mode, shows a parent badge. */
   nested: boolean
   orderBy: IssueOrder
 }
@@ -80,7 +80,7 @@ export function IssueRow({ issue, depth = 0, nested, orderBy }: Props) {
             {progress.completed}/{progress.total}
           </span>
         )}
-        {!nested && issue.parent && (
+        {issue.parent && (!nested || depth === 0) && (
           <span className={s.badge} title={t('list.parentBadge', { identifier: issue.parent.identifier })}>
             <CornerDownRight size={12} aria-hidden />
             {issue.parent.identifier}

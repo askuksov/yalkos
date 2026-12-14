@@ -82,6 +82,9 @@ type Filter struct {
 	CompletedAt, CanceledAt          *TimeCond
 	DueDate                          *DateCond
 	HasChildren                      *bool
+	// ParentState is the state of the live parent; Neq/Nin/Null keep issues
+	// without one.
+	ParentState *IDCond
 	// Search matches words of the title and description by prefix; an
 	// identifier also matches that issue. Input without words matches all.
 	Search *string
@@ -458,6 +461,7 @@ func (f Filter) conds(w *where) {
 	w.id("i.state_id", f.State)
 	w.id("i.assignee_id", f.Assignee)
 	w.id("i.parent_id", f.Parent)
+	w.id("(SELECT ps.state_id FROM issues ps WHERE ps.id = i.parent_id AND ps.deleted_at IS NULL)", f.ParentState)
 	w.id("i.milestone_id", f.Milestone)
 	w.labels(f.Label)
 	w.types(f.Type)

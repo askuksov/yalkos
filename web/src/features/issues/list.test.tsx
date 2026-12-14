@@ -96,11 +96,33 @@ describe('issue list', () => {
     )
     renderAt('/p/YLK')
     expect(await screen.findByText('1/2')).toBeInTheDocument()
-    // Nested (default) lists top-level issues only.
-    expect(callsOf('IssueGroup').every((v) => (v.filter as { parent?: unknown }).parent !== undefined)).toBe(true)
+    // Nested (default) lists issues whose parent is in another state group, or absent.
+    expect(callsOf('IssueGroup').every((v) => {
+      const f = v.filter as { parent?: unknown; state?: { eq?: string }; parentState?: { neq?: string } }
+      return f.parent === undefined && f.state?.eq !== undefined && f.parentState?.neq === f.state.eq
+    })).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: 'Show sub-issues of YLK-1' }))
     expect(await screen.findByText('Issue 5')).toBeInTheDocument()
     expect(screen.getByText('Issue 6')).toBeInTheDocument()
+  })
+
+  it('shows the parent badge on a top-level sub-issue in nested mode', async () => {
+    const parent = issueRow(1, { state: stateOf('s-done'), subIssueProgress: { completed: 0, total: 1 } })
+    const child = todo(5, { parent: { id: 'i1', identifier: 'YLK-1' } })
+    serve(
+      withGroups({ 's-todo': [child], 's-done': [parent] }, {}, {
+        IssueChildren: () => ({ issue: { id: 'i1', children: { nodes: [child] } } }),
+      }),
+    )
+    renderAt('/p/YLK')
+    expect(await screen.findByText('Issue 5')).toBeInTheDocument()
+    // A top-level row with a parent: its parent sits in another state group.
+    const badge = screen.getByTitle('Sub-issue of YLK-1')
+    expect(badge).toHaveTextContent('YLK-1')
+    // Under the expanded parent the same issue shows no badge.
+    await userEvent.click(screen.getByRole('button', { name: 'Show sub-issues of YLK-1' }))
+    await waitFor(() => expect(screen.getAllByText('Issue 5')).toHaveLength(2))
+    expect(screen.getAllByTitle('Sub-issue of YLK-1')).toHaveLength(1)
   })
 
   it('lists matching sub-issues flat when a filter is active and on My issues', async () => {
@@ -109,6 +131,7 @@ describe('issue list', () => {
     const { unmount } = renderAt('/p/YLK?q=session')
     expect(await screen.findByText('Issue 5')).toBeInTheDocument()
     expect(callsOf('IssueGroup').every((v) => (v.filter as { parent?: unknown }).parent === undefined)).toBe(true)
+    expect(callsOf('IssueGroup').every((v) => (v.filter as { parentState?: unknown }).parentState === undefined)).toBe(true)
     // Flat rows show their parent.
     expect(screen.getByTitle('Sub-issue of YLK-1')).toBeInTheDocument()
     unmount()
@@ -118,6 +141,7 @@ describe('issue list', () => {
     renderAt('/my-issues')
     expect(await screen.findByText('Issue 5')).toBeInTheDocument()
     expect(callsOf('IssueGroup').every((v) => (v.filter as { parent?: unknown }).parent === undefined)).toBe(true)
+    expect(callsOf('IssueGroup').every((v) => (v.filter as { parentState?: unknown }).parentState === undefined)).toBe(true)
   })
 
   it('moves selection with J and K and opens with Enter', async () => {

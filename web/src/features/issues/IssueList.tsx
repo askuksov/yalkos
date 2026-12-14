@@ -56,15 +56,16 @@ export function IssueList({ scope, params, users, viewerId, empty, groupAction }
   const onCount = useCallback((id: string, n: number) => setCounts((c) => (c[id] === n ? c : { ...c, [id]: n })), [])
 
   const filtered = hasFilters(params)
-  // Nesting shows top-level issues only, so it applies to an unfiltered project
-  // list; with filters, and on My issues, matching sub-issues list flat.
+  // Nesting lists sub-issues under their parent, so it applies to an unfiltered
+  // project list; with filters, and on My issues, matching sub-issues list flat.
+  // A sub-issue whose parent is in another state (or deleted) is listed and
+  // counted at the top level of its own state group.
   // A milestone holds sub-issues of other parents too: its list is flat.
   const nested = params.nest && scope.kind === 'project' && !filtered && !scope.milestoneId
   const search = toSearch(params)
   const orderBy: IssueOrder = { field: params.order, direction: params.dir }
   const groups = useMemo((): Group[] => {
     const base = toFilter(params, today(), viewerId)
-    if (nested) base.parent = { null: true }
     if (scope.kind === 'project') {
       return [...scope.states]
         .sort((a, b) => a.position - b.position)
@@ -75,6 +76,7 @@ export function IssueList({ scope, params, users, viewerId, empty, groupAction }
           icon: <StateIcon type={st.type} color={st.color} />,
           filter: {
             ...base, project: { eq: scope.projectId }, state: { eq: st.id },
+            ...(nested ? { parentState: { neq: st.id } } : {}),
             ...(scope.milestoneId ? { milestone: { eq: scope.milestoneId } } : {}),
           },
         }))
