@@ -142,6 +142,8 @@
   min-inline-size: 0;
   min-block-size: 0;
   overflow: auto;
+  /* Keep keyboard/anchor scrolling clear of the page header and a stuck group header (36px, .groupHeader in issues.module.css). */
+  scroll-padding-block-start: calc(var(--page-header-h, 0px) + 36px);
 }
 .header {
   position: sticky;
