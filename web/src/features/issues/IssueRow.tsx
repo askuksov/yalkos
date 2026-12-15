@@ -45,7 +45,7 @@ export function IssueRow({ issue, depth = 0, nested, orderBy }: Props) {
         data-project-id={issue.project.id}
         data-project-key={issue.project.key}
         style={{ paddingInlineStart: 12 + depth * 22 }}
-        onMouseEnter={() => sel.setSelected(issue.id)}
+        onMouseEnter={(e) => sel.setSelected(issue.id, e.currentTarget)}
       >
         {sel.checkable && (
           <input

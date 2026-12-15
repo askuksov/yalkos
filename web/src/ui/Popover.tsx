@@ -34,7 +34,7 @@ export function Popover({ anchor, open, onClose, children, placement = 'bottom-s
         padding: 8,
         apply({ availableHeight, availableWidth, elements }) {
           Object.assign(elements.floating.style, {
-            maxBlockSize: `${Math.max(120, availableHeight)}px`,
+            maxBlockSize: `${Math.max(0, availableHeight)}px`,
             maxInlineSize: `${availableWidth}px`,
           })
         },

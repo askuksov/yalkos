@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
 import { isInteractive, useEscape, useHotkey } from '../../lib/hotkeys'
@@ -10,6 +10,10 @@ import { useIssuesDeleted } from './deleteIssues'
  * Keyboard selection over the rows rendered in container ([data-row-id],
  * [data-href]): J/K move, Enter opens, X toggles the checkbox, Esc clears the
  * checked set. Hover moves the same highlight (setSelected).
+ *
+ * Nested mode can render an issue twice (top level of its own state group and
+ * under its expanded parent): the selection is the issue id, and the row last
+ * reached by J/K or hover tells which copy navigation continues from.
  */
 export function useSelection(
   container: RefObject<HTMLElement | null>,
@@ -18,14 +22,22 @@ export function useSelection(
   const navigate = useNavigate()
   const [selected, setSelected] = useState<string | null>(initialSelected)
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
+  const selectedRow = useRef<HTMLElement | null>(null)
+  const select = useCallback((id: string, row?: HTMLElement) => {
+    selectedRow.current = row ?? null
+    setSelected(id)
+  }, [])
 
   const rows = () => [...(container.current?.querySelectorAll<HTMLElement>('[data-row-id]') ?? [])]
 
   const move = (delta: number) => {
     const list = rows()
     if (!list.length) return
-    const at = list.findIndex((r) => r.dataset.rowId === selected)
+    const row = selectedRow.current
+    const known = row && row.dataset.rowId === selected ? list.indexOf(row) : -1
+    const at = known >= 0 ? known : list.findIndex((r) => r.dataset.rowId === selected)
     const next = list[at < 0 ? (delta > 0 ? 0 : list.length - 1) : Math.min(Math.max(at + delta, 0), list.length - 1)]
+    selectedRow.current = next
     setSelected(next.dataset.rowId ?? null)
     next.scrollIntoView?.({ block: 'nearest' })
   }
@@ -82,5 +94,5 @@ export function useSelection(
     return () => palette.setPageTarget(null)
   })
 
-  return { selected, setSelected, checked: checkable ? checked : new Set<string>(), toggle, clear }
+  return { selected, setSelected: select, checked: checkable ? checked : new Set<string>(), toggle, clear }
 }

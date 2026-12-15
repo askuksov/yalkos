@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -50,6 +50,24 @@ describe('ui', () => {
     )
     expect(screen.getByText('content').parentElement?.style.position).toBe('fixed')
     anchor.remove()
+  })
+
+  it('popover is never taller than the room left in the window', async () => {
+    const height = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(60)
+    const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(400)
+    const anchor = document.createElement('button')
+    document.body.append(anchor)
+    render(
+      <Popover anchor={anchor} open onClose={() => {}}>
+        <span>content</span>
+      </Popover>,
+    )
+    const panel = screen.getByText('content').parentElement as HTMLElement
+    await waitFor(() => expect(panel.style.maxBlockSize).not.toBe(''))
+    expect(parseFloat(panel.style.maxBlockSize)).toBeLessThan(60)
+    anchor.remove()
+    height.mockRestore()
+    width.mockRestore()
   })
 
   it('Popover and Menu hand focus back to their button', async () => {
