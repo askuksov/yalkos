@@ -46,7 +46,8 @@ export function IssueProperties({ issue, readOnly, open, setOpen, onMove }: Prop
   const viewer = useViewer().data
   const users = useMembers().data ?? []
   const labelCat = useLabels().data
-  const allMilestones = useMilestones(open === 'milestone' ? issue.project.key : null).data ?? []
+  const milestoneList = useMilestones(open === 'milestone' ? issue.project.key : null).data
+  const allMilestones = milestoneList ?? []
   const milestones = allMilestones.filter(
     (m) => m.id === issue.milestone?.id || (m.status !== 'DONE' && m.status !== 'CANCELED'),
   )
@@ -262,8 +263,9 @@ export function IssueProperties({ issue, readOnly, open, setOpen, onMove }: Prop
               const m = milestones.find((x) => x.id === milestoneId)
               update.mutate({ id: issue.id, input: { milestoneId }, optimistic: { milestone: m ? { id: m.id, name: m.name } : null } })
             }}
+            // Hidden until the list is loaded, so a name that already exists is not offered as new.
             onCreate={
-              issue.project.archivedAt
+              issue.project.archivedAt || !milestoneList
                 ? undefined
                 : (name) => {
                     close()

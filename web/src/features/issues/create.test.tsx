@@ -277,11 +277,41 @@ describe('create issue dialog', () => {
     await userEvent.click(within(screen.getByRole('region', { name: 'Sub-issues' })).getByRole('button', { name: 'Add sub-issue' }))
     dialog = await screen.findByRole('dialog', { name: 'New issue' })
     await waitFor(() => expect(calls).toBe(2))
-    expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('No milestone')
+    // The server gives the sub-issue its parent's milestone, so the button does not claim "No milestone".
+    expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent(/^Milestone$/)
     const input = await submitTitled(dialog, 'Child')
     expect(input).toMatchObject({ parentId: 'i1' })
     expect(input).not.toHaveProperty('milestoneId')
     later.resolve({ issue: { id: 'i1', milestone: parentMilestone } })
+  })
+
+  it('shows a neutral milestone label when the parent milestone cannot be loaded', async () => {
+    serve({
+      ...onIssuePage({ id: 'm1', name: 'Bank APIs' }),
+      IssueMilestone: () => {
+        throw new Error('boom')
+      },
+    })
+    const dialog = await openSubIssue()
+    await waitFor(() => expect(callsOf('IssueMilestone').length).toBeGreaterThan(0))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent(/^Milestone$/)
+    expect(await submitTitled(dialog, 'Child')).not.toHaveProperty('milestoneId')
+  })
+
+  it('offers no create item until the milestone list has loaded', async () => {
+    const later = deferred<unknown>()
+    serve(handlers({ Milestones: () => later.promise }))
+    const dialog = await openCreate()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Milestone' }))
+    await userEvent.type(await screen.findByRole('combobox'), 'Launch')
+    expect(screen.queryByRole('option', { name: /Create milestone/ })).toBeNull()
+    later.resolve({ project: { id: 'p1', milestones } })
+    await screen.findByRole('option', { name: 'Launch' })
+    expect(screen.queryByRole('option', { name: /Create milestone/ })).toBeNull()
+    await userEvent.clear(screen.getByRole('combobox'))
+    await userEvent.type(screen.getByRole('combobox'), 'Q1')
+    expect(await screen.findByRole('option', { name: 'Create milestone "Q1"' })).toBeInTheDocument()
   })
 
   it('offers no create for the name of a finished milestone', async () => {

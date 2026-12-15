@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Labels can be set in the New issue dialog, including creating a new label from the picker.
 - A milestone can be chosen in the New issue dialog, and a new one can be created from the milestone picker there and on the issue page.
+- The GraphQL issue filter takes `parentState`, the state of the parent issue.
+
+### Changed
+
+- In the GraphQL API, `createIssue` with an explicit `milestoneId: null` now creates a sub-issue without a milestone; leaving the field out still gives it the parent's milestone.
 
 ### Fixed
 
