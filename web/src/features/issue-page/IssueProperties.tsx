@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
@@ -58,6 +58,10 @@ export function IssueProperties({ issue, readOnly, open, setOpen, onMove }: Prop
     onError: (err) => toast.show(errorMessage(err), { kind: 'error' }),
     onSettled: () => qc.invalidateQueries({ queryKey: ['milestones'] }),
   })
+  // Milestone picks per issue: a milestone created before a later pick on the
+  // same issue is not assigned over that pick when it arrives.
+  const milestonePicks = useRef(new Map<string, number>())
+  const picksOf = (id: string) => milestonePicks.current.get(id) ?? 0
   const labelActions = useIssueLabels(labelCat, { id: issue.id, type: issue.type ?? null, labels: issue.labels })
   const [anchors, setAnchors] = useState<Partial<Record<PropName, HTMLElement | null>>>({})
   const anchorRef = (p: PropName) => (el: HTMLElement | null) => {
@@ -259,6 +263,7 @@ export function IssueProperties({ issue, readOnly, open, setOpen, onMove }: Prop
             onClose={close}
             onSelect={(milestoneId) => {
               close()
+              milestonePicks.current.set(issue.id, picksOf(issue.id) + 1)
               if (milestoneId === (issue.milestone?.id ?? null)) return
               const m = milestones.find((x) => x.id === milestoneId)
               update.mutate({ id: issue.id, input: { milestoneId }, optimistic: { milestone: m ? { id: m.id, name: m.name } : null } })
@@ -270,10 +275,13 @@ export function IssueProperties({ issue, readOnly, open, setOpen, onMove }: Prop
                 : (name) => {
                     close()
                     if (createMilestone.isPending) return
+                    const issueId = issue.id
+                    const picks = picksOf(issueId)
                     createMilestone.mutate(name, {
                       onSuccess: (d) => {
+                        if (picksOf(issueId) !== picks) return
                         const id = d.createMilestone.id
-                        update.mutate({ id: issue.id, input: { milestoneId: id }, optimistic: { milestone: { id, name } } })
+                        update.mutate({ id: issueId, input: { milestoneId: id }, optimistic: { milestone: { id, name } } })
                       },
                     })
                   }

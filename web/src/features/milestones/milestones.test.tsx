@@ -238,6 +238,31 @@ describe('milestones', () => {
     await waitFor(() => expect(callsOf('UpdateIssue')).toEqual([{ id: 'i1', input: { milestoneId: 'm-new' } }]))
   })
 
+  it('keeps a milestone picked on the issue page while another one was being created', async () => {
+    const later = deferred<unknown>()
+    serve(handlers({
+      IssuePage: () => ({ issue: pageIssue(1) }),
+      CreateMilestone: () => later.promise,
+      UpdateIssue: (v: Vars) => {
+        const id = (v?.input as { milestoneId?: string } | undefined)?.milestoneId
+        return { updateIssue: { ...issueRow(1), milestone: id === 'm2' ? { id: 'm2', name: 'Launch' } : { id, name: 'Q1' } } }
+      },
+    }))
+    renderAt('/issue/YLK-1')
+    const props = await screen.findByRole('complementary', { name: 'Properties' })
+    await userEvent.click(within(props).getByTitle('Milestone'))
+    await userEvent.type(await screen.findByRole('combobox'), 'Q1')
+    await userEvent.click(await screen.findByRole('option', { name: 'Create milestone "Q1"' }))
+    await waitFor(() => expect(callsOf('CreateMilestone')).toHaveLength(1))
+    await userEvent.click(within(props).getByTitle('Milestone'))
+    await userEvent.click(await screen.findByRole('option', { name: 'Launch' }))
+    await waitFor(() => expect(callsOf('UpdateIssue')).toEqual([{ id: 'i1', input: { milestoneId: 'm2' } }]))
+    later.resolve({ createMilestone: { id: 'm-new' } })
+    await waitFor(() => expect(callsOf('Milestones').length).toBeGreaterThan(1))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(callsOf('UpdateIssue')).toEqual([{ id: 'i1', input: { milestoneId: 'm2' } }])
+  })
+
   it('offers no create item on the issue page until the milestone list has loaded', async () => {
     const later = deferred<unknown>()
     serve(handlers({ IssuePage: () => ({ issue: pageIssue(1) }), Milestones: () => later.promise }))

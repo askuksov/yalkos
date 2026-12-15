@@ -216,6 +216,29 @@ describe('create issue dialog', () => {
     expect((callsOf('CreateIssue')[0].input as Record<string, unknown>).labelIds).toEqual(['task'])
   })
 
+  it('waits for a label being created before creating the issue', async () => {
+    const later = deferred<unknown>()
+    serve(handlers({ CreateLabel: () => later.promise }))
+    const dialog = await openCreate()
+    await userEvent.type(within(dialog).getByLabelText('Title'), 'With new label')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Labels' }))
+    await userEvent.type(await screen.findByRole('combobox'), 'newone')
+    await userEvent.click(await screen.findByRole('option', { name: 'Create label "newone"' }))
+    await waitFor(() => expect(callsOf('CreateLabel')).toHaveLength(1))
+    await userEvent.keyboard('{Escape}')
+    const submit = within(dialog).getByRole('button', { name: 'Create issue' })
+    expect(submit).toBeDisabled()
+    fireEvent.click(submit)
+    fireEvent.keyDown(within(dialog).getByLabelText('Title'), { key: 'Enter', ctrlKey: true })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(callsOf('CreateIssue')).toHaveLength(0)
+    later.resolve({ createLabel: { id: 'new-label', name: 'newone', color: '#888888', description: '', isGroup: false, exclusive: false, position: 9000, parent: null, children: [] } })
+    await waitFor(() => expect(chipNames(dialog)).toEqual(['newone']))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
+    await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
+    expect((callsOf('CreateIssue')[0].input as Record<string, unknown>).labelIds).toEqual(['task', 'new-label'])
+  })
+
   it('removes a chosen label with its chip button', async () => {
     serve(handlers())
     const dialog = await openCreate()
@@ -299,6 +322,31 @@ describe('create issue dialog', () => {
     expect(await submitTitled(dialog, 'Child')).not.toHaveProperty('milestoneId')
   })
 
+  it('omits a cached parent milestone when refreshing it fails', async () => {
+    const parentMilestone = { id: 'm1', name: 'Bank APIs' }
+    let calls = 0
+    serve({
+      ...onIssuePage(parentMilestone),
+      IssueMilestone: () => {
+        if (++calls === 1) return { issue: { id: 'i1', milestone: parentMilestone } }
+        throw new Error('boom')
+      },
+    })
+    let dialog = await openSubIssue()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('Bank APIs'))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(openDialogs()).toBe(0))
+    await userEvent.click(within(screen.getByRole('region', { name: 'Sub-issues' })).getByRole('button', { name: 'Add sub-issue' }))
+    dialog = await screen.findByRole('dialog', { name: 'New issue' })
+    await waitFor(() => expect(calls).toBe(2))
+    await new Promise((r) => setTimeout(r, 50))
+    // The cached value may be stale: the server gives the sub-issue its parent's current milestone.
+    expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent(/^Milestone$/)
+    const input = await submitTitled(dialog, 'Child')
+    expect(input).toMatchObject({ parentId: 'i1' })
+    expect(input).not.toHaveProperty('milestoneId')
+  })
+
   it('offers no create item until the milestone list has loaded', async () => {
     const later = deferred<unknown>()
     serve(handlers({ Milestones: () => later.promise }))
@@ -342,6 +390,45 @@ describe('create issue dialog', () => {
     await waitFor(() => expect(callsOf('CreateMilestone')).toEqual([{ projectId: 'p1', input: { name: 'Q1' } }]))
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('Q1'))
     expect(await submitTitled(dialog, 'In Q1')).toMatchObject({ milestoneId: 'm-new' })
+  })
+
+  it('waits for a milestone being created before creating the issue', async () => {
+    const later = deferred<unknown>()
+    serve(handlers({ CreateMilestone: () => later.promise }))
+    const dialog = await openCreate()
+    await userEvent.type(within(dialog).getByLabelText('Title'), 'In Q1')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Milestone' }))
+    await userEvent.type(await screen.findByRole('combobox'), 'Q1')
+    await userEvent.click(await screen.findByRole('option', { name: 'Create milestone "Q1"' }))
+    await waitFor(() => expect(callsOf('CreateMilestone')).toHaveLength(1))
+    const submit = within(dialog).getByRole('button', { name: 'Create issue' })
+    expect(submit).toBeDisabled()
+    fireEvent.click(submit)
+    fireEvent.keyDown(within(dialog).getByLabelText('Title'), { key: 'Enter', metaKey: true })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(callsOf('CreateIssue')).toHaveLength(0)
+    later.resolve({ createMilestone: { id: 'm-new' } })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('Q1'))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }))
+    await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
+    expect(callsOf('CreateIssue')[0].input).toMatchObject({ milestoneId: 'm-new' })
+  })
+
+  it('keeps a milestone picked while another one was being created', async () => {
+    const later = deferred<unknown>()
+    serve(handlers({ CreateMilestone: () => later.promise }))
+    const dialog = await openCreate()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Milestone' }))
+    await userEvent.type(await screen.findByRole('combobox'), 'Q1')
+    await userEvent.click(await screen.findByRole('option', { name: 'Create milestone "Q1"' }))
+    await waitFor(() => expect(callsOf('CreateMilestone')).toHaveLength(1))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Milestone' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Launch' }))
+    expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('Launch')
+    later.resolve({ createMilestone: { id: 'm-new' } })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Create issue' })).toBeEnabled())
+    expect(within(dialog).getByRole('button', { name: 'Milestone' })).toHaveTextContent('Launch')
+    expect(await submitTitled(dialog, 'Launch work')).toMatchObject({ milestoneId: 'm2' })
   })
 
   it('shows an error when creating a milestone fails', async () => {

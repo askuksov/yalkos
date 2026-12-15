@@ -105,6 +105,9 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
   // undefined: not touched, so the page's or the parent's milestone applies.
   // Tagged with its project: a pick never outlives a project change.
   const [milestonePick, setMilestonePick] = useState<{ projectId: string; value: Milestone | null } | undefined>(undefined)
+  // Bumped on every milestone pick and project change: a milestone created
+  // before a later choice does not replace that choice when it arrives.
+  const milestoneChoice = useRef(0)
   const [priority, setPriority] = useState(0)
   const [assigneeId, setAssigneeId] = useState<string | null>(null)
   const [dueDate, setDueDate] = useState('')
@@ -132,9 +135,9 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
     enabled: !!parent && !pageMilestoneId && pickedMilestone === undefined,
     select: (d) => d.issue?.milestone ?? null,
   })
-  // Until the parent's milestone loads (or while a cached value refreshes) it stays undefined:
-  // omitted, the server inherits the current one.
-  const parentMilestone = parentQuery.isFetching ? undefined : parentQuery.data
+  // Until the parent's milestone loads (or while a cached value refreshes, or after a refresh
+  // failed) it stays undefined: omitted, the server inherits the current one.
+  const parentMilestone = parentQuery.isFetching || parentQuery.isError ? undefined : parentQuery.data
   const prefilledMilestone: Milestone | undefined = pageMilestoneId
     ? { id: pageMilestoneId, name: milestoneList?.find((m) => m.id === pageMilestoneId)?.name ?? '' }
     : parent
@@ -144,12 +147,16 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
   // A sub-issue whose parent's milestone is not known yet (loading, refetching or failed) gets the
   // parent's milestone from the server, so "No milestone" would be a wrong label.
   const milestoneUnknown =
-    pickedMilestone === undefined && !pageMilestoneId && !!parent && (parentQuery.isFetching || parentQuery.data === undefined)
+    pickedMilestone === undefined && !pageMilestoneId && !!parent && (parentQuery.isFetching || parentQuery.isError || parentQuery.data === undefined)
   const milestoneChoices = (milestoneList ?? []).filter((m) => m.id === milestone?.id || (m.status !== 'DONE' && m.status !== 'CANCELED'))
 
   const createMilestone = useMutation({
-    mutationFn: (v: { projectId: string; name: string }) => request(CreateMilestoneMutation, { projectId: v.projectId, input: { name: v.name } }),
-    onSuccess: (d, v) => setMilestonePick({ projectId: v.projectId, value: { id: d.createMilestone.id, name: v.name } }),
+    mutationFn: (v: { projectId: string; name: string; choice: number }) =>
+      request(CreateMilestoneMutation, { projectId: v.projectId, input: { name: v.name } }),
+    onSuccess: (d, v) => {
+      if (v.choice !== milestoneChoice.current) return
+      setMilestonePick({ projectId: v.projectId, value: { id: d.createMilestone.id, name: v.name } })
+    },
     onError: (err) => toast.show(errorMessage(err), { kind: 'error' }),
     onSettled: () => qc.invalidateQueries({ queryKey: ['milestones'] }),
   })
@@ -196,9 +203,11 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
     },
   })
 
+  // A label or milestone still being created would be missing from the issue.
+  const busy = create.isPending || uploading || createLabel.isPending || createMilestone.isPending
   const submit = (e?: FormEvent) => {
     e?.preventDefault()
-    if (create.isPending || uploading) return
+    if (busy) return
     if (!projectId && !parent) {
       setErrors({ form: t('create.chooseProject') })
       return
@@ -348,6 +357,7 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
               setStateId(undefined)
               setParent(null)
               setMilestonePick(undefined)
+              milestoneChoice.current++
               close()
             }}
             placeholder={t('create.project')}
@@ -397,6 +407,7 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
             onClose={close}
             onSelect={(id) => {
               const m = milestoneChoices.find((x) => x.id === id)
+              milestoneChoice.current++
               setMilestonePick({ projectId, value: m ? { id: m.id, name: m.name } : null })
               close()
             }}
@@ -405,7 +416,7 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
               project && !project.archivedAt && milestoneList
                 ? (name) => {
                     close()
-                    if (!createMilestone.isPending) createMilestone.mutate({ projectId, name })
+                    if (!createMilestone.isPending) createMilestone.mutate({ projectId, name, choice: milestoneChoice.current })
                   }
                 : undefined
             }
@@ -456,7 +467,7 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
           <input type="checkbox" checked={createMore} onChange={(e) => setCreateMore(e.target.checked)} />
           {t('create.createMore')}
         </label>
-        <Button type="submit" variant="primary" disabled={create.isPending || uploading}>
+        <Button type="submit" variant="primary" disabled={busy}>
           {t('create.submit')}
         </Button>
       </div>

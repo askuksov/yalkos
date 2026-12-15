@@ -2,7 +2,8 @@ import { createContext, useContext } from 'react'
 
 export type SelectionApi = {
   selected: string | null
-  setSelected: (id: string) => void
+  /** row: the rendered row that was hovered, when the issue may appear twice. */
+  setSelected: (id: string, row?: HTMLElement) => void
   checked: ReadonlySet<string>
   toggle: (id: string) => void
   checkable: boolean

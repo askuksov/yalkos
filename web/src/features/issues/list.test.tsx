@@ -148,6 +148,32 @@ describe('issue list', () => {
     expect(within(dialog).queryByRole('option', { name: 'Delete 2 issues' })).not.toBeInTheDocument()
   })
 
+  it('moves J past the second copy of an issue that nested mode renders twice', async () => {
+    const parent = issueRow(1, { state: stateOf('s-done'), subIssueProgress: { completed: 0, total: 1 } })
+    const child = todo(5, { parent: { id: 'i1', identifier: 'YLK-1' } })
+    const after = issueRow(7, { state: stateOf('s-done') })
+    serve(
+      withGroups({ 's-todo': [child], 's-done': [parent, after] }, {}, {
+        IssueChildren: () => ({ issue: { id: 'i1', children: { nodes: [child] } } }),
+      }),
+    )
+    renderAt('/p/YLK')
+    await screen.findByText('Issue 7')
+    await userEvent.click(screen.getByRole('button', { name: 'Show sub-issues of YLK-1' }))
+    await waitFor(() => expect(screen.getAllByText('Issue 5')).toHaveLength(2))
+    const row = (n: number) => screen.getByRole('link', { name: new RegExp(`Issue ${n}\\b`) }).closest('[data-row-id]')
+    // Rows: Issue 5 (Todo), Issue 1, Issue 5 (under Issue 1), Issue 7 (Done). Start at the parent.
+    await userEvent.hover(row(1) as HTMLElement)
+    expect(row(1)).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(document.body, { key: 'j', code: 'KeyJ' })
+    fireEvent.keyDown(document.body, { key: 'j', code: 'KeyJ' })
+    expect(row(7)).toHaveAttribute('aria-selected', 'true')
+    // And back up through the copy under the parent to the parent.
+    fireEvent.keyDown(document.body, { key: 'k', code: 'KeyK' })
+    fireEvent.keyDown(document.body, { key: 'k', code: 'KeyK' })
+    expect(row(1)).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('lists matching sub-issues flat when a filter is active and on My issues', async () => {
     const child = todo(5, { parent: { id: 'i1', identifier: 'YLK-1' } })
     serve(withGroups({ 's-todo': [child] }))
