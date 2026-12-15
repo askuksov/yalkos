@@ -125,6 +125,29 @@ describe('issue list', () => {
     expect(screen.getAllByTitle('Sub-issue of YLK-1')).toHaveLength(1)
   })
 
+  it('counts an issue once for the palette when nested mode renders it twice', async () => {
+    const parent = issueRow(1, { state: stateOf('s-done'), subIssueProgress: { completed: 0, total: 1 } })
+    const child = todo(5, { parent: { id: 'i1', identifier: 'YLK-1' } })
+    serve(
+      withGroups({ 's-todo': [child], 's-done': [parent] }, {}, {
+        IssueChildren: () => ({ issue: { id: 'i1', children: { nodes: [child] } } }),
+      }),
+    )
+    renderAt('/p/YLK')
+    await screen.findByText('Issue 5')
+    await userEvent.click(screen.getByRole('button', { name: 'Show sub-issues of YLK-1' }))
+    await waitFor(() => expect(screen.getAllByText('Issue 5')).toHaveLength(2))
+    // The first row is the top-level child; check it, then open the palette.
+    fireEvent.keyDown(document.body, { key: 'j', code: 'KeyJ' })
+    fireEvent.keyDown(document.body, { key: 'x', code: 'KeyX' })
+    await screen.findByRole('toolbar', { name: '1 selected' })
+    fireEvent.keyDown(document.body, { key: 'k', code: 'KeyK', ctrlKey: true })
+    const dialog = await screen.findByRole('dialog', { name: 'Command palette' })
+    await userEvent.click(await within(dialog).findByRole('option', { name: 'Delete' }))
+    expect(await within(dialog).findByRole('option', { name: 'Delete 1 issue' })).toBeInTheDocument()
+    expect(within(dialog).queryByRole('option', { name: 'Delete 2 issues' })).not.toBeInTheDocument()
+  })
+
   it('lists matching sub-issues flat when a filter is active and on My issues', async () => {
     const child = todo(5, { parent: { id: 'i1', identifier: 'YLK-1' } })
     serve(withGroups({ 's-todo': [child] }))

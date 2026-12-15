@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { conn, issueRow, labelsData, milestone, owner, pageIssue, project, signedInAs, timeline } from '../../test/fixtures'
 import { renderAt } from '../../test/render'
-import { callsOf, mocked, serve } from '../../test/serve'
+import { callsOf, deferred, mocked, serve } from '../../test/serve'
 import { ToastProvider } from '../../ui/Toast'
 import { MilestonePicker } from './MilestonePicker'
 import { useMilestoneReorder } from './useMilestoneReorder'
@@ -236,6 +236,19 @@ describe('milestones', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Create milestone "Q1"' }))
     await waitFor(() => expect(callsOf('CreateMilestone')).toEqual([{ projectId: 'p1', input: { name: 'Q1' } }]))
     await waitFor(() => expect(callsOf('UpdateIssue')).toEqual([{ id: 'i1', input: { milestoneId: 'm-new' } }]))
+  })
+
+  it('offers no create item on the issue page until the milestone list has loaded', async () => {
+    const later = deferred<unknown>()
+    serve(handlers({ IssuePage: () => ({ issue: pageIssue(1) }), Milestones: () => later.promise }))
+    renderAt('/issue/YLK-1')
+    const props = await screen.findByRole('complementary', { name: 'Properties' })
+    await userEvent.click(within(props).getByTitle('Milestone'))
+    await userEvent.type(await screen.findByRole('combobox'), 'Launch')
+    expect(screen.queryByRole('option', { name: /Create milestone/ })).toBeNull()
+    later.resolve({ project: { id: 'p1', milestones: [bank, launch] } })
+    await screen.findByRole('option', { name: 'Launch' })
+    expect(screen.queryByRole('option', { name: /Create milestone/ })).toBeNull()
   })
 
   it('reorders milestones by drag end', async () => {

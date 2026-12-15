@@ -141,6 +141,10 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
       ? (parentMilestone ?? undefined)
       : undefined
   const milestone = pickedMilestone !== undefined ? pickedMilestone : prefilledMilestone
+  // A sub-issue whose parent's milestone is not known yet (loading, refetching or failed) gets the
+  // parent's milestone from the server, so "No milestone" would be a wrong label.
+  const milestoneUnknown =
+    pickedMilestone === undefined && !pageMilestoneId && !!parent && (parentQuery.isFetching || parentQuery.data === undefined)
   const milestoneChoices = (milestoneList ?? []).filter((m) => m.id === milestone?.id || (m.status !== 'DONE' && m.status !== 'CANCELED'))
 
   const createMilestone = useMutation({
@@ -299,7 +303,7 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
         ))}
         {projectId && (
           <Button size="sm" aria-label={t('create.milestone')} icon={<Target size={14} aria-hidden />} onClick={opener('milestone')}>
-            {milestone ? milestone.name || t('create.milestone') : t('milestones.none')}
+            {milestone ? milestone.name || t('create.milestone') : milestoneUnknown ? t('create.milestone') : t('milestones.none')}
           </Button>
         )}
         <Button size="sm" aria-label={t('create.priority')} icon={<PriorityIcon priority={priority} decorative />} onClick={opener('priority')}>
@@ -397,7 +401,8 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
               close()
             }}
             onCreate={
-              project && !project.archivedAt
+              // Hidden until the list is loaded, so a name that already exists is not offered as new.
+              project && !project.archivedAt && milestoneList
                 ? (name) => {
                     close()
                     if (!createMilestone.isPending) createMilestone.mutate({ projectId, name })
