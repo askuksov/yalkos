@@ -239,6 +239,32 @@ describe('create issue dialog', () => {
     expect((callsOf('CreateIssue')[0].input as Record<string, unknown>).labelIds).toEqual(['task', 'new-label'])
   })
 
+  it('locks the properties while the issue is being saved', async () => {
+    const later = deferred<unknown>()
+    serve(handlers({ CreateIssue: () => later.promise }))
+    const dialog = await openCreate()
+    await pickLabels(dialog, 'Performance')
+    await userEvent.type(within(dialog).getByLabelText('Title'), 'Saving')
+    // A picker left open when saving starts is closed.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Labels' }))
+    await screen.findByRole('combobox')
+    fireEvent.keyDown(within(dialog).getByLabelText('Title'), { key: 'Enter', ctrlKey: true })
+    await waitFor(() => expect(callsOf('CreateIssue')).toHaveLength(1))
+    await waitFor(() => expect(screen.queryByRole('combobox')).not.toBeInTheDocument())
+    for (const name of ['State', 'Type', 'Labels', 'Milestone', 'Priority', 'Assignee', 'Parent', 'Remove label Performance']) {
+      expect(within(dialog).getByRole('button', { name })).toBeDisabled()
+    }
+    expect(within(dialog).getByLabelText('Due date')).toBeDisabled()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Labels' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Milestone' }))
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(callsOf('CreateLabel')).toHaveLength(0)
+    expect(callsOf('CreateMilestone')).toHaveLength(0)
+    later.resolve({ createIssue: { id: 'i3', identifier: 'YLK-3', project: { id: 'p1' } } })
+    expect(await screen.findByText('YLK-3 created')).toBeInTheDocument()
+    await waitFor(() => expect(openDialogs()).toBe(0))
+  })
+
   it('removes a chosen label with its chip button', async () => {
     serve(handlers())
     const dialog = await openCreate()
