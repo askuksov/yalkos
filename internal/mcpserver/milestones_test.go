@@ -28,10 +28,10 @@ func TestCreateMilestone(t *testing.T) {
 	e := newEnv(t)
 	e.project(t, "YLK", "App")
 	got, _ := e.milestoneCall(t, "create_milestone", map[string]any{
-		"project": "ylk", "name": "Bank APIs", "description": "Sync banks", "targetDate": "2026-12-15", "lead": "me",
+		"project": "ylk", "name": "Bank APIs", "description": "Sync banks", "targetDate": "2099-12-15", "lead": "me",
 	})
 	if got.ID == "" || got.Name != "Bank APIs" || got.Status != "planned" || !got.StatusAutomatic || got.Progress.Total != 0 ||
-		got.TargetDate != "2026-12-15" || got.Lead != "Owner" || got.Description != "Sync banks" ||
+		got.TargetDate != "2099-12-15" || got.Lead != "Owner" || got.Description != "Sync banks" ||
 		got.URL != "http://yalkos.test/p/YLK/milestones/"+got.ID || got.Overdue {
 		t.Errorf("created = %+v", got)
 	}
@@ -100,7 +100,7 @@ func TestCreateMilestoneLead(t *testing.T) {
 func TestUpdateMilestone(t *testing.T) {
 	e := newEnv(t)
 	p := e.project(t, "YLK", "App")
-	created, _ := e.milestoneCall(t, "create_milestone", map[string]any{"project": "YLK", "name": "Bank APIs", "targetDate": "2026-12-15", "lead": "me"})
+	created, _ := e.milestoneCall(t, "create_milestone", map[string]any{"project": "YLK", "name": "Bank APIs", "targetDate": "2099-12-15", "lead": "me"})
 	e.issue(t, issue.CreateInput{ProjectID: &p.ID, Title: "work", MilestoneID: uuidPtr(t, created.ID)})
 
 	got, _ := e.milestoneCall(t, "update_milestone", map[string]any{"project": "YLK", "milestone": "bank apis", "status": "canceled"})
