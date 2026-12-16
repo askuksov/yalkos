@@ -204,7 +204,9 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
   })
 
   // A label or milestone still being created would be missing from the issue.
-  const busy = create.isPending || uploading || createLabel.isPending || createMilestone.isPending
+  // Once the issue is being saved, its properties are fixed: nothing picked or created later would be in it.
+  const saving = create.isPending
+  const busy = saving || uploading || createLabel.isPending || createMilestone.isPending
   const submit = (e?: FormEvent) => {
     e?.preventDefault()
     if (busy) return
@@ -224,6 +226,7 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
     if (priority) input.priority = priority
     if (assigneeId) input.assigneeId = assigneeId
     if (dueDate) input.dueDate = dueDate
+    setOpen(null)
     create.mutate(input)
   }
 
@@ -283,59 +286,59 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
 
       <div className={s.props}>
         {!opts.projectId && !opts.parentId && (
-          <Button size="sm" icon={<FolderKanban size={14} aria-hidden />} aria-label={t('create.project')} onClick={opener('project')}>
+          <Button size="sm" icon={<FolderKanban size={14} aria-hidden />} aria-label={t('create.project')} disabled={saving} onClick={opener('project')}>
             {project ? project.key : t('create.chooseProject')}
           </Button>
         )}
         {project && (
-          <Button size="sm" aria-label={t('create.state')} icon={state && <StateIcon type={state.type} color={state.color} />} onClick={opener('state')}>
+          <Button size="sm" aria-label={t('create.state')} icon={state && <StateIcon type={state.type} color={state.color} />} disabled={saving} onClick={opener('state')}>
             {state?.name}
           </Button>
         )}
         {labels && (
-          <Button size="sm" aria-label={t('create.type')} icon={typeLabel && <span className={ls.dot} style={{ background: typeLabel.color }} aria-hidden />} onClick={opener('type')}>
+          <Button size="sm" aria-label={t('create.type')} icon={typeLabel && <span className={ls.dot} style={{ background: typeLabel.color }} aria-hidden />} disabled={saving} onClick={opener('type')}>
             {typeLabel ? typeLabel.name : t('labels.noType')}
           </Button>
         )}
         {labels && (
-          <Button size="sm" aria-label={t('create.labels')} icon={<Tag size={14} aria-hidden />} onClick={opener('labels')}>
+          <Button size="sm" aria-label={t('create.labels')} icon={<Tag size={14} aria-hidden />} disabled={saving} onClick={opener('labels')}>
             {t('create.labels')}
           </Button>
         )}
         {chosenLabels.map((l) => (
           <span key={l.id} className={s.labelItem}>
             <Chip label={l} />
-            <button type="button" className={s.chipRemove} aria-label={t('create.removeLabel', { name: l.name })} onClick={() => setChosenLabels((cur) => cur.filter((x) => x.id !== l.id))}>
+            <button type="button" className={s.chipRemove} aria-label={t('create.removeLabel', { name: l.name })} disabled={saving} onClick={() => setChosenLabels((cur) => cur.filter((x) => x.id !== l.id))}>
               <X size={12} aria-hidden />
             </button>
           </span>
         ))}
         {projectId && (
-          <Button size="sm" aria-label={t('create.milestone')} icon={<Target size={14} aria-hidden />} onClick={opener('milestone')}>
+          <Button size="sm" aria-label={t('create.milestone')} icon={<Target size={14} aria-hidden />} disabled={saving} onClick={opener('milestone')}>
             {milestone ? milestone.name || t('create.milestone') : milestoneUnknown ? t('create.milestone') : t('milestones.none')}
           </Button>
         )}
-        <Button size="sm" aria-label={t('create.priority')} icon={<PriorityIcon priority={priority} decorative />} onClick={opener('priority')}>
+        <Button size="sm" aria-label={t('create.priority')} icon={<PriorityIcon priority={priority} decorative />} disabled={saving} onClick={opener('priority')}>
           {t(`common:priority.${priorityKey(priority)}`)}
         </Button>
-        <Button size="sm" aria-label={t('create.assignee')} icon={assignee && <Avatar id={assignee.id} name={assignee.name} size={16} decorative />} onClick={opener('assignee')}>
+        <Button size="sm" aria-label={t('create.assignee')} icon={assignee && <Avatar id={assignee.id} name={assignee.name} size={16} decorative />} disabled={saving} onClick={opener('assignee')}>
           {assignee ? assignee.name : t('common:pickers.noAssignee')}
         </Button>
         <span className={s.dateField}>
           <CalendarDays size={14} aria-hidden />
-          <input type="date" aria-label={t('create.dueDate')} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+          <input type="date" aria-label={t('create.dueDate')} value={dueDate} disabled={saving} onChange={(e) => setDueDate(e.target.value)} />
         </span>
         {parent ? (
           <span className={s.chip}>
             <CornerDownRight size={12} aria-hidden />
             <span className={s.chipText}>{t('create.subIssueOf', { identifier: parent.identifier })}</span>
-            <button type="button" className={s.chipRemove} aria-label={t('create.removeParent')} onClick={() => setParent(null)}>
+            <button type="button" className={s.chipRemove} aria-label={t('create.removeParent')} disabled={saving} onClick={() => setParent(null)}>
               <X size={12} aria-hidden />
             </button>
           </span>
         ) : (
           projectId && (
-            <Button size="sm" icon={<CornerDownRight size={14} aria-hidden />} onClick={opener('parent')}>
+            <Button size="sm" icon={<CornerDownRight size={14} aria-hidden />} disabled={saving} onClick={opener('parent')}>
               {t('create.parent')}
             </Button>
           )
@@ -394,7 +397,7 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
               setChosenLabels((cur) => (on ? withLabel(labels, cur, label) : cur.filter((l) => l.id !== label.id)))
             }
             onCreate={(name) => {
-              if (!createLabel.isPending) createLabel.mutate(name)
+              if (!saving && !createLabel.isPending) createLabel.mutate(name)
             }}
             onClose={close}
           />
@@ -416,7 +419,7 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
               project && !project.archivedAt && milestoneList
                 ? (name) => {
                     close()
-                    if (!createMilestone.isPending) createMilestone.mutate({ projectId, name, choice: milestoneChoice.current })
+                    if (!saving && !createMilestone.isPending) createMilestone.mutate({ projectId, name, choice: milestoneChoice.current })
                   }
                 : undefined
             }
