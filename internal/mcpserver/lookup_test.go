@@ -86,7 +86,7 @@ func TestListMilestones(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	p := e.project(t, "YLK", "App")
-	target := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	target := time.Date(2099, 12, 15, 0, 0, 0, 0, time.UTC)
 	a := e.milestone(t, p, milestone.CreateInput{Name: "Bank APIs", Description: "Sync banks", TargetDate: &target, LeadID: &e.users.Admin.ID})
 	b := e.milestone(t, p, milestone.CreateInput{Name: "Old"})
 	done := milestone.Done
@@ -97,7 +97,7 @@ func TestListMilestones(t *testing.T) {
 	e.issue(t, issue.CreateInput{ProjectID: &p.ID, Title: "one", MilestoneID: &a.ID, StateID: &doneState})
 	e.issue(t, issue.CreateInput{ProjectID: &p.ID, Title: "two", MilestoneID: &a.ID})
 
-	want := `{"project":"YLK","milestones":[{"id":"` + a.ID.String() + `","name":"Bank APIs","status":"in_progress","statusAutomatic":true,"progress":{"completed":1,"total":2},"targetDate":"2026-12-15","overdue":false,"lead":"` + e.users.Admin.Name + `","description":"Sync banks","url":"http://yalkos.test/p/YLK/milestones/` + a.ID.String() + `"}]}`
+	want := `{"project":"YLK","milestones":[{"id":"` + a.ID.String() + `","name":"Bank APIs","status":"in_progress","statusAutomatic":true,"progress":{"completed":1,"total":2},"targetDate":"2099-12-15","overdue":false,"lead":"` + e.users.Admin.Name + `","description":"Sync banks","url":"http://yalkos.test/p/YLK/milestones/` + a.ID.String() + `"}]}`
 	if got := e.ok(t, "list_milestones", map[string]any{"project": "YLK"}); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
