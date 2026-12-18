@@ -55,6 +55,8 @@ type Envelope struct {
 type Sub struct {
 	// C delivers events in order. It is closed when the subscription ends: by
 	// Close, by Hub.Close, or after a reset when the subscriber fell behind.
+	// The subscription counts against the user's streams until Close, even
+	// after C is closed: the stream that holds it is still open until then.
 	C <-chan Envelope
 	// Replay are the events after the resume point, oldest first, to be sent
 	// before those from C.
@@ -62,18 +64,31 @@ type Sub struct {
 	// Reset tells that the resume point is unknown or too old: the subscriber
 	// must reload everything.
 	Reset bool
+	// Seq is the latest number taken when the subscription opened: the events
+	// from C come after it.
+	Seq uint64
 
-	hub  *Hub
-	user uuid.UUID
-	c    chan Envelope
-	done bool // guarded by hub.mu
+	hub      *Hub
+	user     uuid.UUID
+	c        chan Envelope
+	done     bool // C is closed; guarded by hub.mu
+	released bool // no longer counted; guarded by hub.mu
 }
 
-// Close ends the subscription; it is safe to call more than once.
+// Close ends the subscription and gives its place back; it is safe to call
+// more than once.
 func (s *Sub) Close() {
 	s.hub.mu.Lock()
 	defer s.hub.mu.Unlock()
 	s.hub.drop(s)
+	if s.released {
+		return
+	}
+	s.released = true
+	s.hub.streams[s.user]--
+	if s.hub.streams[s.user] <= 0 {
+		delete(s.hub.streams, s.user)
+	}
 }
 
 // Hub listens for the events committed to the database, numbers them, keeps
@@ -258,7 +273,7 @@ func (h *Hub) Subscribe(user uuid.UUID, after string) (*Sub, error) {
 		return nil, ErrTooManyStreams
 	}
 	c := make(chan Envelope, subBuffer)
-	s := &Sub{C: c, hub: h, user: user, c: c}
+	s := &Sub{C: c, Seq: h.seq, hub: h, user: user, c: c}
 	if after != "" {
 		if seq, ok := h.resumable(after); ok {
 			s.Replay = h.ring.last(int(h.seq - seq))
@@ -344,17 +359,14 @@ func (h *Hub) resetEnvelope() Envelope {
 	return Envelope{Seq: h.seq, Event: e, Data: data}
 }
 
-// drop ends s once. h.mu must be held.
+// drop stops delivering to s once; its place is given back by Close.
+// h.mu must be held.
 func (h *Hub) drop(s *Sub) {
 	if s.done {
 		return
 	}
 	s.done = true
 	delete(h.subs, s)
-	h.streams[s.user]--
-	if h.streams[s.user] <= 0 {
-		delete(h.streams, s.user)
-	}
 	close(s.c)
 }
 
