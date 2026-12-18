@@ -49,6 +49,9 @@ type Writer struct {
 	names map[string]string
 	// labels maps a LabelPlan key to its Yalkos label.
 	labels map[string]uuid.UUID
+	// wrote is set once a transaction of the writer commits; a transaction
+	// that found nothing new to write counts too.
+	wrote bool
 }
 
 // NewWriter returns a writer for the import source with id source (an
@@ -119,6 +122,7 @@ func (w *Writer) inTx(ctx context.Context, ex *Existing, fn func(tx *q.Queries, 
 	if err != nil {
 		return err
 	}
+	w.wrote = true
 	for _, m := range added {
 		ex.Map[m.kind][m.planeID] = m.target
 	}

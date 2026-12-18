@@ -98,10 +98,15 @@ func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error 
 	if len(events) == 0 {
 		return errors.New("payload has no events")
 	}
+	touched := s.newLiveTargets()
 	for _, ev := range events {
-		if err := s.applyEvent(ctx, tx, e.ConnectionID, p, ev, now); err != nil {
+		if err := s.applyEvent(ctx, tx, e.ConnectionID, p, ev, now, touched); err != nil {
 			return err
 		}
+	}
+	// The provider's name is the channel: a git change has no user.
+	if err := touched.publish(ctx, tx, s.live, e.Provider); err != nil {
+		return err
 	}
 	// The log names the repository of the first event.
 	repoName := cleanText(events[0].Repo.FullName, maxTitle)
@@ -109,8 +114,9 @@ func (s *Service) apply(ctx context.Context, tx *q.Queries, id uuid.UUID) error 
 }
 
 // applyEvent stores one parsed event of a connection; now is the time of the
-// whole apply.
-func (s *Service) applyEvent(ctx context.Context, tx *q.Queries, connID uuid.UUID, p githost.Provider, ev githost.Event, now time.Time) error {
+// whole apply. The issues and milestones linked to what it touches, before
+// and after, go into touched.
+func (s *Service) applyEvent(ctx context.Context, tx *q.Queries, connID uuid.UUID, p githost.Provider, ev githost.Event, now time.Time, touched *liveTargets) error {
 	repoID, err := tx.UpsertGitRepository(ctx, q.UpsertGitRepositoryParams{
 		ConnectionID: connID, ExternalID: cleanText(ev.Repo.ExternalID, maxTitle), FullName: cleanText(ev.Repo.FullName, maxTitle),
 		Url: cleanText(ev.Repo.URL, maxText), Now: now,
@@ -119,6 +125,19 @@ func (s *Service) applyEvent(ctx context.Context, tx *q.Queries, connID uuid.UUI
 		return fmt.Errorf("upsert repository: %w", err)
 	}
 	a := applier{s: s, tx: tx, repo: repoID, repoURL: ev.Repo.URL, provider: p, now: now}
+	objects := liveParams(repoID, ev)
+	if err := touched.add(ctx, tx, objects); err != nil {
+		return err
+	}
+	if err := a.store(ctx, ev); err != nil {
+		return err
+	}
+	return touched.add(ctx, tx, objects)
+}
+
+// store writes one parsed event into the repository of a.
+func (a applier) store(ctx context.Context, ev githost.Event) error {
+	tx, repoID, now := a.tx, a.repo, a.now
 	switch ev.Kind {
 	case githost.KindPush, githost.KindBranchCreate:
 		return a.push(ctx, ev)

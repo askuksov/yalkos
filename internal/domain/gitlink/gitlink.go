@@ -15,6 +15,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/kit"
+	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/ratelimit"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
@@ -51,6 +52,7 @@ type Service struct {
 	rejected *ratelimit.Limiter
 	pings    *ratelimit.Limiter
 	limited  *ratelimit.Limiter
+	live     live.Publisher
 }
 
 // New builds the service.
@@ -79,6 +81,11 @@ func New(pool *pgxpool.Pool, o Options) *Service {
 // SetQueue sets the job queue after construction (the queue's worker needs the
 // service first).
 func (s *Service) SetQueue(queue Inserter) { s.opts.Queue = queue }
+
+// SetLive sends a live event to p for every issue and milestone whose git
+// objects an applied event changes, inside the apply's transaction; nil (the
+// default) sends nothing.
+func (s *Service) SetLive(p live.Publisher) { s.live = p }
 
 var errNotFound = kit.NotFoundError{Entity: "GitConnection"}
 
