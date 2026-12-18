@@ -96,6 +96,13 @@
 .spacer {
   flex: 1;
 }
+.liveNote {
+  margin: 0;
+  padding-block: var(--space-1);
+  padding-inline: var(--space-2);
+  color: var(--fg-muted);
+  font-size: var(--font-size-small);
+}
 .userRow {
   display: flex;
   align-items: center;
