@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -9,7 +10,15 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
+
+	"github.com/askuksov/yalkos/db"
+	"github.com/askuksov/yalkos/internal/authn"
+	"github.com/askuksov/yalkos/internal/config"
+	"github.com/askuksov/yalkos/internal/domain/account"
+	"github.com/askuksov/yalkos/internal/store"
+	"github.com/askuksov/yalkos/internal/testdb"
 )
 
 func TestNewServerTimeouts(t *testing.T) {
@@ -73,5 +82,72 @@ func TestStopQueueNamesQueue(t *testing.T) {
 	out := logs.String()
 	if strings.Count(out, "queue=email") != 2 || strings.Contains(out, "delivery") {
 		t.Fatalf("logs do not name the email queue on both lines:\n%s", out)
+	}
+}
+
+// An open event stream does not hold up shutdown: it ends, and Run returns
+// well before the shutdown timeout.
+func TestShutdownEndsEventStreams(t *testing.T) {
+	url, pool := testdb.New(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := store.Migrate(ctx, pool, db.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	accounts := account.New(pool, time.Now, "http://localhost:8080")
+	if err := accounts.RefreshSetupCode(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := accounts.Setup(ctx, account.SetupInput{Code: accounts.SetupCode(), WorkspaceName: "W", Name: "O",
+		Email: "o@example.com", Password: "owner-password"}, "127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	addrCh := make(chan string, 1)
+	errCh := make(chan error, 1)
+	cfg := config.Config{DatabaseURL: url, ListenAddr: "127.0.0.1:0", DataDir: t.TempDir()}
+	go func() { errCh <- Run(ctx, cfg, fstest.MapFS{}, logger, func(a string) { addrCh <- a }) }()
+	var addr string
+	select {
+	case addr = <-addrCh:
+	case err := <-errCh:
+		t.Fatalf("Run: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("not listening within 5s")
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, "http://"+addr+"/api/events", nil)
+	req.AddCookie(&http.Cookie{Name: authn.CookieName, Value: token})
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("GET /api/events = %d %v", resp.StatusCode, resp.Header)
+	}
+	body := bufio.NewReader(resp.Body)
+	if line, err := body.ReadString('\n'); err != nil || line != "event: hello\n" {
+		t.Fatalf("first line = %q, %v", line, err)
+	}
+
+	began := time.Now()
+	cancel()
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("Run = %v, want nil", err)
+		}
+		if d := time.Since(began); d >= shutdownTimeout {
+			t.Fatalf("Run took %v to stop", d)
+		}
+	case <-time.After(shutdownTimeout):
+		t.Fatal("Run did not stop within the shutdown timeout")
+	}
+	// The stream has ended.
+	if _, err := io.Copy(io.Discard, body); err != nil {
+		t.Fatalf("stream ended with %v", err)
 	}
 }

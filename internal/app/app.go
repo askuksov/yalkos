@@ -45,12 +45,16 @@ import (
 	"github.com/askuksov/yalkos/internal/mcpserver"
 	"github.com/askuksov/yalkos/internal/ratelimit"
 	"github.com/askuksov/yalkos/internal/store"
+	"github.com/askuksov/yalkos/internal/store/q"
 	"github.com/askuksov/yalkos/internal/webhook/delivery"
 	"github.com/askuksov/yalkos/internal/webhook/linearpayload"
 )
 
 const (
 	shutdownTimeout = 10 * time.Second
+	// liveListenApp names the database connection that listens for live
+	// events, so that it can be told apart from the pool's.
+	liveListenApp = "yalkos-live-listen"
 	// queueSoftStop is how long running deliveries get to finish at shutdown;
 	// a hard stop follows, which cancels them for up to queueHardStop.
 	// Recording an attempt's outcome may take up to 3 s more, and the pool
@@ -142,6 +146,26 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	comments.SetEmitter(emit)
 	labels.SetEmitter(emit)
 	milestones.SetEmitter(emit)
+	// One connection listens for the live events and hands them to the open
+	// streams; Close at shutdown ends the streams.
+	hub := live.NewHub(func(ctx context.Context) (*pgx.Conn, error) {
+		c, err := pgx.ParseConfig(cfg.DatabaseURL)
+		if err != nil {
+			return nil, err
+		}
+		c.RuntimeParams["application_name"] = liveListenApp
+		return pgx.ConnectConfig(ctx, c)
+	}, live.NewNames(q.New(pool)), logger)
+	hubDone := make(chan struct{})
+	go func() {
+		defer close(hubDone)
+		hub.Run(ctx)
+	}()
+	// Whatever path leaves Run, the hub stops before the pool closes.
+	defer func() {
+		hub.Close()
+		<-hubDone
+	}()
 	// At start and then hourly, deliveries whose job is gone are failed, and
 	// finished deliveries beyond the newest 50 per webhook are removed. Every
 	// minute in between, deliveries whose job River rescued and discarded are
@@ -223,6 +247,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		Auth:        func(h http.Handler) http.Handler { return authenticate(limit(h)) },
 		Attachments: attachments,
 		Git:         gits,
+		Events:      live.Handler(hub, accounts, live.Heartbeat, logger),
 	})
 
 	// The queue runs on a context that a shutdown signal does not cancel:
@@ -252,6 +277,8 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		return fmt.Errorf("listen on %s: %w", cfg.ListenAddr, err)
 	}
 	srv := newServer(router)
+	// Event streams never go idle: they end when the hub closes.
+	srv.RegisterOnShutdown(hub.Close)
 	addr := ln.Addr().String()
 	logger.Info("listening", slog.String("addr", addr))
 	if onListen != nil {

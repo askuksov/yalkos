@@ -1,5 +1,5 @@
 // Package httpapi wires HTTP routes: health checks, both GraphQL endpoints,
-// file uploads and downloads, and the web UI.
+// file uploads and downloads, the live event stream, and the web UI.
 package httpapi
 
 import (
@@ -38,6 +38,9 @@ type Deps struct {
 	BaseURL *url.URL
 	// Git receives webhooks of git hostings on /api/git/{id} (nil = no endpoint).
 	Git GitReceiver
+	// Events serves GET /api/events, the live event stream of signed-in
+	// browsers; it is wrapped by Auth (nil = no endpoint).
+	Events http.Handler
 }
 
 // NewRouter returns the root HTTP handler.
@@ -59,6 +62,9 @@ func NewRouter(d Deps) http.Handler {
 	}
 	if d.Git != nil {
 		mux.Handle("/api/git/{id}", gitHook(d.Git, d.Logger))
+	}
+	if d.Events != nil {
+		mux.Handle("GET /api/events", authWrap(d.Events))
 	}
 	notFound := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})

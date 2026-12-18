@@ -230,8 +230,8 @@ func TestHubResume(t *testing.T) {
 	h.waitSeq(t, 3)
 
 	s := subscribe(t, h.Hub, uuid.New(), h.Epoch()+":1")
-	if s.Reset || fmt.Sprint(seqs(s.Replay)) != "[2 3]" {
-		t.Errorf("reset %v, replay %v", s.Reset, seqs(s.Replay))
+	if s.Reset || fmt.Sprint(seqs(s.Replay)) != "[2 3]" || s.Seq != 3 {
+		t.Errorf("reset %v, replay %v, seq %d", s.Reset, seqs(s.Replay), s.Seq)
 	}
 	for _, e := range s.Replay {
 		if e.Event.Kind != live.KindLabel || len(e.Data) == 0 {
@@ -245,8 +245,8 @@ func TestHubResume(t *testing.T) {
 	}
 
 	s = subscribe(t, h.Hub, uuid.New(), h.Epoch()+":4")
-	if s.Reset || len(s.Replay) != 0 {
-		t.Errorf("up to date: reset %v, replay %v", s.Reset, seqs(s.Replay))
+	if s.Reset || len(s.Replay) != 0 || s.Seq != 4 {
+		t.Errorf("up to date: reset %v, replay %v, seq %d", s.Reset, seqs(s.Replay), s.Seq)
 	}
 }
 
@@ -386,10 +386,16 @@ func TestHubSlowSubscriber(t *testing.T) {
 	if last := got[255]; last.Event.Kind != live.KindReset || last.Seq != 256 {
 		t.Errorf("last envelope = seq %d %s, want a reset at 256", last.Seq, last.Event.Kind)
 	}
-	// The closed subscription no longer counts against the user's streams.
-	for range 10 {
+	// The dropped subscription counts against the user's streams until its
+	// stream closes it.
+	for range 9 {
 		subscribe(t, h.Hub, user, "")
 	}
+	if _, err := h.Subscribe(user, ""); !errors.Is(err, live.ErrTooManyStreams) {
+		t.Fatalf("11th stream with a dropped one open: err = %v", err)
+	}
+	slow.Close()
+	subscribe(t, h.Hub, user, "")
 }
 
 func TestHubStreamCap(t *testing.T) {
