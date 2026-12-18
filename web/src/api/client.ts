@@ -2,6 +2,7 @@ import type { TypedDocumentNode } from '@graphql-typed-document-node/core'
 import { print } from 'graphql'
 
 import { i18n } from '../i18n'
+import { clientHeader, clientId } from '../live/clientId'
 
 type ErrorDetails = { field?: string; reason?: string; params?: Record<string, unknown> }
 
@@ -40,7 +41,10 @@ interface GraphQLResponse<T> {
  */
 export const REQUEST_TIMEOUT_MS = 30_000
 
-/** Sends a typed document to the native API with the session cookie. */
+/**
+ * Sends a typed document to the native API with the session cookie and this
+ * tab's id, so that live events tell its own changes apart.
+ */
 export async function request<TResult, TVars>(
   doc: TypedDocumentNode<TResult, TVars>,
   vars?: TVars,
@@ -56,7 +60,7 @@ export async function request<TResult, TVars>(
       res = await fetch('/api/graphql', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', [clientHeader]: clientId },
         body: JSON.stringify({ query: print(doc), variables: vars ?? {} }),
         signal: timeout.signal,
       })

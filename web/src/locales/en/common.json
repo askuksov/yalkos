@@ -48,6 +48,9 @@
   "toast": {
     "region": "Notifications"
   },
+  "live": {
+    "reconnecting": "Reconnecting…"
+  },
   "nav": {
     "main": "Main",
     "myIssues": "My issues",
