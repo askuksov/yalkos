@@ -5,6 +5,7 @@ package live
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -73,6 +74,29 @@ func (e Event) MarshalJSON() ([]byte, error) {
 		IssueID: e.IssueID, MilestoneID: e.MilestoneID, ActorID: e.ActorID,
 		Via: e.Via, Client: e.Client, At: e.At.UTC().Format(timeFormat),
 	})
+}
+
+// UnmarshalJSON implements json.Unmarshaler; it reads what MarshalJSON writes.
+func (e *Event) UnmarshalJSON(b []byte) error {
+	var w wire
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	*e = Event{
+		Kind: w.Kind, Action: w.Action, ProjectIDs: w.ProjectIDs, IssueID: w.IssueID,
+		MilestoneID: w.MilestoneID, ActorID: w.ActorID, Via: w.Via, Client: w.Client,
+	}
+	if w.ID != nil {
+		e.ID = *w.ID
+	}
+	if w.At != "" {
+		at, err := time.Parse(time.RFC3339Nano, w.At)
+		if err != nil {
+			return fmt.Errorf("live: event time: %w", err)
+		}
+		e.At = at
+	}
+	return nil
 }
 
 // Origin tells where a change came from.
