@@ -11,6 +11,7 @@ import (
 	"net/url"
 
 	"github.com/askuksov/yalkos/internal/domain/attachment"
+	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/mcpserver"
 )
 
@@ -50,10 +51,10 @@ func NewRouter(d Deps) http.Handler {
 	if authWrap == nil {
 		authWrap = func(h http.Handler) http.Handler { return h }
 	}
-	mux.Handle("/api/graphql", postOnly(authWrap(d.NativeGraphQL)))
-	mux.Handle("/graphql", postOnly(authWrap(d.LinearGraphQL)))
+	mux.Handle("/api/graphql", postOnly(authWrap(live.Mark("api")(d.NativeGraphQL))))
+	mux.Handle("/graphql", postOnly(authWrap(live.Mark("api")(d.LinearGraphQL))))
 	if d.Attachments != nil {
-		mux.Handle("POST /api/attachments", authWrap(upload(d.Attachments, d.Logger)))
+		mux.Handle("POST /api/attachments", authWrap(live.Mark("api")(upload(d.Attachments, d.Logger))))
 		mux.Handle("GET /api/attachments/{id}/{name}", authWrap(download(d.Attachments, d.Logger)))
 	}
 	if d.Git != nil {
@@ -65,7 +66,7 @@ func NewRouter(d Deps) http.Handler {
 	mux.Handle("/api/", notFound)
 	// The SDK answers 405 and 413 on /mcp itself.
 	if d.MCP != nil {
-		mux.Handle("/mcp", mcpserver.Guard(d.BaseURL, authWrap, d.MCP))
+		mux.Handle("/mcp", mcpserver.Guard(d.BaseURL, authWrap, live.Mark("mcp")(d.MCP)))
 	}
 	mux.Handle("/mcp/", notFound)
 	// No OAuth metadata: clients probing it must get 404, not the web app.
