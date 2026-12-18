@@ -40,6 +40,7 @@ import (
 	"github.com/askuksov/yalkos/internal/graphql/linear"
 	"github.com/askuksov/yalkos/internal/graphql/native"
 	"github.com/askuksov/yalkos/internal/httpapi"
+	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/mail"
 	"github.com/askuksov/yalkos/internal/mcpserver"
 	"github.com/askuksov/yalkos/internal/ratelimit"
@@ -133,11 +134,14 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	})
 	worker.Service = webhooks
 	webhooks.SetSender(sender)
-	issues.SetEmitter(webhooks)
-	projects.SetEmitter(webhooks)
-	comments.SetEmitter(webhooks)
-	labels.SetEmitter(webhooks)
-	milestones.SetEmitter(webhooks)
+	// Every change also goes out as a live event, in the same transaction.
+	liveNotifier := live.NewPublisher(time.Now)
+	emit := live.FanOut{webhooks, liveNotifier}
+	issues.SetEmitter(emit)
+	projects.SetEmitter(emit)
+	comments.SetEmitter(emit)
+	labels.SetEmitter(emit)
+	milestones.SetEmitter(emit)
 	// At start and then hourly, deliveries whose job is gone are failed, and
 	// finished deliveries beyond the newest 50 per webhook are removed. Every
 	// minute in between, deliveries whose job River rescued and discarded are
