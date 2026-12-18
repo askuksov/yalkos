@@ -19,6 +19,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/authn"
 	"github.com/askuksov/yalkos/internal/domain/account"
+	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/store"
 )
 
@@ -371,5 +372,61 @@ func TestMCPRouteWired(t *testing.T) {
 	}
 	if rec := do(h, "POST", "/mcp"); rec.Code != http.StatusUnauthorized {
 		t.Errorf("POST /mcp without key status = %d, want 401", rec.Code)
+	}
+}
+
+// sessionKeyAuth accepts the API key "yal_api_good" and the session "good".
+type sessionKeyAuth struct{ keyAuth }
+
+func (sessionKeyAuth) UserBySession(_ context.Context, token string) (account.User, error) {
+	if token == "good" {
+		return account.User{ID: uuid.New(), Name: "Human"}, nil
+	}
+	return account.User{}, account.ErrUnauthenticated
+}
+
+func TestRouterMarksChannels(t *testing.T) {
+	base, _ := url.Parse("http://yalkos.test")
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	var got live.Origin
+	record := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = live.OriginFrom(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+	})
+	h := newTestRouter(t, func(d *Deps) {
+		d.NativeGraphQL = record
+		d.LinearGraphQL = record
+		d.MCP = record
+		d.BaseURL = base
+		d.Auth = authn.Middleware(sessionKeyAuth{}, base, logger)
+	})
+	const client = "0123456789abcdef0123456789abcdef"
+	for _, c := range []struct {
+		name, path string
+		key        bool
+		want       live.Origin
+	}{
+		{"native graphql with key", "/api/graphql", true, live.Origin{Via: "api"}},
+		{"linear graphql with key", "/graphql", true, live.Origin{Via: "api"}},
+		{"mcp with key", "/mcp", true, live.Origin{Via: "mcp"}},
+		{"native graphql with session", "/api/graphql", false, live.Origin{Via: "web", Client: client}},
+	} {
+		got = live.Origin{}
+		req := httptest.NewRequest(http.MethodPost, c.path, nil)
+		req.Header.Set("X-Yalkos-Client", client)
+		if c.key {
+			req.Header.Set("Authorization", "Bearer yal_api_good")
+		} else {
+			req.AddCookie(&http.Cookie{Name: authn.CookieName, Value: "good"})
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Errorf("%s: status = %d, want 204", c.name, rec.Code)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s: origin = %+v, want %+v", c.name, got, c.want)
+		}
 	}
 }
