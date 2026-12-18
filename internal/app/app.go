@@ -146,6 +146,10 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	comments.SetEmitter(emit)
 	labels.SetEmitter(emit)
 	milestones.SetEmitter(emit)
+	// States, projects, members and attachments are live events only:
+	// webhooks never see them.
+	projects.SetLive(liveNotifier)
+	attachments.SetLive(liveNotifier)
 	// One connection listens for the live events and hands them to the open
 	// streams; Close at shutdown ends the streams.
 	hub := live.NewHub(func(ctx context.Context) (*pgx.Conn, error) {
@@ -175,6 +179,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	// Git hostings: received events are queued and applied one by one by a
 	// second River client with its own queue.
 	gits := gitlink.New(pool, gitlink.Options{BaseURL: baseURL.String()})
+	gits.SetLive(liveNotifier)
 	gitQueue, err := gitlink.NewClient(pool, &gitlink.Worker{Service: gits})
 	if err != nil {
 		return err

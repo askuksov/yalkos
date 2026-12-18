@@ -73,10 +73,13 @@ func (s *Service) changeMembers(ctx context.Context, actor account.User, project
 		if slices.Equal(before, after) {
 			return nil
 		}
-		return audit.Record(ctx, tx, audit.Event{
+		if err := audit.Record(ctx, tx, audit.Event{
 			EntityType: "project", Action: "update", EntityID: projectID, ProjectID: &projectID, ActorID: &actor.ID,
 			Changes: map[string]audit.Change{"members": {From: nonNil(before), To: nonNil(after)}}, At: s.now(),
-		})
+		}); err != nil {
+			return err
+		}
+		return s.publishProject(ctx, tx, actor.ID, "update", projectID)
 	})
 }
 

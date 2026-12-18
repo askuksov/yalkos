@@ -14,6 +14,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/event"
 	"github.com/askuksov/yalkos/internal/domain/kit"
+	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
 
@@ -72,6 +73,11 @@ func stateEvent(actor account.User, s q.State, action string, changes map[string
 		EntityType: "state", Action: action, EntityID: s.ID, ProjectID: &s.ProjectID, ActorID: &actor.ID,
 		Changes: changes, At: at,
 	}
+}
+
+// publishState sends a live event about state st.
+func (s *Service) publishState(ctx context.Context, tx *q.Queries, actor account.User, action string, st q.State) error {
+	return s.publish(ctx, tx, actor.ID, live.Event{Kind: live.KindState, Action: action, ID: st.ID, ProjectIDs: []uuid.UUID{st.ProjectID}})
 }
 
 // StateCreatedEvent is the history entry of a state added to a project.
@@ -179,7 +185,10 @@ func (s *Service) CreateState(ctx context.Context, actor account.User, projectID
 		if err != nil {
 			return fmt.Errorf("create state: %w", err)
 		}
-		return audit.Record(ctx, tx, StateCreatedEvent(out, &actor.ID))
+		if err := audit.Record(ctx, tx, StateCreatedEvent(out, &actor.ID)); err != nil {
+			return err
+		}
+		return s.publishState(ctx, tx, actor, "create", out)
 	})
 	if err != nil {
 		return State{}, err
@@ -276,6 +285,9 @@ func (s *Service) UpdateState(ctx context.Context, actor account.User, id uuid.U
 				map[string]audit.Change{"isDefault": {From: true, To: false}}, now)); err != nil {
 				return err
 			}
+			if err := s.publishState(ctx, tx, actor, "update", old); err != nil {
+				return err
+			}
 		}
 		next.Now = now
 		out, err = tx.UpdateState(ctx, next)
@@ -285,7 +297,10 @@ func (s *Service) UpdateState(ctx context.Context, actor account.User, id uuid.U
 		if err != nil {
 			return fmt.Errorf("update state: %w", err)
 		}
-		return audit.Record(ctx, tx, stateEvent(actor, out, "update", changes, now))
+		if err := audit.Record(ctx, tx, stateEvent(actor, out, "update", changes, now)); err != nil {
+			return err
+		}
+		return s.publishState(ctx, tx, actor, "update", out)
 	})
 	if err != nil {
 		return State{}, err
@@ -333,6 +348,9 @@ func (s *Service) ReorderStates(ctx context.Context, actor account.User, project
 			}
 			if err := audit.Record(ctx, tx, stateEvent(actor, st, "update",
 				map[string]audit.Change{"position": {From: st.Position, To: i}}, now)); err != nil {
+				return err
+			}
+			if err := s.publishState(ctx, tx, actor, "update", st); err != nil {
 				return err
 			}
 		}
@@ -383,7 +401,10 @@ func (s *Service) DeleteState(ctx context.Context, actor account.User, id uuid.U
 		if err := tx.DeleteState(ctx, id); err != nil {
 			return fmt.Errorf("delete state: %w", err)
 		}
-		return audit.Record(ctx, tx, stateEvent(actor, st, "delete", audit.Diff(stateSnapshot(st), nil), now))
+		if err := audit.Record(ctx, tx, stateEvent(actor, st, "delete", audit.Diff(stateSnapshot(st), nil), now)); err != nil {
+			return err
+		}
+		return s.publishState(ctx, tx, actor, "remove", st)
 	})
 }
 
@@ -412,7 +433,7 @@ func (s *Service) moveIssues(ctx context.Context, ptx pgx.Tx, tx *q.Queries, act
 	if err != nil {
 		return fmt.Errorf("move issues: %w", err)
 	}
-	live := make([]q.MoveIssuesToStateRow, 0, len(rows))
+	moved := make([]q.MoveIssuesToStateRow, 0, len(rows))
 	events := make([]audit.Event, 0, len(rows))
 	for _, r := range rows {
 		if r.DeletedAt != nil {
@@ -422,7 +443,7 @@ func (s *Service) moveIssues(ctx context.Context, ptx pgx.Tx, tx *q.Queries, act
 			map[string]any{"stateId": from.ID, "completedAt": r.OldCompletedAt, "canceledAt": r.OldCanceledAt},
 			map[string]any{"stateId": to.ID, "completedAt": r.CompletedAt, "canceledAt": r.CanceledAt},
 		)
-		live = append(live, r)
+		moved = append(moved, r)
 		events = append(events, audit.Event{
 			EntityType: "issue", Action: "update", EntityID: r.ID, ProjectID: &r.ProjectID, ActorID: &actor.ID,
 			Changes: changes, At: now,
@@ -431,7 +452,7 @@ func (s *Service) moveIssues(ctx context.Context, ptx pgx.Tx, tx *q.Queries, act
 	if err := audit.RecordMany(ctx, tx, events); err != nil {
 		return err
 	}
-	for n, r := range live {
+	for n, r := range moved {
 		if err := s.emit(ctx, ptx, event.Change{
 			Resource: event.Issue, Action: event.Update, EntityID: r.ID, ProjectIDs: []uuid.UUID{r.ProjectID},
 			ActorID: actor.ID, At: now, Diff: events[n].Changes, PrevUpdatedAt: r.OldUpdatedAt,

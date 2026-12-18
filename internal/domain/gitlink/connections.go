@@ -12,6 +12,7 @@ import (
 	"github.com/askuksov/yalkos/internal/auth"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/kit"
+	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
 
@@ -196,6 +197,8 @@ func (s *Service) RotateSecret(ctx context.Context, actor account.User, id uuid.
 }
 
 // Delete removes a connection with its repositories, objects, links and events.
+// The links of any number of issues and milestones go with it, so open
+// browsers are told to reload everything.
 func (s *Service) Delete(ctx context.Context, actor account.User, id uuid.UUID) error {
 	if err := authorize(actor); err != nil {
 		return err
@@ -208,6 +211,12 @@ func (s *Service) Delete(ctx context.Context, actor account.User, id uuid.UUID) 
 		}
 		if err := tx.DeleteGitConnection(ctx, id); err != nil {
 			return fmt.Errorf("delete git connection: %w", err)
+		}
+		if s.live == nil {
+			return nil
+		}
+		if err := s.live.Publish(ctx, tx, live.Event{Kind: live.KindReset}); err != nil {
+			return fmt.Errorf("publish reset: %w", err)
 		}
 		return nil
 	})

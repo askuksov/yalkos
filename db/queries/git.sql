@@ -236,3 +236,30 @@ ON CONFLICT (repository_id, external_id) DO UPDATE
 SET name = excluded.name, kind = excluded.kind, status = excluded.status, commit_sha = excluded.commit_sha,
     url = excluded.url, source_updated_at = excluded.source_updated_at
 WHERE git_ci_runs.source_updated_at < excluded.source_updated_at;
+
+-- name: LiveGitTargets :many
+-- The issues and milestones linked to the given branches (by name), pull
+-- requests (by number) and commits (by sha) of a repository, and to its
+-- branches and pull requests whose head is one of the shas (the commits CI
+-- runs report on). A link to a comment counts for the comment's issue. Each
+-- row has an issue or a milestone, with its project. One join per kind of
+-- object, so each finds its links through its own index.
+SELECT DISTINCT i.id AS issue_id, m.id AS milestone_id, coalesce(i.project_id, m.project_id)::uuid AS project_id
+FROM (
+    SELECT l.issue_id, l.milestone_id, l.comment_id
+    FROM git_branches b JOIN git_links l ON l.branch_id = b.id
+    WHERE b.repository_id = @repository_id
+      AND (b.name = ANY (@branch_names::text[]) OR b.head_sha = ANY (@shas::text[]))
+    UNION
+    SELECT l.issue_id, l.milestone_id, l.comment_id
+    FROM git_commits gc JOIN git_links l ON l.commit_id = gc.id
+    WHERE gc.repository_id = @repository_id AND gc.sha = ANY (@shas::text[])
+    UNION
+    SELECT l.issue_id, l.milestone_id, l.comment_id
+    FROM git_pull_requests p JOIN git_links l ON l.pull_request_id = p.id
+    WHERE p.repository_id = @repository_id
+      AND (p.number = ANY (@pr_numbers::int[]) OR p.head_sha = ANY (@shas::text[]))
+) t
+LEFT JOIN comments c ON c.id = t.comment_id
+LEFT JOIN issues i ON i.id = coalesce(t.issue_id, c.issue_id)
+LEFT JOIN milestones m ON m.id = t.milestone_id;

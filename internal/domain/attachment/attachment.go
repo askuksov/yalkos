@@ -28,6 +28,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/kit"
+	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
 
@@ -68,6 +69,7 @@ type Service struct {
 	locks    *blob.Locks
 	maxBytes int64
 	now      func() time.Time
+	live     live.Publisher
 	// keptWarned is the number of kept files the last cleanup warned about for
 	// lack of blob rows; zero when it has not warned since the guard last did
 	// not apply.
@@ -77,6 +79,26 @@ type Service struct {
 // New builds the service; maxBytes caps one file; now is the clock.
 func New(pool *pgxpool.Pool, issues *issue.Service, store blob.Store, locks *blob.Locks, maxBytes int64, now func() time.Time) *Service {
 	return &Service{pool: pool, q: q.New(pool), issues: issues, store: store, locks: locks, maxBytes: maxBytes, now: now}
+}
+
+// SetLive sends a live event to p for every attachment an issue gains or
+// loses, inside the change's transaction; nil (the default) sends nothing.
+// Pending uploads belong to no issue and send nothing.
+func (s *Service) SetLive(p live.Publisher) { s.live = p }
+
+// publish sends a live event about attachment id of issue issueID in
+// project projectID by actor, if there is a publisher.
+func (s *Service) publish(ctx context.Context, tx *q.Queries, action string, id, issueID, projectID, actor uuid.UUID) error {
+	if s.live == nil {
+		return nil
+	}
+	if err := s.live.Publish(ctx, tx, live.Event{
+		Kind: live.KindAttachment, Action: action, ID: id, ProjectIDs: []uuid.UUID{projectID},
+		IssueID: &issueID, ActorID: &actor,
+	}); err != nil {
+		return fmt.Errorf("publish attachment %s: %w", action, err)
+	}
+	return nil
 }
 
 // MaxBytes is the per-file limit.
@@ -201,10 +223,13 @@ func (s *Service) Upload(ctx context.Context, actor account.User, name string, r
 		if err := audit.Record(ctx, tx, created(row.ID, *projectID, actor.ID, name, out.Size, now)); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, audit.Event{
+		if err := audit.Record(ctx, tx, audit.Event{
 			EntityType: "issue", Action: "update", EntityID: *issueID, ProjectID: projectID, ActorID: &actor.ID,
 			Changes: map[string]audit.Change{"attachmentAdded": {To: added(out.ID, name, out.Size)}}, At: now,
-		})
+		}); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, "create", out.ID, *issueID, *projectID, actor.ID)
 	})
 	if err != nil {
 		s.dropIfUnused(ctx, st.Sum)
@@ -259,6 +284,9 @@ func (s *Service) Link(ctx context.Context, tx *q.Queries, actorID, issueID uuid
 			EntityType: "issue", Action: "update", EntityID: issueID, ProjectID: &row.Issue.ProjectID, ActorID: &actorID,
 			Changes: map[string]audit.Change{"attachmentAdded": {To: added(l.ID, l.Name, l.Size)}}, At: now,
 		}); err != nil {
+			return err
+		}
+		if err := s.publish(ctx, tx, "create", l.ID, issueID, row.Issue.ProjectID, actorID); err != nil {
 			return err
 		}
 	}
@@ -381,10 +409,13 @@ func (s *Service) Delete(ctx context.Context, actor account.User, id uuid.UUID) 
 		}); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, audit.Event{
+		if err := audit.Record(ctx, tx, audit.Event{
 			EntityType: "issue", Action: "update", EntityID: *a.IssueID, ProjectID: projectID, ActorID: &actor.ID,
 			Changes: map[string]audit.Change{"attachmentDeleted": {From: map[string]any{"id": id, "name": a.Name}}}, At: now,
-		})
+		}); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, "remove", id, *a.IssueID, *projectID, actor.ID)
 	})
 	if err != nil {
 		return err
