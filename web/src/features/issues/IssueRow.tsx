@@ -6,6 +6,7 @@ import { Link } from 'react-router'
 
 import { request } from '../../api/client'
 import type { IssueOrder, IssueRowFieldsFragment } from '../../gql/graphql'
+import { useFlash } from '../../live/changes'
 import { Avatar } from '../../ui/Avatar'
 import { PriorityIcon } from '../../ui/PriorityIcon'
 import { StateIcon } from '../../ui/StateIcon'
@@ -28,6 +29,7 @@ type Props = {
 export function IssueRow({ issue, depth = 0, nested, orderBy }: Props) {
   const { t } = useTranslation('issues')
   const sel = useSelectionContext()
+  const flash = useFlash(issue.id)
   const [expanded, setExpanded] = useState(false)
   const progress = issue.subIssueProgress
   const canExpand = nested && progress.total > 0
@@ -36,7 +38,7 @@ export function IssueRow({ issue, depth = 0, nested, orderBy }: Props) {
   return (
     <>
       <div
-        className={[s.row, sel.selected === issue.id ? s.rowSelected : ''].join(' ')}
+        className={[s.row, sel.selected === issue.id ? s.rowSelected : '', flash ? s.flash : ''].join(' ')}
         role="option"
         aria-selected={sel.selected === issue.id}
         data-row-id={issue.id}

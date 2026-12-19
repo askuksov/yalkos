@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GraphQLRequestError } from '../../api/client'
+import { clientId } from '../../live/clientId'
+import { markForeign, resetChanges } from '../../live/changes'
 import { owner, pageIssue, project, signedInAs, states, timeline } from '../../test/fixtures'
 import { renderAt } from '../../test/render'
 import { callsOf, deferred, mocked, serve } from '../../test/serve'
@@ -15,6 +17,7 @@ vi.mock('../../api/client', async (orig) => {
 
 beforeEach(() => {
   mocked.mockReset()
+  resetChanges()
 })
 
 afterEach(() => {
@@ -32,6 +35,34 @@ function withIssue(issue: ReturnType<typeof pageIssue>, extra = {}) {
 }
 
 describe('issue page', () => {
+  describe('updated by', () => {
+    const at = '2026-12-19T10:00:00.000Z'
+    const open = async () => {
+      serve(withIssue(pageIssue(1)))
+      renderAt('/issue/YLK-1')
+      await screen.findByRole('button', { name: 'Issue 1' })
+    }
+
+    it('shows who changed the issue and how', async () => {
+      await open()
+      expect(screen.queryByText(/^Updated (by |via )/)).not.toBeInTheDocument()
+      act(() => markForeign({ kind: 'issue', action: 'update', id: 'i1', via: 'mcp', actorName: 'Oleksandr', at }))
+      expect(screen.getByText('Updated by Oleksandr via MCP · just now')).toBeInTheDocument()
+    })
+
+    it('shows a git hosting change without a person', async () => {
+      await open()
+      act(() => markForeign({ kind: 'gitlink', action: 'create', id: 'g1', issueId: 'i1', via: 'github', at }))
+      expect(screen.getByText('Updated via GitHub · just now')).toBeInTheDocument()
+    })
+
+    it('shows nothing for this tab\'s own change', async () => {
+      await open()
+      act(() => markForeign({ kind: 'issue', action: 'update', id: 'i1', via: 'web', actorName: 'Me', client: clientId, at }))
+      expect(screen.queryByText(/^Updated (by |via )/)).not.toBeInTheDocument()
+    })
+  })
+
   it('redirects a former identifier', async () => {
     serve(withIssue(pageIssue(4, { identifier: 'WEB-4' })))
     renderAt('/issue/YLK-1')

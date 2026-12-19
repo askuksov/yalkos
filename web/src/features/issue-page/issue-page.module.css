@@ -35,6 +35,12 @@
 .grow {
   flex: 1;
 }
+.updatedBy {
+  margin-inline-start: var(--space-3);
+  color: var(--fg-muted);
+  font-size: var(--font-size-small);
+  white-space: nowrap;
+}
 .banner {
   padding: var(--space-2) var(--space-4);
   border-block-end: 1px solid var(--border);

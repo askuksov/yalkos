@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
 import { type Applier, createApplier } from './apply'
+import { markForeign } from './changes'
 import { type LiveControl, LiveControlContext, type LiveStatus, LiveStatusContext } from './context'
 import { startLiveStream } from './leader'
 import type { LiveEvent } from './types'
@@ -36,7 +37,11 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const a = createApplier(qc)
     applier.current = a
-    const off = a.onFlush((events) => listeners.forEach((l) => l(events)))
+    const off = a.onFlush((events) => {
+      // The highlight store first: listeners may render what it holds.
+      events.forEach(markForeign)
+      listeners.forEach((l) => l(events))
+    })
     const stop = startLiveStream((m) => {
       if (m.type === 'status') setStatus({ connected: m.connected, since: Date.now() })
       else a.push(m)
