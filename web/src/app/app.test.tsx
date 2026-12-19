@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { errorMessage, GraphQLRequestError } from '../api/client'
 import { member, owner, project, signedInAs } from '../test/fixtures'
-import { renderAt } from '../test/render'
+import { refetchAndSettle, renderAt } from '../test/render'
 import { mocked, serve } from '../test/serve'
 import { setTheme } from '../theme/theme'
 
@@ -44,6 +44,40 @@ describe('app shell', () => {
   it('shows project not found', async () => {
     serve(signedInAs(owner))
     renderAt('/p/NOPE')
+    expect(await screen.findByText('Project not found')).toBeInTheDocument()
+  })
+
+  it('keeps the project page when a background refetch of the project fails', async () => {
+    let fail = false
+    serve({
+      ...signedInAs(owner),
+      Project: () => {
+        if (fail) throw new GraphQLRequestError('NETWORK_ERROR', 'offline')
+        return { project: project() }
+      },
+    })
+    const view = renderAt('/p/YLK')
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    expect(await within(nav).findByRole('link', { name: 'Issues' })).toBeInTheDocument()
+    fail = true
+    await refetchAndSettle(view.client, { queryKey: ['project'] })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument()
+  })
+
+  it('shows project not found after a refetch says so', async () => {
+    let gone = false
+    serve({
+      ...signedInAs(owner),
+      Project: () => {
+        if (gone) throw new GraphQLRequestError('NOT_FOUND', 'Project not found')
+        return { project: project() }
+      },
+    })
+    const view = renderAt('/p/YLK')
+    await screen.findByRole('navigation', { name: 'Main' })
+    gone = true
+    await refetchAndSettle(view.client, { queryKey: ['project'] })
     expect(await screen.findByText('Project not found')).toBeInTheDocument()
   })
 

@@ -4,7 +4,7 @@ import type { DocumentNode } from 'graphql'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GraphQLRequestError, request } from '../api/client'
-import { opName, renderAt } from '../test/render'
+import { opName, refetchAndSettle, renderAt } from '../test/render'
 import { deferred } from '../test/serve'
 
 vi.mock('../api/client', async (orig) => {
@@ -250,6 +250,43 @@ describe('RequireAuth', () => {
     serve(signedOut)
     renderAt('/settings/api-keys')
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/login'))
+  })
+
+  describe('failed refetch with data cached', () => {
+    const open = async () => {
+      let fail: GraphQLRequestError | null = null
+      const answer = <T,>(data: T) => () => {
+        if (fail) throw fail
+        return data
+      }
+      serve({
+        ...shell,
+        SetupStatus: answer({ setupStatus: { needed: false } }),
+        Viewer: answer({ viewer: owner }),
+        ApiKeys: () => ({ apiKeys: [] }),
+      })
+      const view = renderAt('/settings/api-keys')
+      await screen.findByText('No API keys yet.')
+      const refetch = async (err: GraphQLRequestError) => {
+        fail = err
+        await refetchAndSettle(view.client, { queryKey: ['viewer'] })
+        await refetchAndSettle(view.client, { queryKey: ['setupStatus'] })
+      }
+      return { refetch }
+    }
+
+    it('keeps the app on a network error', async () => {
+      const { refetch } = await open()
+      await refetch(new GraphQLRequestError('NETWORK_ERROR', 'offline'))
+      expect(screen.getByText('No API keys yet.')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('still redirects to /login on an authentication error', async () => {
+      const { refetch } = await open()
+      await refetch(new GraphQLRequestError('AUTHENTICATION_ERROR', 'Authentication required'))
+      await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/login'))
+    })
   })
 })
 

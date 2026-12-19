@@ -39,6 +39,11 @@ function tabs(n: number, bus = fakeBroadcastBus()) {
 const issueEvent = { kind: 'issue', action: 'update', id: 'i1', via: 'web', at: '2026-12-18T20:00:00.000Z' }
 
 describe('startLiveStream', () => {
+  it('talks on the versioned channel yalkos-live-1', () => {
+    const { bus } = tabs(1)
+    expect([...bus.members].map((m) => (m as unknown as { name: string }).name)).toEqual(['yalkos-live-1'])
+  })
+
   it('one stream across tabs', async () => {
     const { got, stops, start } = tabs(7)
     await vi.advanceTimersByTimeAsync(10_000)

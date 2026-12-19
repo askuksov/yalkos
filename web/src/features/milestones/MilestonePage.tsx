@@ -36,7 +36,7 @@ export function MilestonePage() {
   const { id = '' } = useParams()
   const q = useQuery({ queryKey: ['milestone', id], queryFn: () => request(MilestonePageQuery, { id }) })
   if (q.error instanceof GraphQLRequestError && (q.error.code === 'NOT_FOUND' || q.error.code === 'INVALID_INPUT')) return <NotFound what="page" />
-  if (q.error) return <p role="alert">{t('status.loadFailed')}</p>
+  if (q.error && !q.data) return <p role="alert">{t('status.loadFailed')}</p>
   if (!q.data) return <p>{t('status.loading')}</p>
   return <MilestoneView key={q.data.milestone.id} milestone={q.data.milestone} />
 }

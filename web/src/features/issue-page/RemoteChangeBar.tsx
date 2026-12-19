@@ -19,9 +19,9 @@ export function RemoteChangeBar({ field, by, theirs, onUseTheirs }: {
   const { t } = useTranslation('issue')
   const [shown, setShown] = useState(false)
   return (
-    // Pressing a button must not take focus (and the blur-to-save) from the field.
-    <div className={s.remoteChange} onMouseDown={(e) => e.preventDefault()}>
-      <div className={s.remoteBar} role="status">
+    <div className={s.remoteChange}>
+      {/* Pressing a button must not take focus (and the blur-to-save) from the field. */}
+      <div className={s.remoteBar} role="status" onMouseDown={(e) => e.preventDefault()}>
         <span className={s.remoteText}>{by ? t(`live.changedBy.${field}`, { by }) : t(`live.changedElsewhere.${field}`)}</span>
         <Button size="sm" variant="ghost" aria-expanded={shown} onClick={() => setShown(!shown)}>
           {shown ? t('live.hide') : t('live.show')}
@@ -32,7 +32,8 @@ export function RemoteChangeBar({ field, by, theirs, onUseTheirs }: {
       </div>
       {shown &&
         (field === 'title' ? (
-          <p className={s.remoteTheirs}>{theirs}</p>
+          // Focusable (not by Tab) so that clicking the text keeps focus inside the title block.
+          <p className={s.remoteTheirs} tabIndex={-1}>{theirs}</p>
         ) : (
           <div className={s.remoteTheirs}>{theirs.trim() ? <Markdown source={theirs} /> : <span className={s.muted}>{t('live.empty')}</span>}</div>
         ))}

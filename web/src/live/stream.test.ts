@@ -87,7 +87,7 @@ describe('openStream', () => {
     ])
   })
 
-  it('a refused stream (401, 429) is retried with backoff up to 60 s', async () => {
+  it('a refused stream (401, 429) is retried with backoff up to 15 s', async () => {
     const { got, stream, es } = open()
     es().open()
     es().emit('message', { kind: 'label', id: 'l1', via: 'web', at: 'now' }, 'e:7')
@@ -102,7 +102,7 @@ describe('openStream', () => {
       }
       delays.push(waited)
     }
-    expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000, 60_000])
+    expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000, 15_000, 15_000])
     expect(es().url).toBe('/api/events?after=e:7')
     expect(got.filter((g) => g.m.type === 'status').map((g) => g.m)).toEqual([
       { type: 'status', connected: true },
@@ -117,5 +117,35 @@ describe('openStream', () => {
     stream.close()
     await vi.advanceTimersByTimeAsync(120_000)
     expect(FakeEventSource.live()).toHaveLength(0)
+  })
+
+  it('retries a refused stream at once when the browser comes back online', async () => {
+    const { stream, es } = open()
+    es().open()
+    es().fail(true)
+    const before = FakeEventSource.instances.length
+    window.dispatchEvent(new Event('online'))
+    expect(FakeEventSource.instances).toHaveLength(before + 1)
+    expect(es().readyState).toBe(FakeEventSource.CONNECTING)
+    // The wait that was pending is gone: no second stream appears later.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(FakeEventSource.instances).toHaveLength(before + 1)
+    // The backoff starts over from its first step.
+    es().fail(true)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(FakeEventSource.instances).toHaveLength(before + 2)
+    stream.close()
+  })
+
+  it('ignores online while connected or after close', async () => {
+    const { stream, es } = open()
+    es().open()
+    window.dispatchEvent(new Event('online'))
+    expect(FakeEventSource.instances).toHaveLength(1)
+    es().fail(true)
+    stream.close()
+    window.dispatchEvent(new Event('online'))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(FakeEventSource.instances).toHaveLength(1)
   })
 })
