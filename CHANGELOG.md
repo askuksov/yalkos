@@ -4,11 +4,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.7] - 2026-12-20
 
 ### Added
 
 - Boards, issue lists and issue pages update live when someone else, an agent or a git hosting changes them; changed cards and rows are highlighted and the issue page shows who changed it and how (for example "via MCP").
+
+### Fixed
+
+- When the server is briefly unreachable (for example during an upgrade), open tabs keep showing their data with "Reconnecting…" in the sidebar instead of an error page, and recover by themselves; issue, project and milestone pages keep unsaved edits through a failed background refresh.
 
 ## [0.1.6] - 2026-12-16
 
