@@ -16,6 +16,8 @@ import { MarkdownEditor } from '../markdown/MarkdownEditor'
 import s from './issue-page.module.css'
 import { Markdown } from './Markdown'
 import { DeleteCommentMutation, UpdateCommentMutation } from './operations'
+import { RemoteChangeBar } from './RemoteChangeBar'
+import { useRemoteChange } from './useRemoteChange'
 
 type CommentNode = {
   id: string
@@ -46,6 +48,7 @@ export function CommentItem({ issueId, comment: c, readOnly }: {
   const [draft, setDraft] = useState(c.body)
   const [deleting, setDeleting] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const remote = useRemoteChange({ issueId, value: c.body, active: editing, draft, setDraft })
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ['history', issueId] }), qc.invalidateQueries({ queryKey: ['attachments', issueId] })])
   const save = useMutation({
     mutationFn: () => request(UpdateCommentMutation, { id: c.id, body: draft }),
@@ -90,10 +93,7 @@ export function CommentItem({ issueId, comment: c, readOnly }: {
             type="button"
             className={s.iconButton}
             aria-label={t('comments.edit')}
-            onClick={() => {
-              setDraft(c.body)
-              setEditing(true)
-            }}
+            onClick={() => setEditing(true)}
           >
             <Pencil size={12} aria-hidden />
           </button>
@@ -106,6 +106,7 @@ export function CommentItem({ issueId, comment: c, readOnly }: {
       </div>
       {editing ? (
         <div className={s.editor}>
+          {remote.conflict && <RemoteChangeBar field="comment" by={remote.by} theirs={c.body} onUseTheirs={remote.useTheirs} />}
           <MarkdownEditor
             label={t('comments.edit')}
             autoFocus
