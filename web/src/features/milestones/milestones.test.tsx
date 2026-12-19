@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { GraphQLRequestError } from '../../api/client'
 import { conn, issueRow, labelsData, milestone, owner, pageIssue, project, signedInAs, timeline } from '../../test/fixtures'
-import { renderAt } from '../../test/render'
+import { refetchAndSettle, renderAt } from '../../test/render'
 import { callsOf, deferred, mocked, serve } from '../../test/serve'
 import { ToastProvider } from '../../ui/Toast'
 import { MilestonePicker } from './MilestonePicker'
@@ -61,6 +62,22 @@ describe('milestones', () => {
     renderAt('/p/YLK/milestones/m1')
     const block = await screen.findByRole('region', { name: 'Development' })
     expect(within(block).getByRole('link', { name: '#4 Bank sync' })).toHaveAttribute('href', 'https://forgejo.test/acme/app/pulls/4')
+  })
+
+  it('keeps the milestone page when a background refetch fails', async () => {
+    let fail = false
+    serve(handlers({
+      MilestonePage: () => {
+        if (fail) throw new GraphQLRequestError('NETWORK_ERROR', 'offline')
+        return { milestone: { ...bank, description: 'Connect *banks*', createdBy: { id: owner.id }, development: [] } }
+      },
+    }))
+    const view = renderAt('/p/YLK/milestones/m1')
+    await screen.findByDisplayValue('Bank APIs')
+    fail = true
+    await refetchAndSettle(view.client, { queryKey: ['milestone'] })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByDisplayValue('Bank APIs')).toBeInTheDocument()
   })
 
   it('lists milestones with progress and overdue date', async () => {

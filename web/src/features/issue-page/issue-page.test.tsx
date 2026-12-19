@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GraphQLRequestError } from '../../api/client'
-import { owner, pageIssue, project, signedInAs, states, timeline } from '../../test/fixtures'
-import { renderAt } from '../../test/render'
+import { clientId } from '../../live/clientId'
+import { markForeign, resetChanges } from '../../live/changes'
+import { comment, owner, pageIssue, project, signedInAs, states, timeline } from '../../test/fixtures'
+import { refetchAndSettle, renderAt } from '../../test/render'
 import { callsOf, deferred, mocked, serve } from '../../test/serve'
 import { Markdown } from './Markdown'
 
@@ -15,6 +17,7 @@ vi.mock('../../api/client', async (orig) => {
 
 beforeEach(() => {
   mocked.mockReset()
+  resetChanges()
 })
 
 afterEach(() => {
@@ -32,6 +35,290 @@ function withIssue(issue: ReturnType<typeof pageIssue>, extra = {}) {
 }
 
 describe('issue page', () => {
+  describe('updated by', () => {
+    const at = '2026-12-19T10:00:00.000Z'
+    const open = async () => {
+      serve(withIssue(pageIssue(1)))
+      renderAt('/issue/YLK-1')
+      await screen.findByRole('button', { name: 'Issue 1' })
+    }
+
+    it('shows who changed the issue and how', async () => {
+      await open()
+      expect(screen.queryByText(/^Updated (by |via )/)).not.toBeInTheDocument()
+      act(() => markForeign({ kind: 'issue', action: 'update', id: 'i1', via: 'mcp', actorName: 'Oleksandr', at }))
+      expect(screen.getByText('Updated by Oleksandr via MCP · just now')).toBeInTheDocument()
+    })
+
+    it('is plain text, not a live region', async () => {
+      await open()
+      act(() => markForeign({ kind: 'issue', action: 'update', id: 'i1', via: 'mcp', actorName: 'Oleksandr', at }))
+      expect(screen.getByText('Updated by Oleksandr via MCP · just now')).not.toHaveAttribute('role')
+    })
+
+    it('shows a git hosting change without a person', async () => {
+      await open()
+      act(() => markForeign({ kind: 'gitlink', action: 'create', id: 'g1', issueId: 'i1', via: 'github', at }))
+      expect(screen.getByText('Updated via GitHub · just now')).toBeInTheDocument()
+    })
+
+    it('shows nothing for this tab\'s own change', async () => {
+      await open()
+      act(() => markForeign({ kind: 'issue', action: 'update', id: 'i1', via: 'web', actorName: 'Me', client: clientId, at }))
+      expect(screen.queryByText(/^Updated (by |via )/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe('text changed elsewhere while editing', () => {
+    const at = '2026-12-19T10:00:00.000Z'
+    // The page has other live regions; the bar is found by its text.
+    const barOf = async (text: RegExp, root: HTMLElement = document.body) => (await within(root).findByText(text)).closest('[role="status"]') as HTMLElement
+    const noBar = (root: HTMLElement = document.body) => expect(within(root).queryByText(/ changed (by|elsewhere)/)).not.toBeInTheDocument()
+    const foreign = () => act(() => markForeign({ kind: 'issue', action: 'update', id: 'i1', via: 'mcp', actorName: 'Oleksandr', at }))
+
+    /** Serves a mutable issue and comment; refetch() makes the page read the new values. */
+    async function open(over: { title?: string; description?: string; body?: string } = {}) {
+      const state = { title: over.title ?? 'Old title', description: over.description ?? 'First', body: over.body ?? 'Typo here' }
+      serve(
+        withIssue(pageIssue(1), {
+          IssuePage: () => ({ issue: pageIssue(1, { title: state.title, description: state.description }) }),
+          IssueTimeline: () => timeline([comment('c1', state.body)]),
+        }),
+      )
+      const view = renderAt('/issue/YLK-1')
+      await screen.findByRole('button', { name: state.title })
+      const refetch = async (next: Partial<typeof state>) => {
+        Object.assign(state, next)
+        await act(() => view.client.invalidateQueries())
+      }
+      return { refetch }
+    }
+
+    describe('description', () => {
+      const edit = async () => {
+        await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+        const area = screen.getByRole('textbox', { name: 'Description' })
+        await userEvent.type(area, ' mine')
+        return area
+      }
+
+      it('shows the bar and keeps the draft', async () => {
+        const { refetch } = await open()
+        const area = await edit()
+        foreign()
+        await refetch({ description: 'Theirs' })
+        const bar = await barOf(/^Description changed/)
+        expect(bar).toHaveTextContent('Description changed by Oleksandr via MCP')
+        expect(area).toHaveValue('First mine')
+        await userEvent.click(within(bar).getByRole('button', { name: 'Show' }))
+        expect(within(bar.parentElement as HTMLElement).getByText('Theirs')).toBeInTheDocument()
+        expect(area).toHaveValue('First mine')
+      })
+
+      it('lets the peek take the mouse so its text can be selected', async () => {
+        const { refetch } = await open()
+        await edit()
+        await refetch({ description: 'Theirs' })
+        const bar = await barOf(/^Description changed/)
+        await userEvent.click(within(bar).getByRole('button', { name: 'Show' }))
+        const peek = within(bar.parentElement as HTMLElement).getByText('Theirs')
+        expect(fireEvent.mouseDown(bar)).toBe(false)
+        expect(fireEvent.mouseDown(peek)).toBe(true)
+      })
+
+      it('says elsewhere when nobody is known to have changed it', async () => {
+        const { refetch } = await open()
+        await edit()
+        await refetch({ description: 'Theirs' })
+        expect(await barOf(/^Description changed/)).toHaveTextContent('Description changed elsewhere')
+      })
+
+      it('replaces the draft with theirs and saves over it from there', async () => {
+        const { refetch } = await open()
+        const area = await edit()
+        await refetch({ description: 'Theirs' })
+        const bar = await barOf(/^Description changed/)
+        await userEvent.click(within(bar).getByRole('button', { name: 'Use theirs' }))
+        noBar()
+        expect(area).toHaveValue('Theirs')
+        // A second change after taking theirs warns again, against the new base.
+        await userEvent.type(area, '!')
+        await refetch({ description: 'Theirs 2' })
+        await barOf(/^Description changed/)
+        expect(area).toHaveValue('Theirs!')
+      })
+
+      it('lets the draft follow the new value when nothing was typed', async () => {
+        const { refetch } = await open()
+        await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+        const area = screen.getByRole('textbox', { name: 'Description' })
+        await refetch({ description: 'Theirs' })
+        await waitFor(() => expect(area).toHaveValue('Theirs'))
+        noBar()
+      })
+
+      it('shows no bar when the refetched text is the draft being saved', async () => {
+        const answer = deferred<never>()
+        const { refetch } = await open()
+        serve(
+          withIssue(pageIssue(1), {
+            IssuePage: () => ({ issue: pageIssue(1, { description: 'First mine' }) }),
+            IssueTimeline: () => timeline([]),
+            UpdateIssue: () => answer.promise,
+          }),
+        )
+        const area = await edit()
+        fireEvent.keyDown(area, { key: 'Enter', metaKey: true })
+        await waitFor(() => expect(callsOf('UpdateIssue')).toHaveLength(1))
+        await refetch({})
+        // Let the refetched text reach the editor before looking for the bar.
+        await waitFor(() => expect(callsOf('IssuePage')).toHaveLength(2))
+        await act(() => new Promise((r) => setTimeout(r, 50)))
+        noBar()
+        expect(area).toHaveValue('First mine')
+      })
+
+      it('shows no bar outside an edit session', async () => {
+        const { refetch } = await open()
+        await refetch({ description: 'Theirs' })
+        await screen.findByText('Theirs')
+        noBar()
+      })
+    })
+
+    describe('title', () => {
+      const edit = async () => {
+        await userEvent.click(await screen.findByRole('button', { name: 'Old title' }))
+        const input = screen.getByRole('textbox', { name: 'Title' })
+        await userEvent.type(input, ' mine')
+        return input
+      }
+
+      it('shows the bar, keeps the draft, shows theirs and replaces the draft', async () => {
+        const { refetch } = await open()
+        const input = await edit()
+        foreign()
+        await refetch({ title: 'Their title' })
+        const bar = await barOf(/^Title changed/)
+        expect(bar).toHaveTextContent('Title changed by Oleksandr via MCP')
+        expect(input).toHaveValue('Old title mine')
+        // The title field is still being edited while the buttons are used.
+        await userEvent.click(within(bar).getByRole('button', { name: 'Show' }))
+        expect(within(bar.parentElement as HTMLElement).getByText('Their title')).toBeInTheDocument()
+        expect(screen.getByRole('textbox', { name: 'Title' })).toBe(input)
+        await userEvent.click(within(bar).getByRole('button', { name: 'Use theirs' }))
+        noBar()
+        expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Their title')
+        expect(callsOf('UpdateIssue')).toEqual([])
+      })
+
+      it('focuses the field and saves when focus leaves the block', async () => {
+        serve(withIssue(pageIssue(1, { title: 'Old title' }), { UpdateIssue: () => ({ updateIssue: pageIssue(1) }) }))
+        renderAt('/issue/YLK-1')
+        await userEvent.click(await screen.findByRole('button', { name: 'Old title' }))
+        const input = screen.getByRole('textbox', { name: 'Title' })
+        expect(input).toHaveFocus()
+        await userEvent.type(input, ' mine')
+        await userEvent.tab()
+        await waitFor(() => expect(callsOf('UpdateIssue')).toEqual([{ id: 'i1', input: { title: 'Old title mine' } }]))
+      })
+
+      it('keeps editing when focus moves to the bar above the field', async () => {
+        const { refetch } = await open()
+        const input = await edit()
+        await refetch({ title: 'Their title' })
+        const bar = await barOf(/^Title changed/)
+        expect(bar.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        await userEvent.tab({ shift: true })
+        expect(within(bar).getByRole('button', { name: 'Use theirs' })).toHaveFocus()
+        expect(screen.getByRole('textbox', { name: 'Title' })).toBe(input)
+        expect(callsOf('UpdateIssue')).toEqual([])
+      })
+
+      it('lets the peek take the mouse, so its text can be selected, without saving', async () => {
+        const { refetch } = await open()
+        const input = await edit()
+        await refetch({ title: 'Their title' })
+        const bar = await barOf(/^Title changed/)
+        await userEvent.click(within(bar).getByRole('button', { name: 'Show' }))
+        const peek = within(bar.parentElement as HTMLElement).getByText('Their title')
+        // The bar row keeps focus in the field; the peek does not.
+        expect(fireEvent.mouseDown(bar)).toBe(false)
+        expect(fireEvent.mouseDown(peek)).toBe(true)
+        expect(peek).toHaveAttribute('tabindex', '-1')
+        await userEvent.click(peek)
+        expect(peek).toHaveFocus()
+        expect(screen.getByRole('textbox', { name: 'Title' })).toBe(input)
+        expect(callsOf('UpdateIssue')).toEqual([])
+      })
+
+      it('lets the draft follow the new value when nothing was typed', async () => {
+        const { refetch } = await open()
+        await userEvent.click(await screen.findByRole('button', { name: 'Old title' }))
+        await refetch({ title: 'Their title' })
+        await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Their title'))
+        noBar()
+      })
+    })
+
+    describe('own comment', () => {
+      const edit = async () => {
+        const activity = await screen.findByRole('region', { name: 'Activity' })
+        const mine = (await within(activity).findByText('Typo here')).closest('li') as HTMLElement
+        await userEvent.click(within(mine).getByRole('button', { name: 'Edit comment' }))
+        const box = within(mine).getByRole('textbox', { name: 'Edit comment' })
+        await userEvent.type(box, ' mine')
+        return { mine, box }
+      }
+
+      it('shows the bar, keeps the draft and replaces it with theirs', async () => {
+        const { refetch } = await open()
+        const { mine, box } = await edit()
+        foreign()
+        await refetch({ body: 'Fixed elsewhere' })
+        const bar = await barOf(/^Comment changed/, mine)
+        expect(bar).toHaveTextContent('Comment changed by Oleksandr via MCP')
+        expect(box).toHaveValue('Typo here mine')
+        await userEvent.click(within(bar).getByRole('button', { name: 'Show' }))
+        expect(within(bar.parentElement as HTMLElement).getByText('Fixed elsewhere')).toBeInTheDocument()
+        await userEvent.click(within(bar).getByRole('button', { name: 'Use theirs' }))
+        expect(box).toHaveValue('Fixed elsewhere')
+        noBar(mine)
+      })
+
+      it('lets the draft follow the new value when nothing was typed', async () => {
+        const { refetch } = await open()
+        const activity = await screen.findByRole('region', { name: 'Activity' })
+        const mine = (await within(activity).findByText('Typo here')).closest('li') as HTMLElement
+        await userEvent.click(within(mine).getByRole('button', { name: 'Edit comment' }))
+        await refetch({ body: 'Fixed elsewhere' })
+        await waitFor(() => expect(within(mine).getByRole('textbox', { name: 'Edit comment' })).toHaveValue('Fixed elsewhere'))
+        noBar(mine)
+      })
+    })
+  })
+
+  it('keeps an open description draft when a background refetch fails', async () => {
+    let fail = false
+    serve(
+      withIssue(pageIssue(1, { description: 'First' }), {
+        IssuePage: () => {
+          if (fail) throw new GraphQLRequestError('NETWORK_ERROR', 'offline')
+          return { issue: pageIssue(1, { description: 'First' }) }
+        },
+      }),
+    )
+    const view = renderAt('/issue/YLK-1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const area = screen.getByRole('textbox', { name: 'Description' })
+    await userEvent.type(area, ' mine')
+    fail = true
+    await refetchAndSettle(view.client, { queryKey: ['issue'] })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Description' })).toBe(area)
+    expect(area).toHaveValue('First mine')
+  })
+
   it('redirects a former identifier', async () => {
     serve(withIssue(pageIssue(4, { identifier: 'WEB-4' })))
     renderAt('/issue/YLK-1')

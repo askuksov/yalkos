@@ -21,6 +21,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/event"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/page"
+	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
 
@@ -40,6 +41,7 @@ type Service struct {
 	pool    *pgxpool.Pool
 	q       *q.Queries
 	emitter event.Emitter
+	live    live.Publisher
 	now     func() time.Time
 }
 
@@ -52,6 +54,28 @@ func New(pool *pgxpool.Pool, now func() time.Time) *Service {
 // removes or changes to e inside the delete's transaction; nil (the default)
 // reports nothing.
 func (s *Service) SetEmitter(e event.Emitter) { s.emitter = e }
+
+// SetLive sends a live event for every change of a project, its members or
+// its states to p, inside the change's transaction; nil (the default) sends
+// nothing. These events are not webhook changes and never reach the emitter.
+func (s *Service) SetLive(p live.Publisher) { s.live = p }
+
+// publish sends e by actor through the live publisher, if there is one.
+func (s *Service) publish(ctx context.Context, tx *q.Queries, actor uuid.UUID, e live.Event) error {
+	if s.live == nil {
+		return nil
+	}
+	e.ActorID = &actor
+	if err := s.live.Publish(ctx, tx, e); err != nil {
+		return fmt.Errorf("publish %s %s: %w", e.Kind, e.Action, err)
+	}
+	return nil
+}
+
+// publishProject sends a live event about project id.
+func (s *Service) publishProject(ctx context.Context, tx *q.Queries, actor uuid.UUID, action string, id uuid.UUID) error {
+	return s.publish(ctx, tx, actor, live.Event{Kind: live.KindProject, Action: action, ID: id, ProjectIDs: []uuid.UUID{id}})
+}
 
 func (s *Service) emit(ctx context.Context, tx pgx.Tx, c event.Change) error {
 	if s.emitter == nil {
@@ -208,7 +232,10 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 			return fmt.Errorf("add creator: %w", err)
 		}
 		out = p
-		return audit.Record(ctx, tx, CreatedEvent(p, []uuid.UUID{actor.ID}, &actor.ID))
+		if err := audit.Record(ctx, tx, CreatedEvent(p, []uuid.UUID{actor.ID}, &actor.ID)); err != nil {
+			return err
+		}
+		return s.publishProject(ctx, tx, actor.ID, "create", p.ID)
 	})
 	if err != nil {
 		return Project{}, err
@@ -300,10 +327,13 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 				return err
 			}
 		}
-		return audit.Record(ctx, tx, audit.Event{
+		if err := audit.Record(ctx, tx, audit.Event{
 			EntityType: "project", Action: "update", EntityID: p.ID, ProjectID: &p.ID, ActorID: &actor.ID,
 			Changes: changes, At: now,
-		})
+		}); err != nil {
+			return err
+		}
+		return s.publishProject(ctx, tx, actor.ID, "update", p.ID)
 	})
 	if err != nil {
 		return Project{}, err
@@ -335,10 +365,13 @@ func (s *Service) SetArchived(ctx context.Context, actor account.User, id uuid.U
 		if err != nil {
 			return fmt.Errorf("archive project: %w", err)
 		}
-		return audit.Record(ctx, tx, audit.Event{
+		if err := audit.Record(ctx, tx, audit.Event{
 			EntityType: "project", Action: "update", EntityID: id, ProjectID: &id, ActorID: &actor.ID,
 			Changes: audit.Diff(snapshot(p), snapshot(out)), At: now,
-		})
+		}); err != nil {
+			return err
+		}
+		return s.publishProject(ctx, tx, actor.ID, "update", id)
 	})
 	if err != nil {
 		return Project{}, err
@@ -370,10 +403,13 @@ func (s *Service) Delete(ctx context.Context, actor account.User, id uuid.UUID, 
 		if err := tx.DeleteProject(ctx, id); err != nil {
 			return fmt.Errorf("delete project: %w", err)
 		}
-		return audit.Record(ctx, tx, audit.Event{
+		if err := audit.Record(ctx, tx, audit.Event{
 			EntityType: "project", Action: "delete", EntityID: id, ActorID: &actor.ID,
 			Changes: map[string]audit.Change{"key": {From: p.Key}, "name": {From: p.Name}}, At: now,
-		})
+		}); err != nil {
+			return err
+		}
+		return s.publishProject(ctx, tx, actor.ID, "remove", id)
 	})
 }
 

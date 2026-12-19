@@ -753,6 +753,72 @@ func (q *Queries) ListGitRepositories(ctx context.Context, connectionID uuid.UUI
 	return items, nil
 }
 
+const liveGitTargets = `-- name: LiveGitTargets :many
+SELECT DISTINCT i.id AS issue_id, m.id AS milestone_id, coalesce(i.project_id, m.project_id)::uuid AS project_id
+FROM (
+    SELECT l.issue_id, l.milestone_id, l.comment_id
+    FROM git_branches b JOIN git_links l ON l.branch_id = b.id
+    WHERE b.repository_id = $1
+      AND (b.name = ANY ($2::text[]) OR b.head_sha = ANY ($3::text[]))
+    UNION
+    SELECT l.issue_id, l.milestone_id, l.comment_id
+    FROM git_commits gc JOIN git_links l ON l.commit_id = gc.id
+    WHERE gc.repository_id = $1 AND gc.sha = ANY ($3::text[])
+    UNION
+    SELECT l.issue_id, l.milestone_id, l.comment_id
+    FROM git_pull_requests p JOIN git_links l ON l.pull_request_id = p.id
+    WHERE p.repository_id = $1
+      AND (p.number = ANY ($4::int[]) OR p.head_sha = ANY ($3::text[]))
+) t
+LEFT JOIN comments c ON c.id = t.comment_id
+LEFT JOIN issues i ON i.id = coalesce(t.issue_id, c.issue_id)
+LEFT JOIN milestones m ON m.id = t.milestone_id
+`
+
+type LiveGitTargetsParams struct {
+	RepositoryID uuid.UUID
+	BranchNames  []string
+	Shas         []string
+	PrNumbers    []int32
+}
+
+type LiveGitTargetsRow struct {
+	IssueID     *uuid.UUID
+	MilestoneID *uuid.UUID
+	ProjectID   uuid.UUID
+}
+
+// The issues and milestones linked to the given branches (by name), pull
+// requests (by number) and commits (by sha) of a repository, and to its
+// branches and pull requests whose head is one of the shas (the commits CI
+// runs report on). A link to a comment counts for the comment's issue. Each
+// row has an issue or a milestone, with its project. One join per kind of
+// object, so each finds its links through its own index.
+func (q *Queries) LiveGitTargets(ctx context.Context, arg LiveGitTargetsParams) ([]LiveGitTargetsRow, error) {
+	rows, err := q.db.Query(ctx, liveGitTargets,
+		arg.RepositoryID,
+		arg.BranchNames,
+		arg.Shas,
+		arg.PrNumbers,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LiveGitTargetsRow
+	for rows.Next() {
+		var i LiveGitTargetsRow
+		if err := rows.Scan(&i.IssueID, &i.MilestoneID, &i.ProjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockGitConnectionOfEvent = `-- name: LockGitConnectionOfEvent :one
 SELECT id FROM git_connections WHERE id = (SELECT connection_id FROM git_events WHERE git_events.id = $1) FOR KEY SHARE
 `

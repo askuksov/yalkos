@@ -1,9 +1,11 @@
 import type { DragEndEvent } from '@dnd-kit/core'
 import { type InfiniteData, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 
 import { errorMessage, request } from '../../api/client'
 import type { IssueGroupQuery, IssueRowFieldsFragment, UpdateIssueInput } from '../../gql/graphql'
 import { dropOrder } from '../../lib/sortOrder'
+import { useLiveControl } from '../../live/context'
 import { useToast } from '../../ui/useToast'
 import { UpdateIssueMutation } from '../issues/fragments'
 
@@ -37,18 +39,37 @@ type Drop = { id: string; input: UpdateIssueInput; snapshot: { key: readonly unk
 /**
  * Board drop handler: computes the target column and index, moves the card in
  * the cached columns at once, then saves stateId/sortOrder; on error both
- * columns are restored and an error toast is shown.
+ * columns are restored and an error toast is shown. Refetches caused by live
+ * events are held while a card is dragged and until its save settles, so
+ * that the card does not jump back to where the server still has it; a
+ * cancelled drag or one that changes nothing lets them go at once.
  */
 export function useBoardDrag(projectKey: string, search: string) {
   const qc = useQueryClient()
   const toast = useToast()
+  const live = useLiveControl()
+  // Pauses taken and not yet ended: one per drag, kept by a drop until its save settles.
+  const holds = useRef(0)
+  const dragging = useRef(false)
+  const hold = () => {
+    holds.current++
+    live.pause()
+  }
+  const release = () => {
+    if (holds.current === 0) return
+    holds.current--
+    live.resume()
+  }
   const save = useMutation({
     mutationFn: (d: Drop) => request(UpdateIssueMutation, { id: d.id, input: d.input }),
     onError: (err, d) => {
       d.snapshot.forEach((s) => qc.setQueryData(s.key, s.data))
       toast.show(errorMessage(err), { kind: 'error' })
     },
-    onSettled: (_r, _e, d) => Promise.all(d.keys.map((key) => qc.invalidateQueries({ queryKey: key }))),
+    onSettled: (_r, _e, d) => {
+      release()
+      return Promise.all(d.keys.map((key) => qc.invalidateQueries({ queryKey: key })))
+    },
   })
 
   const columnOf = (issueId: string) => {
@@ -61,12 +82,51 @@ export function useBoardDrag(projectKey: string, search: string) {
     return null
   }
 
+  // A board that goes away mid-drag must not leave live updates held.
+  useEffect(
+    () => () => {
+      while (holds.current > 0) {
+        holds.current--
+        live.resume()
+      }
+    },
+    [live],
+  )
+
+  const onDragStart = () => {
+    if (dragging.current) return
+    dragging.current = true
+    hold()
+  }
+
+  const onDragCancel = () => {
+    if (!dragging.current) return
+    dragging.current = false
+    release()
+  }
+
   const onDragEnd = (e: DragEndEvent) => {
+    const wasDragging = dragging.current
+    dragging.current = false
+    let saving = false
+    try {
+      saving = drop(e)
+    } finally {
+      if (saving) {
+        if (!wasDragging) hold() // the save ends the hold it takes over
+      } else if (wasDragging) {
+        release()
+      }
+    }
+  }
+
+  /** Applies the drop to the cache and sends the save; false when there was nothing to save. */
+  const drop = (e: DragEndEvent): boolean => {
     const activeId = String(e.active.id)
     const overId = e.over ? String(e.over.id) : null
-    if (!overId || overId === activeId) return
+    if (!overId || overId === activeId) return false
     const from = columnOf(activeId)
-    if (!from) return
+    if (!from) return false
     let toState: string
     let toNodes: IssueRowFieldsFragment[]
     let toIndex: number
@@ -76,14 +136,14 @@ export function useBoardDrag(projectKey: string, search: string) {
       toIndex = toNodes.filter((n) => n.id !== activeId).length
     } else {
       const over = columnOf(overId)
-      if (!over) return
+      if (!over) return false
       toState = over.stateId
       toNodes = over.nodes
       toIndex = over.index
     }
     const same = toState === from.stateId
     const sortOrder = same ? dropOrder(from.nodes.map((n) => n.sortOrder), toIndex, from.index) : dropOrder(toNodes.map((n) => n.sortOrder), toIndex)
-    if (same && toIndex === from.index) return
+    if (same && toIndex === from.index) return false
 
     const fromKey = boardKey(projectKey, from.stateId, search)
     const toKey = boardKey(projectKey, toState, search)
@@ -117,7 +177,8 @@ export function useBoardDrag(projectKey: string, search: string) {
       qc.setQueryData<Pages>(toKey, (d) => (d ? withNodes(d, next, 1) : { pages: [{ issues: { totalCount: 1, nodes: next, pageInfo: { hasNextPage: false, endCursor: null } } }], pageParams: [null] }))
     }
     save.mutate({ id: activeId, input: same ? { sortOrder } : { stateId: toState, sortOrder }, snapshot, keys: same ? [fromKey] : [fromKey, toKey] })
+    return true
   }
 
-  return { onDragEnd }
+  return { onDragStart, onDragEnd, onDragCancel }
 }

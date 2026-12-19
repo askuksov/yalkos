@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"time"
 
@@ -14,11 +15,16 @@ import (
 
 	"github.com/askuksov/yalkos/internal/blob"
 	"github.com/askuksov/yalkos/internal/domain/account"
+	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
 
 // sourceKind is the import_sources kind of a Plane workspace.
 const sourceKind = "plane"
+
+// resetTimeout bounds sending the live reset after a run, whose context may
+// have ended.
+const resetTimeout = 10 * time.Second
 
 // RunOptions configure one import run.
 type RunOptions struct {
@@ -49,6 +55,9 @@ type RunOptions struct {
 // Once the workspace is surveyed, the report is returned with any error, so
 // what was done can still be shown. Conflicts stop the run with a
 // *ConflictError before anything is written; a dry run writes nothing at all.
+// A run that wrote anything, even one that then stopped with an error, ends
+// with one live reset, so open browsers reload instead of getting an event
+// per row; a reset that fails is logged and does not fail the run.
 func Run(ctx context.Context, opts RunOptions) (*Report, error) {
 	now := opts.Now
 	if now == nil {
@@ -107,6 +116,18 @@ func Run(ctx context.Context, opts RunOptions) (*Report, error) {
 		return r, fmt.Errorf("import source: %w", err)
 	}
 	w := NewWriter(opts.Pool, row.ID, opts.Actor, now)
+	defer func() {
+		if !w.wrote {
+			return
+		}
+		// The reset goes out even when the run was canceled.
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resetTimeout)
+		defer cancel()
+		if err := live.Reset(rctx, q.New(opts.Pool)); err != nil {
+			// What was written is committed; browsers catch up on reload.
+			slog.Default().Warn("plane: live reset", slog.String("error", err.Error()))
+		}
+	}()
 	if err := w.Base(ctx, p, &ex); err != nil {
 		return r, err
 	}

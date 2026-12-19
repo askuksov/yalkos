@@ -164,5 +164,39 @@
       "CANCELED": "CI canceled",
       "SKIPPED": "CI skipped"
     }
+  },
+  "live": {
+    "updatedBy": "Updated by {{who}} · {{when}}",
+    "updated": "Updated {{who}} · {{when}}",
+    "someone": "someone",
+    "via": {
+      "mcp": " via MCP",
+      "api": " via API",
+      "cli": " via CLI",
+      "github": " via GitHub",
+      "gitlab": " via GitLab",
+      "forgejo": " via Forgejo",
+      "bitbucket": " via Bitbucket",
+      "other": " via {{channel}}"
+    },
+    "when": {
+      "now": "just now",
+      "minutes": "{{count}} min ago",
+      "hours": "{{count}} h ago"
+    },
+    "changedBy": {
+      "title": "Title changed by {{by}}",
+      "description": "Description changed by {{by}}",
+      "comment": "Comment changed by {{by}}"
+    },
+    "changedElsewhere": {
+      "title": "Title changed elsewhere",
+      "description": "Description changed elsewhere",
+      "comment": "Comment changed elsewhere"
+    },
+    "show": "Show",
+    "hide": "Hide",
+    "useTheirs": "Use theirs",
+    "empty": "Empty"
   }
 }

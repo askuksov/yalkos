@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import type { IssueRowFieldsFragment } from '../../gql/graphql'
+import { useFlash } from '../../live/changes'
 import { Avatar } from '../../ui/Avatar'
 import { PriorityIcon } from '../../ui/PriorityIcon'
 import { isOverdue } from '../issues/filters'
@@ -15,6 +16,7 @@ type Props = { issue: IssueRowFieldsFragment; selected: boolean; onHover: () => 
 /** identifier, title (2 lines), priority, type and labels, assignee, due date, sub-issue count, parent badge. */
 export function BoardCard({ issue, selected, onHover, draggable }: Props) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: issue.id, disabled: !draggable, data: { issue } })
+  const flash = useFlash(issue.id)
   const style = {
     transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined,
     transition,
@@ -26,7 +28,7 @@ export function BoardCard({ issue, selected, onHover, draggable }: Props) {
     <div
       ref={setNodeRef}
       style={style}
-      className={[s.card, selected ? s.selected : ''].join(' ')}
+      className={[s.card, selected ? s.selected : '', flash ? s.flash : ''].join(' ')}
       role="option"
       aria-selected={selected}
       data-row-id={issue.id}

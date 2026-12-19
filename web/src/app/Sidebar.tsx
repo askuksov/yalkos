@@ -13,6 +13,7 @@ import { useCreateIssue } from '../features/issues/createIssue'
 import { ProjectIcon } from '../features/projects/ProjectIcon'
 import { compareNames } from '../i18n'
 import { shortcutLabel } from '../lib/hotkeys'
+import { ConnectionNote } from '../live/ConnectionNote'
 import { Avatar } from '../ui/Avatar'
 import { Kbd } from '../ui/Kbd'
 import { Menu } from '../ui/Menu'
@@ -127,6 +128,7 @@ export function Sidebar() {
         )}
       </nav>
       <div className={s.spacer} />
+      <ConnectionNote />
       <div className={s.userRow}>
         <UserMenu />
         <ThemeSwitch />

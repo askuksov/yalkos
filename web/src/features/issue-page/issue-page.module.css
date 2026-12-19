@@ -35,6 +35,12 @@
 .grow {
   flex: 1;
 }
+.updatedBy {
+  margin-inline-start: var(--space-3);
+  color: var(--fg-muted);
+  font-size: var(--font-size-small);
+  white-space: nowrap;
+}
 .banner {
   padding: var(--space-2) var(--space-4);
   border-block-end: 1px solid var(--border);
@@ -85,6 +91,34 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
+}
+.remoteChange {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  inline-size: 100%;
+}
+.remoteBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+  padding-inline: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  font-size: 13px;
+}
+.remoteText {
+  flex: 1 1 auto;
+}
+.remoteTheirs {
+  margin: 0;
+  padding-inline-start: var(--space-2);
+  border-inline-start: 2px solid var(--border);
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
 }
 .muted {
   margin: 0;
@@ -324,4 +358,10 @@
   outline: 2px dashed var(--accent);
   outline-offset: -4px;
   pointer-events: none;
+}
+.titleEdit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  inline-size: 100%;
 }

@@ -11,7 +11,9 @@ import { useToast } from '../../ui/useToast'
 import s from './issue-page.module.css'
 import { MarkdownEditor } from '../markdown/MarkdownEditor'
 import { Markdown } from './Markdown'
+import { RemoteChangeBar } from './RemoteChangeBar'
 import type { PageIssue } from './types'
+import { useRemoteChange } from './useRemoteChange'
 
 type Props = {
   issue: PageIssue
@@ -33,6 +35,7 @@ export function IssueDescription({ issue, readOnly, editing, setEditing }: Props
   const [asking, setAsking] = useState(false)
   const [uploading, setUploading] = useState(false)
   const dirty = editing && draft !== issue.description
+  const remote = useRemoteChange({ issueId: issue.id, value: issue.description, active: editing, draft, setDraft })
 
   const save = useMutation({
     mutationFn: () => request(UpdateIssueMutation, { id: issue.id, input: { description: draft } }),
@@ -55,10 +58,7 @@ export function IssueDescription({ issue, readOnly, editing, setEditing }: Props
     return () => window.removeEventListener('beforeunload', onUnload)
   }, [dirty])
 
-  const start = () => {
-    setDraft(issue.description)
-    setEditing(true)
-  }
+  const start = () => setEditing(true)
   const cancel = () => (dirty ? setAsking(true) : setEditing(false))
   const discard = () => {
     setAsking(false)
@@ -70,17 +70,13 @@ export function IssueDescription({ issue, readOnly, editing, setEditing }: Props
     if (blocker.state === 'blocked') blocker.reset()
   }
 
-  // E (from the page) opens the editor with the current text.
-  const [wasEditing, setWasEditing] = useState(editing)
-  if (editing !== wasEditing) {
-    setWasEditing(editing)
-    if (editing) setDraft(issue.description)
-  }
-
   return (
     <section className={s.description} aria-label={t('description.label')}>
       {editing ? (
         <div className={s.editor}>
+          {remote.conflict && (
+            <RemoteChangeBar field="description" by={remote.by} theirs={issue.description} onUseTheirs={remote.useTheirs} />
+          )}
           <MarkdownEditor
             label={t('description.label')}
             autoFocus

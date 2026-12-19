@@ -33,7 +33,7 @@ export function Board({ project, params, viewerId }: Props) {
   const search = toSearch({ ...params, order: 'SORT_ORDER', dir: 'ASC' })
   // A milestone's board keeps its own cache next to the project board.
   const cacheKey = project.milestoneId ? `${project.key}/m/${project.milestoneId}` : project.key
-  const { onDragEnd } = useBoardDrag(cacheKey, search)
+  const { onDragStart, onDragEnd, onDragCancel } = useBoardDrag(cacheKey, search)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }))
   const base = { ...toFilter(params, today(), viewerId), ...(project.milestoneId ? { milestone: { eq: project.milestoneId } } : {}) }
   const states = [...project.states]
@@ -94,12 +94,18 @@ export function Board({ project, params, viewerId }: Props) {
     <DndContext
       sensors={sensors}
       collisionDetection={boardCollision}
-      onDragStart={(e: DragStartEvent) => setDragged((e.active.data.current?.issue as IssueRowFieldsFragment | undefined) ?? null)}
+      onDragStart={(e: DragStartEvent) => {
+        onDragStart()
+        setDragged((e.active.data.current?.issue as IssueRowFieldsFragment | undefined) ?? null)
+      }}
       onDragEnd={(e: DragEndEvent) => {
         setDragged(null)
         onDragEnd(e)
       }}
-      onDragCancel={() => setDragged(null)}
+      onDragCancel={() => {
+        setDragged(null)
+        onDragCancel()
+      }}
     >
       <div ref={container} className={s.board}>
         {states.map((st) => (

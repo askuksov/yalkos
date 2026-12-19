@@ -33,7 +33,7 @@ export function IssuePage() {
   const { identifier = '' } = useParams()
   const q = useQuery({ queryKey: ['issue', identifier], queryFn: () => request(IssuePageQuery, { id: identifier }) })
   if (q.error instanceof GraphQLRequestError && q.error.code === 'NOT_FOUND') return <NotFound what="issue" />
-  if (q.error) return <p role="alert" className={s.page}>{t('status.loadFailed')}</p>
+  if (q.error && !q.data) return <p role="alert" className={s.page}>{t('status.loadFailed')}</p>
   if (!q.data) return <p className={s.page}>{t('status.loading')}</p>
   const issue = q.data.issue
   if (issue.identifier !== identifier) return <Navigate replace to={`/issue/${issue.identifier}`} />

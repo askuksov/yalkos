@@ -17,7 +17,7 @@ export function ProjectRoute() {
   const project = useProject(key)
 
   if (project.error instanceof GraphQLRequestError && project.error.code === 'NOT_FOUND') return <NotFound what="project" />
-  if (project.error) return <p role="alert" className={s.content}>{t('status.loadFailed')}</p>
+  if (project.error && !project.data) return <p role="alert" className={s.content}>{t('status.loadFailed')}</p>
   if (!project.data) return <p className={s.content}>{t('status.loading')}</p>
   if (project.data.key !== key) {
     const rest = location.pathname.slice(`/p/${key}`.length)

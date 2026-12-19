@@ -1,8 +1,10 @@
 import { Copy, Link2, MoreHorizontal } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
+import { useLastForeignChange } from '../../live/changes'
+import { liveLabel, whenLabel } from '../../live/label'
 import { Button } from '../../ui/Button'
 import { Menu } from '../../ui/Menu'
 import { useToast } from '../../ui/useToast'
@@ -21,10 +23,23 @@ function issueLink(identifier: string): string {
   return `${location.origin}/issue/${identifier}`
 }
 
+/** A clock that ticks every 30 s while `active`, so that "just now" ages. */
+function useTick(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    const id = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(id)
+  }, [active])
+  return now
+}
+
 /** Breadcrumb (project › parent › issue), copy buttons and the ⋯ menu. */
 export function IssueHeader({ issue, readOnly, onCreateSubIssue, onMove, onDelete }: Props) {
   const { t } = useTranslation(['issue', 'common'])
   const toast = useToast()
+  const change = useLastForeignChange(issue.id)
+  const tick = useTick(change !== undefined)
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const [open, setOpen] = useState(false)
   const copy = (text: string) => {
@@ -44,6 +59,11 @@ export function IssueHeader({ issue, readOnly, onCreateSubIssue, onMove, onDelet
         <span aria-hidden>›</span>
         <span aria-current="page">{issue.identifier}</span>
       </nav>
+      {change && (
+        <span className={s.updatedBy}>
+          {t(change.name || change.via === 'web' ? 'live.updatedBy' : 'live.updated', { who: liveLabel(t, change), when: whenLabel(t, change.at, Math.max(tick, change.at)) })}
+        </span>
+      )}
       <span className={s.grow} />
       <Button size="sm" variant="ghost" icon={<Copy size={14} aria-hidden />} onClick={() => copy(issue.identifier)}>
         {t('copyId')}

@@ -21,7 +21,8 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   if (viewer.error instanceof GraphQLRequestError && viewer.error.code === 'AUTHENTICATION_ERROR') {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   }
-  if (setup.error || viewer.error) return <p role="alert">{t('status.loadFailed')}</p>
+  // A failed background refetch keeps what is shown; only a first load can fail the app.
+  if ((setup.error && !setup.data) || (viewer.error && !viewer.data)) return <p role="alert">{t('status.loadFailed')}</p>
   if (!viewer.data) return <p className="page">{t('status.loading')}</p>
   return children
 }

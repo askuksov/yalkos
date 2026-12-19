@@ -1,4 +1,5 @@
 import { GraphQLRequestError } from '../../api/client'
+import { clientHeader, clientId } from '../../live/clientId'
 
 /** What POST /api/attachments returns. */
 export type UploadResult = {
@@ -17,7 +18,8 @@ type ErrorBody = { error?: string; field?: string; reason?: string; params?: Rec
 const codeByStatus: Record<number, string> = { 401: 'AUTHENTICATION_ERROR', 403: 'FORBIDDEN', 404: 'NOT_FOUND', 409: 'CONFLICT' }
 
 /**
- * Uploads a file over plain HTTP with the session cookie. Without issueId it
+ * Uploads a file over plain HTTP with the session cookie and this tab's id
+ * (X-Yalkos-Client). Without issueId it
  * stays pending until the issue or comment that names it is saved. Errors use
  * the GraphQL error shape so errorMessage() and SessionWatcher understand them.
  */
@@ -28,7 +30,7 @@ export async function uploadFile(file: File, issueId?: string): Promise<UploadRe
   form.append('file', file, file.name)
   let res: Response
   try {
-    res = await fetch('/api/attachments', { method: 'POST', credentials: 'same-origin', body: form })
+    res = await fetch('/api/attachments', { method: 'POST', credentials: 'same-origin', headers: { [clientHeader]: clientId }, body: form })
   } catch {
     throw new GraphQLRequestError('NETWORK_ERROR', 'Network error')
   }
