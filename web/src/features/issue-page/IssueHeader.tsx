@@ -60,7 +60,7 @@ export function IssueHeader({ issue, readOnly, onCreateSubIssue, onMove, onDelet
         <span aria-current="page">{issue.identifier}</span>
       </nav>
       {change && (
-        <span className={s.updatedBy} role="status">
+        <span className={s.updatedBy}>
           {t(change.name || change.via === 'web' ? 'live.updatedBy' : 'live.updated', { who: liveLabel(t, change), when: whenLabel(t, change.at, Math.max(tick, change.at)) })}
         </span>
       )}

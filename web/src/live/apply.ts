@@ -53,6 +53,7 @@ function staleBy(e: LiveEvent, key: (...k: unknown[]) => void, issue: (id: strin
         key('attachments')
       }
       key('issues') // comment counts
+      key('children') // sub-issue lists
       return
     case 'gitlink':
       if (e.issueId) {
@@ -65,21 +66,25 @@ function staleBy(e: LiveEvent, key: (...k: unknown[]) => void, issue: (id: strin
       key('labels')
       key('issues')
       key('issue')
+      key('children')
       return
     case 'milestone':
       key('milestones')
       key('milestone', e.id)
       key('issues')
+      key('issue')
       return
     case 'state':
       key('project')
       key('issues')
       key('stateIssueCount')
+      key('issue')
       return
     case 'project':
       key('projects')
       key('project')
       key('browseProjects')
+      key('issues')
       return
   }
 }

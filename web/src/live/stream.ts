@@ -3,7 +3,7 @@ import type { LiveEvent, LiveMessage } from './types'
 /** First wait before reopening a stream the server refused. */
 const RETRY_MIN_MS = 1_000
 /** Longest wait between attempts to reopen a refused stream. */
-const RETRY_MAX_MS = 60_000
+const RETRY_MAX_MS = 15_000
 
 /** The event in a frame's data, or null when it does not hold one. */
 function parse(data: unknown): LiveEvent | null {
@@ -36,7 +36,8 @@ export type Stream = {
  * Opens GET /api/events and turns its frames into messages. A dropped
  * connection is retried by the browser itself, with Last-Event-ID; a refused
  * one (401, 429, 503: the browser gives up on any non-200 answer) is reopened
- * here after a wait that doubles from 1 s up to 60 s, resuming with ?after=.
+ * here after a wait that doubles from 1 s up to 15 s, resuming with ?after=;
+ * the wait is cut short when the browser reports it is online again.
  * Status messages are sent only when connected changes.
  */
 export function openStream(opts: StreamOptions): Stream {
@@ -95,12 +96,22 @@ export function openStream(opts: StreamOptions): Stream {
     s.addEventListener('reset', onReset)
   }
 
+  // Back online: try again at once, from the first wait.
+  const onOnline = () => {
+    if (closed || retry === null) return
+    cancel(retry)
+    wait = RETRY_MIN_MS
+    connect()
+  }
+  window.addEventListener('online', onOnline)
+
   connect()
 
   return {
     lastEventId: () => last,
     close: () => {
       closed = true
+      window.removeEventListener('online', onOnline)
       if (retry !== null) cancel(retry)
       retry = null
       es?.close()

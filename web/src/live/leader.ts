@@ -3,7 +3,7 @@ import { openStream, type Stream } from './stream'
 import type { LiveMessage } from './types'
 
 /** BroadcastChannel the tabs of one origin share. */
-const CHANNEL = 'yalkos-live'
+const CHANNEL = 'yalkos-live-1'
 /** How often the leader says it is alive. */
 const HEARTBEAT_MS = 2_000
 /** Silence after which a follower takes the leader for gone. */
@@ -55,7 +55,7 @@ function pick<K extends keyof LiveDeps>(deps: LiveDeps, key: K, fallback: LiveDe
 
 /**
  * Keeps one live stream per origin and gives its messages to onMessage in
- * every tab. The tabs elect a leader over BroadcastChannel('yalkos-live'):
+ * every tab. The tabs elect a leader over BroadcastChannel('yalkos-live-1'):
  * the leader holds the EventSource, passes on what it gets and says it is
  * alive every 2 s; a tab that hears nothing for 5 s claims the lead, and of
  * the tabs that claim within 300 ms the lowest id wins. A new leader resumes

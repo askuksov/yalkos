@@ -6,7 +6,7 @@ import { GraphQLRequestError } from '../../api/client'
 import { clientId } from '../../live/clientId'
 import { markForeign, resetChanges } from '../../live/changes'
 import { comment, owner, pageIssue, project, signedInAs, states, timeline } from '../../test/fixtures'
-import { renderAt } from '../../test/render'
+import { refetchAndSettle, renderAt } from '../../test/render'
 import { callsOf, deferred, mocked, serve } from '../../test/serve'
 import { Markdown } from './Markdown'
 
@@ -48,6 +48,12 @@ describe('issue page', () => {
       expect(screen.queryByText(/^Updated (by |via )/)).not.toBeInTheDocument()
       act(() => markForeign({ kind: 'issue', action: 'update', id: 'i1', via: 'mcp', actorName: 'Oleksandr', at }))
       expect(screen.getByText('Updated by Oleksandr via MCP · just now')).toBeInTheDocument()
+    })
+
+    it('is plain text, not a live region', async () => {
+      await open()
+      act(() => markForeign({ kind: 'issue', action: 'update', id: 'i1', via: 'mcp', actorName: 'Oleksandr', at }))
+      expect(screen.getByText('Updated by Oleksandr via MCP · just now')).not.toHaveAttribute('role')
     })
 
     it('shows a git hosting change without a person', async () => {
@@ -107,6 +113,17 @@ describe('issue page', () => {
         await userEvent.click(within(bar).getByRole('button', { name: 'Show' }))
         expect(within(bar.parentElement as HTMLElement).getByText('Theirs')).toBeInTheDocument()
         expect(area).toHaveValue('First mine')
+      })
+
+      it('lets the peek take the mouse so its text can be selected', async () => {
+        const { refetch } = await open()
+        await edit()
+        await refetch({ description: 'Theirs' })
+        const bar = await barOf(/^Description changed/)
+        await userEvent.click(within(bar).getByRole('button', { name: 'Show' }))
+        const peek = within(bar.parentElement as HTMLElement).getByText('Theirs')
+        expect(fireEvent.mouseDown(bar)).toBe(false)
+        expect(fireEvent.mouseDown(peek)).toBe(true)
       })
 
       it('says elsewhere when nobody is known to have changed it', async () => {
@@ -218,6 +235,23 @@ describe('issue page', () => {
         expect(callsOf('UpdateIssue')).toEqual([])
       })
 
+      it('lets the peek take the mouse, so its text can be selected, without saving', async () => {
+        const { refetch } = await open()
+        const input = await edit()
+        await refetch({ title: 'Their title' })
+        const bar = await barOf(/^Title changed/)
+        await userEvent.click(within(bar).getByRole('button', { name: 'Show' }))
+        const peek = within(bar.parentElement as HTMLElement).getByText('Their title')
+        // The bar row keeps focus in the field; the peek does not.
+        expect(fireEvent.mouseDown(bar)).toBe(false)
+        expect(fireEvent.mouseDown(peek)).toBe(true)
+        expect(peek).toHaveAttribute('tabindex', '-1')
+        await userEvent.click(peek)
+        expect(peek).toHaveFocus()
+        expect(screen.getByRole('textbox', { name: 'Title' })).toBe(input)
+        expect(callsOf('UpdateIssue')).toEqual([])
+      })
+
       it('lets the draft follow the new value when nothing was typed', async () => {
         const { refetch } = await open()
         await userEvent.click(await screen.findByRole('button', { name: 'Old title' }))
@@ -262,6 +296,27 @@ describe('issue page', () => {
         noBar(mine)
       })
     })
+  })
+
+  it('keeps an open description draft when a background refetch fails', async () => {
+    let fail = false
+    serve(
+      withIssue(pageIssue(1, { description: 'First' }), {
+        IssuePage: () => {
+          if (fail) throw new GraphQLRequestError('NETWORK_ERROR', 'offline')
+          return { issue: pageIssue(1, { description: 'First' }) }
+        },
+      }),
+    )
+    const view = renderAt('/issue/YLK-1')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const area = screen.getByRole('textbox', { name: 'Description' })
+    await userEvent.type(area, ' mine')
+    fail = true
+    await refetchAndSettle(view.client, { queryKey: ['issue'] })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Description' })).toBe(area)
+    expect(area).toHaveValue('First mine')
   })
 
   it('redirects a former identifier', async () => {

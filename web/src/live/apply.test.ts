@@ -98,6 +98,24 @@ describe('createApplier', () => {
     a.dispose()
   })
 
+  it.each([
+    ['label', { kind: 'label', id: 'l1' }, ['labels', 'issues', 'issue', 'children']],
+    ['comment', { kind: 'comment', id: 'c1', issueId: 'i1' }, ['history', 'attachments', 'issues', 'children']],
+    ['attachment', { kind: 'attachment', id: 'a1', issueId: 'i1' }, ['history', 'attachments', 'issues', 'children']],
+    ['project', { kind: 'project', id: 'p1' }, ['projects', 'project', 'browseProjects', 'issues']],
+    ['milestone', { kind: 'milestone', id: 'i1' }, ['milestones', 'milestone', 'issues', 'issue']],
+    ['state', { kind: 'state', id: 's1' }, ['project', 'issues', 'stateIssueCount', 'issue']],
+  ] as const)('%s event refreshes its related queries', async (_name, event, roots) => {
+    const all = ['labels', 'history', 'attachments', 'issues', 'issue', 'children', 'projects', 'project', 'browseProjects', 'milestones', 'milestone', 'stateIssueCount']
+    const fns = new Map(all.map((root) => [root, watch([root, 'i1'])]))
+    await vi.advanceTimersByTimeAsync(0)
+    const a = createApplier(qc)
+    a.push(ev(event as Pick<LiveEvent, 'kind' | 'id'>))
+    await vi.advanceTimersByTimeAsync(150)
+    for (const [root, fn] of fns) expect(fn, root).toHaveBeenCalledTimes(roots.includes(root as never) ? 2 : 1)
+    a.dispose()
+  })
+
   it('reset invalidates every active query', async () => {
     const fns = [watch(['labels']), watch(['webhooks']), watch(['viewer']), watch(['issue', 'YLK-1'], { issue: { id: 'i1' } })]
     await vi.advanceTimersByTimeAsync(0)
