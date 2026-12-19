@@ -55,6 +55,36 @@ describe('createApplier', () => {
     a.dispose()
   })
 
+  it('issue event refreshes the issue pages of its project', async () => {
+    // A parent page shows its sub-issues' progress and count from its own query.
+    const parent = watch(['issue', 'P-1'], { issue: { id: 'parent', project: { id: 'p1' } } })
+    const elsewhere = watch(['issue', 'Q-1'], { issue: { id: 'q', project: { id: 'q1' } } })
+    await vi.advanceTimersByTimeAsync(0)
+    const a = createApplier(qc)
+    a.push(ev({ kind: 'issue', action: 'update', id: 'child', projectIds: ['p1'] }))
+    await vi.advanceTimersByTimeAsync(150)
+    expect(parent).toHaveBeenCalledTimes(2)
+    expect(elsewhere).toHaveBeenCalledTimes(1)
+    a.dispose()
+  })
+
+  it('state, milestone and project events refresh sub-issue lists and issue pages', async () => {
+    for (const kind of ['state', 'milestone', 'project'] as const) {
+      const children = watch(['children', 'x', 'sortOrder', 'ASC'])
+      const page = watch(['issue', 'P-1'], { issue: { id: 'i1', project: { id: 'p1' } } })
+      await vi.advanceTimersByTimeAsync(0)
+      const a = createApplier(qc)
+      a.push(ev({ kind, action: 'update', id: 'x1', projectIds: ['p1'] }))
+      await vi.advanceTimersByTimeAsync(150)
+      expect(children, kind).toHaveBeenCalledTimes(2)
+      expect(page, kind).toHaveBeenCalledTimes(2)
+      a.dispose()
+      unsubscribe.forEach((u) => u())
+      unsubscribe = []
+      qc.clear()
+    }
+  })
+
   it('burst of 50 events → one refetch per query', async () => {
     const list = watch(['issues'])
     const open = watch(['issue', 'YLK-1'], { issue: { id: 'i1' } })
@@ -102,9 +132,9 @@ describe('createApplier', () => {
     ['label', { kind: 'label', id: 'l1' }, ['labels', 'issues', 'issue', 'children']],
     ['comment', { kind: 'comment', id: 'c1', issueId: 'i1' }, ['history', 'attachments', 'issues', 'children']],
     ['attachment', { kind: 'attachment', id: 'a1', issueId: 'i1' }, ['history', 'attachments', 'issues', 'children']],
-    ['project', { kind: 'project', id: 'p1' }, ['projects', 'project', 'browseProjects', 'issues']],
-    ['milestone', { kind: 'milestone', id: 'i1' }, ['milestones', 'milestone', 'issues', 'issue']],
-    ['state', { kind: 'state', id: 's1' }, ['project', 'issues', 'stateIssueCount', 'issue']],
+    ['project', { kind: 'project', id: 'p1' }, ['projects', 'project', 'browseProjects', 'issues', 'issue', 'children']],
+    ['milestone', { kind: 'milestone', id: 'i1' }, ['milestones', 'milestone', 'issues', 'issue', 'children']],
+    ['state', { kind: 'state', id: 's1' }, ['project', 'issues', 'stateIssueCount', 'issue', 'children']],
   ] as const)('%s event refreshes its related queries', async (_name, event, roots) => {
     const all = ['labels', 'history', 'attachments', 'issues', 'issue', 'children', 'projects', 'project', 'browseProjects', 'milestones', 'milestone', 'stateIssueCount']
     const fns = new Map(all.map((root) => [root, watch([root, 'i1'])]))

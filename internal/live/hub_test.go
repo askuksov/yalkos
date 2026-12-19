@@ -359,6 +359,63 @@ func TestHubResumeAfterReconnectReset(t *testing.T) {
 	}
 }
 
+// TestHubOutageCursorNeedsReset checks that a cursor handed out while the hub
+// does not listen is never resumed from: a change committed then is missed,
+// so the client must reload.
+func TestHubOutageCursorNeedsReset(t *testing.T) {
+	dbURL, pool := testdb.New(t)
+	var down atomic.Bool
+	failed := make(chan struct{}, 8)
+	connect := connector(dbURL)
+	h := start(t, live.NewHub(func(ctx context.Context) (*pgx.Conn, error) {
+		if down.Load() {
+			select {
+			case failed <- struct{}{}:
+			default:
+			}
+			return nil, errors.New("database down")
+		}
+		return connect(ctx)
+	}, fakeNames{}, quiet))
+	s := subscribe(t, h.Hub, uuid.New(), "")
+	publish(t, pool, label())
+	if got := next(t, s); got.Seq != 1 {
+		t.Fatalf("seq = %d", got.Seq)
+	}
+
+	down.Store(true)
+	terminate(t, pool)
+	select {
+	case <-failed: // the hub has noticed the loss and tries again
+	case <-time.After(wait):
+		t.Fatal("hub does not connect again")
+	}
+	// Clients that open a stream during the outage get cursors that look
+	// current: a fresh one and one resuming from before the outage.
+	fresh, err := h.Subscribe(uuid.New(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := h.Subscribe(uuid.New(), h.Epoch()+":1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cursors := []uint64{fresh.Seq, resumed.Seq}
+	publish(t, pool, label()) // nobody listens: this change is lost
+	fresh.Close()
+	resumed.Close()
+
+	down.Store(false)
+	h.waitReady(t)
+	for _, c := range cursors {
+		after := fmt.Sprintf("%s:%d", h.Epoch(), c)
+		if r := subscribe(t, h.Hub, uuid.New(), after); !r.Reset || len(r.Replay) != 0 {
+			t.Errorf("resume from %s issued during the outage: reset %v, replay %v",
+				after, r.Reset, seqs(r.Replay))
+		}
+	}
+}
+
 func TestHubSlowSubscriber(t *testing.T) {
 	dbURL, pool := testdb.New(t)
 	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet))

@@ -41,8 +41,8 @@ var (
 // Envelope is a numbered event as subscribers receive it.
 type Envelope struct {
 	// Seq numbers the events of one hub from 1. A lost connection takes a
-	// number of its own, which the reset sent after it carries; other resets
-	// carry the latest number instead of a new one.
+	// number of its own when listening starts again, which the reset sent
+	// then carries; other resets carry the latest number instead of a new one.
 	Seq       uint64
 	Event     Event
 	ActorName string
@@ -107,7 +107,8 @@ type Hub struct {
 	mu     sync.Mutex
 	closed bool
 	seq    uint64
-	// floor is the lowest resume point the ring can continue from.
+	// floor is the lowest resume point the ring can continue from. While
+	// nobody listens it is above seq, so no point can be resumed from.
 	floor   uint64
 	ring    *ring
 	subs    map[*Sub]struct{}
@@ -183,6 +184,13 @@ func (h *Hub) listen(ctx context.Context) (listened bool, err error) {
 	if _, err := conn.Exec(ctx, "LISTEN "+Channel); err != nil {
 		return false, fmt.Errorf("listen: %w", err)
 	}
+	h.mu.Lock()
+	if h.seq < h.floor {
+		// Take the number gap set aside: the reset below carries it, and it
+		// is the first point resuming works from again.
+		h.seq = h.floor
+	}
+	h.mu.Unlock()
 	h.resetAll()
 	if h.onListen != nil {
 		h.onListen()
@@ -340,15 +348,17 @@ func (h *Hub) resetAll() {
 	}
 }
 
-// gap forgets the kept events, since some after them were missed, and takes
-// a new number for the reset sent when listening starts again: resuming from
-// that number works, resuming from any point before it needs a reset.
+// gap forgets the kept events, since some after them were missed, and sets
+// aside the next number for the reset sent when listening starts again.
+// Until then no point can be resumed from, including those handed out while
+// nobody listens: changes committed meanwhile are lost. From then on resuming
+// from the reset's number works, resuming from any point before it needs a
+// reset.
 func (h *Hub) gap() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.ring.clear()
-	h.seq++
-	h.floor = h.seq
+	h.floor = h.seq + 1
 }
 
 // resetEnvelope returns a reset numbered with the latest number taken.

@@ -57,6 +57,13 @@ function MilestoneView({ milestone: m }: { milestone: View }) {
   const [params, setParams] = useViewParams('list')
   const [view, setView] = useState<'list' | 'board'>('list')
   const [name, setName] = useState(m.name)
+  // The server name the input started from: while the input still shows it,
+  // a rename made elsewhere replaces it; a typed name is kept.
+  const [nameBase, setNameBase] = useState(m.name)
+  if (m.name !== nameBase) {
+    setNameBase(m.name)
+    if (name === nameBase) setName(m.name)
+  }
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null)
