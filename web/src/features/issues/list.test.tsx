@@ -1,8 +1,9 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GraphQLRequestError } from '../../api/client'
+import { markForeign, resetChanges } from '../../live/changes'
 import { conn, issueRow, owner, project, signedInAs, stateOf } from '../../test/fixtures'
 import { renderAt } from '../../test/render'
 import { callsOf, deferred, mocked, serve } from '../../test/serve'
@@ -14,6 +15,7 @@ vi.mock('../../api/client', async (orig) => {
 
 beforeEach(() => {
   mocked.mockReset()
+  resetChanges()
 })
 
 type Vars = Record<string, unknown> | undefined
@@ -44,6 +46,21 @@ describe('issue list', () => {
     expect(await screen.findByRole('button', { name: 'Todo 2' })).toBeInTheDocument()
     await waitFor(() => expect(callsOf('IssueGroup').length).toBeGreaterThanOrEqual(10))
     expect(screen.queryByRole('button', { name: 'Done 0' })).not.toBeInTheDocument()
+  })
+
+  it('foreign change flashes the row', async () => {
+    serve(withGroups({ 's-todo': [todo(1), todo(2)] }))
+    renderAt('/p/YLK')
+    await screen.findByText('Issue 2')
+    const rowOf = (n: number) => screen.getByRole('link', { name: new RegExp(`Issue ${n}\\b`) }).closest('[data-row-id]')!
+    expect(rowOf(1).className).not.toMatch(/flash/)
+    vi.useFakeTimers()
+    act(() => markForeign({ kind: 'comment', action: 'create', id: 'c1', issueId: 'i1', via: 'web', actorName: 'Oleksandr', at: '2026-12-19T10:00:00.000Z' }))
+    expect(rowOf(1).className).toMatch(/flash/)
+    expect(rowOf(2).className).not.toMatch(/flash/)
+    act(() => vi.advanceTimersByTime(1500))
+    expect(rowOf(1).className).not.toMatch(/flash/)
+    vi.useRealTimers()
   })
 
   it('shows issues created while the project was empty', async () => {

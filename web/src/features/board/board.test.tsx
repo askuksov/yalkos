@@ -1,9 +1,12 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GraphQLRequestError } from '../../api/client'
+import { createApplier } from '../../live/apply'
+import { markForeign, resetChanges } from '../../live/changes'
+import { LiveControlContext } from '../../live/context'
 import { conn, issueRow, owner, signedInAs, stateOf } from '../../test/fixtures'
 import { renderAt } from '../../test/render'
 import { callsOf, deferred, mocked, serve } from '../../test/serve'
@@ -17,6 +20,7 @@ vi.mock('../../api/client', async (orig) => {
 
 beforeEach(() => {
   mocked.mockReset()
+  resetChanges()
 })
 
 type Vars = Record<string, unknown> | undefined
@@ -91,6 +95,86 @@ describe('board', () => {
     await waitFor(() => expect(ids('s-todo')).toEqual(['i1', 'i2', 'i3']))
     expect(ids('s-done')).toEqual(['i4', 'i5'])
     expect(await screen.findByRole('alert')).toHaveTextContent('The project is archived')
+  })
+
+  it('foreign change flashes the card', async () => {
+    serve({ ...signedInAs(owner), IssueGroup: (v: Vars) => conn(stateEq(v) === 's-todo' ? [card(1, 's-todo', 1), card(2, 's-todo', 2)] : []) })
+    renderAt('/p/YLK/board')
+    await screen.findByText('Issue 2')
+    const cardOf = (n: number) => screen.getByRole('link', { name: `Issue ${n}` }).closest('[data-row-id]')!
+    expect(cardOf(1).className).not.toMatch(/flash/)
+    vi.useFakeTimers()
+    act(() => markForeign({ kind: 'issue', action: 'update', id: 'i1', via: 'mcp', actorName: 'Oleksandr', at: '2026-12-19T10:00:00.000Z' }))
+    expect(cardOf(1).className).toMatch(/flash/)
+    expect(cardOf(2).className).not.toMatch(/flash/)
+    act(() => vi.advanceTimersByTime(1500))
+    expect(cardOf(1).className).not.toMatch(/flash/)
+    vi.useRealTimers()
+  })
+
+  it('drag in progress holds refetch until drop', async () => {
+    vi.useFakeTimers()
+    const save = deferred<unknown>()
+    mocked.mockImplementation(() => save.promise as never)
+    const { qc, wrapper: inner, ids } = seeded()
+    const applier = createApplier(qc)
+    const control = { pause: applier.pause, resume: applier.resume, onFlush: applier.onFlush }
+    const wrapper = ({ children }: { children: ReactNode }) => <LiveControlContext.Provider value={control}>{inner({ children })}</LiveControlContext.Provider>
+    // The server still has the card where it was until the save is done.
+    const refetch = vi.fn(() => Promise.resolve({ pages: [conn([card(4, 's-done', 10), card(5, 's-done', 20)])], pageParams: [null] }))
+    const watch = renderHook(() => useQuery({ queryKey: boardKey('YLK', 's-done', ''), queryFn: refetch, staleTime: Infinity }), { wrapper: inner })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    refetch.mockClear()
+    const { result } = renderHook(() => useBoardDrag('YLK', ''), { wrapper })
+    act(() => result.current.onDragStart())
+    applier.push({ type: 'event', id: 'e:1', event: { kind: 'issue', action: 'update', id: 'i4', via: 'mcp', at: '2026-12-19T10:00:00.000Z' } })
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    expect(refetch).not.toHaveBeenCalled()
+
+    act(() => result.current.onDragEnd(drag('i2', 'i5')))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    // Dropped, save not answered: the card stays in its new column and the held refetch has not run.
+    expect(ids('s-done')).toEqual(['i4', 'i2', 'i5'])
+    expect(refetch).not.toHaveBeenCalled()
+
+    save.resolve({ updateIssue: card(2, 's-done', 15) })
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(refetch).toHaveBeenCalled()
+    watch.unmount()
+    applier.dispose()
+    vi.useRealTimers()
+  })
+
+  it('resumes when a drag is cancelled or ends without a move', () => {
+    const control = { pause: vi.fn(), resume: vi.fn(), onFlush: () => () => {} }
+    const { wrapper: inner } = seeded()
+    const wrapper = ({ children }: { children: ReactNode }) => <LiveControlContext.Provider value={control}>{inner({ children })}</LiveControlContext.Provider>
+    const { result } = renderHook(() => useBoardDrag('YLK', ''), { wrapper })
+    act(() => result.current.onDragStart())
+    act(() => result.current.onDragCancel())
+    expect([control.pause.mock.calls.length, control.resume.mock.calls.length]).toEqual([1, 1])
+    act(() => result.current.onDragStart())
+    act(() => result.current.onDragEnd(drag('i2', null)))
+    expect([control.pause.mock.calls.length, control.resume.mock.calls.length]).toEqual([2, 2])
+  })
+
+  it('keeps live updates held until a drop is saved, and lets go when the board goes away mid-drag', async () => {
+    const save = deferred<unknown>()
+    mocked.mockImplementation(() => save.promise as never)
+    const control = { pause: vi.fn(), resume: vi.fn(), onFlush: () => () => {} }
+    const { wrapper: inner } = seeded()
+    const wrapper = ({ children }: { children: ReactNode }) => <LiveControlContext.Provider value={control}>{inner({ children })}</LiveControlContext.Provider>
+    const { result } = renderHook(() => useBoardDrag('YLK', ''), { wrapper })
+    act(() => result.current.onDragStart())
+    act(() => result.current.onDragEnd(drag('i2', 'i5')))
+    expect([control.pause.mock.calls.length, control.resume.mock.calls.length]).toEqual([1, 0])
+    save.resolve({ updateIssue: card(2, 's-done', 15) })
+    await waitFor(() => expect(control.resume).toHaveBeenCalledTimes(1))
+
+    const second = renderHook(() => useBoardDrag('YLK', ''), { wrapper })
+    act(() => second.result.current.onDragStart())
+    second.unmount()
+    expect([control.pause.mock.calls.length, control.resume.mock.calls.length]).toEqual([2, 2])
   })
 
   it('navigates columns with H and L', async () => {

@@ -4,6 +4,8 @@ import { useEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FakeEventSource } from '../test/live'
+import { resetChanges, useFlash } from './changes'
+import { clientId } from './clientId'
 import { useLiveControl, useLiveStatus } from './context'
 import { LiveProvider } from './LiveProvider'
 import type { LiveEvent } from './types'
@@ -57,5 +59,41 @@ describe('LiveProvider', () => {
 
     view.unmount()
     expect(es.readyState).toBe(FakeEventSource.CLOSED)
+  })
+  it('highlights issues changed elsewhere, not by this tab, once their refetch is done', async () => {
+    resetChanges()
+    const qc = new QueryClient()
+    let answer!: (v: unknown) => void
+    let calls = 0
+    const fetchIssues = vi.fn(() => (calls++ === 0 ? Promise.resolve([]) : new Promise((res) => (answer = res))))
+    function Probe() {
+      useQuery({ queryKey: ['issues'], queryFn: fetchIssues })
+      return (
+        <span>
+          {useFlash('i1') ? 'flash-1' : 'calm-1'} {useFlash('i2') ? 'flash-2' : 'calm-2'}
+        </span>
+      )
+    }
+    render(
+      <QueryClientProvider client={qc}>
+        <LiveProvider>
+          <Probe />
+        </LiveProvider>
+      </QueryClientProvider>,
+    )
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    const es = FakeEventSource.instances[0]
+    act(() => es.open())
+    act(() => es.emit('message', { kind: 'issue', action: 'update', id: 'i1', via: 'mcp', actorName: 'A', at: '2026-12-19T10:00:00.000Z' }, 'e:1'))
+    act(() => es.emit('message', { kind: 'issue', action: 'update', id: 'i2', via: 'web', client: clientId, at: '2026-12-19T10:00:00.000Z' }, 'e:2'))
+    await act(() => vi.advanceTimersByTimeAsync(150))
+    expect(fetchIssues).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('calm-1 calm-2')).toBeInTheDocument() // refetch not answered yet
+    answer([])
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByText('flash-1 calm-2')).toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(1500))
+    expect(screen.getByText('calm-1 calm-2')).toBeInTheDocument()
+    resetChanges()
   })
 })

@@ -168,6 +168,40 @@ describe('createApplier', () => {
     a.dispose()
   })
 
+  it('onFlush waits for the batch refetches to finish', async () => {
+    let finish!: (v: unknown) => void
+    const slow = vi.fn(() => new Promise((res) => (finish = res)))
+    slow.mockImplementationOnce(() => Promise.resolve({}))
+    unsubscribe.push(new QueryObserver(qc, { queryKey: ['issues', 'p1'], queryFn: slow }).subscribe(() => {}))
+    await vi.advanceTimersByTimeAsync(0)
+    const a = createApplier(qc)
+    const heard = vi.fn()
+    a.onFlush(heard)
+    a.push(ev({ kind: 'issue', id: 'i1', via: 'mcp' }))
+    await vi.advanceTimersByTimeAsync(150)
+    expect(slow).toHaveBeenCalledTimes(2) // refetch started, not answered
+    expect(heard).not.toHaveBeenCalled()
+    finish({})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(heard).toHaveBeenCalledTimes(1)
+    a.dispose()
+  })
+
+  it('onFlush still tells when a refetch fails', async () => {
+    const failing = vi.fn(() => Promise.resolve({}))
+    failing.mockImplementationOnce(() => Promise.resolve({}))
+    unsubscribe.push(new QueryObserver(qc, { queryKey: ['issues', 'p1'], queryFn: failing }).subscribe(() => {}))
+    await vi.advanceTimersByTimeAsync(0)
+    failing.mockImplementation(() => Promise.reject(new Error('down')))
+    const a = createApplier(qc)
+    const heard = vi.fn()
+    a.onFlush(heard)
+    a.push(ev({ kind: 'issue', id: 'i1', via: 'mcp' }))
+    await vi.advanceTimersByTimeAsync(150)
+    expect(heard).toHaveBeenCalledTimes(1)
+    a.dispose()
+  })
+
   it('dispose drops what is pending', async () => {
     const labels = watch(['labels'])
     await vi.advanceTimersByTimeAsync(0)

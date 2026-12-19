@@ -16,7 +16,7 @@ export type Applier = {
   /** Ends one pause; when none is left, what was held is applied at once. */
   resume(): void
   /**
-   * Calls listener after each applied batch with its events from elsewhere:
+   * Calls listener after each applied batch, once its refetches are done, with its events from elsewhere:
    * other people, other channels, other tabs (client !== this tab's id).
    * Batches with none are not reported. Returns a function that unsubscribes.
    */
@@ -89,8 +89,9 @@ function issueIdOf(q: Query): string | undefined {
   return (q.state.data as { issue?: { id?: string } } | undefined)?.issue?.id
 }
 
-/** Invalidates what batch makes stale, each query once. */
-function invalidate(qc: QueryClient, batch: LiveEvent[]) {
+/** Invalidates what batch makes stale, each query once; resolves when their refetches are done. */
+function invalidate(qc: QueryClient, batch: LiveEvent[]): Promise<unknown> {
+  const done: Promise<unknown>[] = []
   const keys = new Map<string, Key>()
   const issueIds = new Set<string>()
   for (const e of batch) {
@@ -104,13 +105,14 @@ function invalidate(qc: QueryClient, batch: LiveEvent[]) {
   // A key under a shorter one in the batch is refreshed by that one.
   const covered = (k: Key) => list.some((p) => p.length < k.length && p.every((v, i) => v === k[i]))
   for (const k of list) {
-    if (!covered(k)) void qc.invalidateQueries({ queryKey: k })
+    if (!covered(k)) done.push(qc.invalidateQueries({ queryKey: k }))
   }
   // Issue pages are keyed by identifier: match the id in their data. A page
   // not loaded yet has nothing to refresh.
   if (issueIds.size > 0 && !keys.has(JSON.stringify(['issue']))) {
-    void qc.invalidateQueries({ queryKey: ['issue'], predicate: (q) => issueIds.has(issueIdOf(q) ?? '') })
+    done.push(qc.invalidateQueries({ queryKey: ['issue'], predicate: (q) => issueIds.has(issueIdOf(q) ?? '') }))
   }
+  return Promise.allSettled(done)
 }
 
 /**
@@ -138,13 +140,18 @@ export function createApplier(qc: QueryClient, opts: { delayMs?: number; maxWait
     timer = null
     if (paused > 0 || disposed || (!reset && events.length === 0)) return
     const batch = events
-    if (reset) void qc.invalidateQueries()
-    else invalidate(qc, batch)
+    const refetched = reset ? qc.invalidateQueries() : invalidate(qc, batch)
     events = []
     reset = false
     firstAt = null
     const foreign = batch.filter((e) => e.client !== clientId)
-    if (foreign.length > 0) listeners.forEach((l) => l(foreign))
+    // Listeners hear of a batch once its refetches are done, so that what
+    // they highlight shows the new data.
+    if (foreign.length > 0) {
+      void Promise.allSettled([refetched]).then(() => {
+        if (!disposed) listeners.forEach((l) => l(foreign))
+      })
+    }
   }
 
   return {
