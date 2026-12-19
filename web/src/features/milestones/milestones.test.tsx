@@ -80,6 +80,40 @@ describe('milestones', () => {
     expect(screen.getByDisplayValue('Bank APIs')).toBeInTheDocument()
   })
 
+  it('an untouched name follows a rename made elsewhere', async () => {
+    let name = 'Bank APIs'
+    serve(handlers({
+      MilestonePage: () => ({ milestone: { ...bank, name, description: '', createdBy: { id: owner.id }, development: [] } }),
+      UpdateMilestone: () => ({ updateMilestone: { ...bank, name, description: '' } }),
+    }))
+    const view = renderAt('/p/YLK/milestones/m1')
+    const input = await screen.findByRole('textbox', { name: 'Name' })
+    expect(input).toHaveValue('Bank APIs')
+    name = 'Bank integrations'
+    await refetchAndSettle(view.client, { queryKey: ['milestone'] })
+    expect(input).toHaveValue('Bank integrations')
+    // Focus and leave without typing: nothing is sent back.
+    await userEvent.click(input)
+    await userEvent.tab()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(callsOf('UpdateMilestone')).toEqual([])
+  })
+
+  it('a typed name survives a rename made elsewhere', async () => {
+    let name = 'Bank APIs'
+    serve(handlers({
+      MilestonePage: () => ({ milestone: { ...bank, name, description: '', createdBy: { id: owner.id }, development: [] } }),
+    }))
+    const view = renderAt('/p/YLK/milestones/m1')
+    const input = await screen.findByRole('textbox', { name: 'Name' })
+    await userEvent.clear(input)
+    await userEvent.type(input, 'Cards')
+    name = 'Bank integrations'
+    await refetchAndSettle(view.client, { queryKey: ['milestone'] })
+    expect(screen.getByRole('heading', { name: 'Bank integrations' })).toBeInTheDocument()
+    expect(input).toHaveValue('Cards')
+  })
+
   it('lists milestones with progress and overdue date', async () => {
     serve(handlers())
     renderAt('/p/YLK/milestones')

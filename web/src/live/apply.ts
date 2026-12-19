@@ -27,12 +27,20 @@ export type Applier = {
 
 type Key = readonly unknown[]
 
-/** The queries an event makes stale: key prefixes plus issue pages by issue id. */
-function staleBy(e: LiveEvent, key: (...k: unknown[]) => void, issue: (id: string | undefined) => void) {
+/** The queries an event makes stale: key prefixes plus issue pages by issue id or by project id. */
+function staleBy(
+  e: LiveEvent,
+  key: (...k: unknown[]) => void,
+  issue: (id: string | undefined) => void,
+  projects: (ids: string[] | undefined) => void,
+) {
   switch (e.kind) {
     case 'issue':
       key('issues')
       issue(e.id)
+      // A parent page shows its sub-issues' progress and count from its own
+      // query, and a parent is always in its child's project.
+      projects(e.projectIds)
       key('children')
       key('history', e.id)
       key('milestone')
@@ -73,25 +81,37 @@ function staleBy(e: LiveEvent, key: (...k: unknown[]) => void, issue: (id: strin
       key('milestone', e.id)
       key('issues')
       key('issue')
+      key('children')
       return
     case 'state':
       key('project')
       key('issues')
       key('stateIssueCount')
       key('issue')
+      key('children')
       return
     case 'project':
       key('projects')
       key('project')
       key('browseProjects')
       key('issues')
+      // Issue pages and sub-issue rows show whether the project is archived.
+      key('issue')
+      key('children')
       return
   }
 }
 
+type IssuePageData = { issue?: { id?: string; project?: { id?: string } } } | undefined
+
 /** Issue id of an ['issue', identifier] query's data (IssuePageQuery). */
 function issueIdOf(q: Query): string | undefined {
-  return (q.state.data as { issue?: { id?: string } } | undefined)?.issue?.id
+  return (q.state.data as IssuePageData)?.issue?.id
+}
+
+/** Project id of an ['issue', identifier] query's data (IssuePageQuery). */
+function projectIdOf(q: Query): string | undefined {
+  return (q.state.data as IssuePageData)?.issue?.project?.id
 }
 
 /** Invalidates what batch makes stale, each query once; resolves when their refetches are done. */
@@ -99,11 +119,13 @@ function invalidate(qc: QueryClient, batch: LiveEvent[]): Promise<unknown> {
   const done: Promise<unknown>[] = []
   const keys = new Map<string, Key>()
   const issueIds = new Set<string>()
+  const projectIds = new Set<string>()
   for (const e of batch) {
     staleBy(
       e,
       (...k) => keys.set(JSON.stringify(k), k),
       (id) => id && issueIds.add(id),
+      (ids) => ids?.forEach((id) => projectIds.add(id)),
     )
   }
   const list = [...keys.values()]
@@ -112,10 +134,15 @@ function invalidate(qc: QueryClient, batch: LiveEvent[]): Promise<unknown> {
   for (const k of list) {
     if (!covered(k)) done.push(qc.invalidateQueries({ queryKey: k }))
   }
-  // Issue pages are keyed by identifier: match the id in their data. A page
-  // not loaded yet has nothing to refresh.
-  if (issueIds.size > 0 && !keys.has(JSON.stringify(['issue']))) {
-    done.push(qc.invalidateQueries({ queryKey: ['issue'], predicate: (q) => issueIds.has(issueIdOf(q) ?? '') }))
+  // Issue pages are keyed by identifier: match the issue or project id in
+  // their data. A page not loaded yet has nothing to refresh.
+  if ((issueIds.size > 0 || projectIds.size > 0) && !keys.has(JSON.stringify(['issue']))) {
+    done.push(
+      qc.invalidateQueries({
+        queryKey: ['issue'],
+        predicate: (q) => issueIds.has(issueIdOf(q) ?? '') || projectIds.has(projectIdOf(q) ?? ''),
+      }),
+    )
   }
   return Promise.allSettled(done)
 }
