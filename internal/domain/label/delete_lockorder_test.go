@@ -61,31 +61,38 @@ func (w writer) commit() {
 	}
 }
 
-// blockedQueries waits until some session waits for a lock that w holds and
-// returns the statements of the waiting sessions.
-func (w writer) blockedQueries(e env) []string {
+// waitsWith waits until exactly one session waits for a lock that w holds
+// and its statement contains want; what says who waits, for the failure.
+// pg_stat_activity reads the statements from a snapshot while
+// pg_blocking_pids looks at the locks live, so one look can pair a wait with
+// the statement the session ran before; the waits checked here last until w
+// ends, so polling until they match is safe.
+func (w writer) waitsWith(e env, what, want string) {
 	w.t.Helper()
+	var seen []string
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		rows, err := e.pool.Query(context.Background(),
 			`SELECT query FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))`, w.pid)
 		if err != nil {
 			w.t.Fatal(err)
 		}
-		var out []string
+		seen = seen[:0]
 		for rows.Next() {
 			var q string
 			if err := rows.Scan(&q); err != nil {
 				w.t.Fatal(err)
 			}
-			out = append(out, q)
+			seen = append(seen, q)
 		}
 		rows.Close()
-		if len(out) > 0 {
-			return out
+		if err := rows.Err(); err != nil {
+			w.t.Fatal(err)
+		}
+		if len(seen) == 1 && strings.Contains(seen[0], want) {
+			return
 		}
 	}
-	w.t.Fatalf("no session waits for session %d", w.pid)
-	return nil
+	w.t.Fatalf("%s waits with %q, want a wait with %q", what, seen, want)
 }
 
 func deleteAsync(e env, id uuid.UUID) <-chan error {
@@ -118,10 +125,7 @@ func TestLabelDeleteLockOrder(t *testing.T) {
 	w.must(`SELECT id FROM issues WHERE id = $1 FOR UPDATE`, i.ID)
 
 	done := deleteAsync(e, bug.ID)
-	queries := w.blockedQueries(e)
-	if len(queries) != 1 || !strings.Contains(queries[0], "FROM projects") {
-		t.Fatalf("the delete waits with %q, want a wait for the project", queries)
-	}
+	w.waitsWith(e, "the delete", "FROM projects")
 	// The delete holds no lock on the label yet, so the writer can share-lock
 	// it (lock_timeout would fire if the delete held it while waiting for us).
 	w.must(`SELECT id FROM labels WHERE id = $1 FOR SHARE`, bug.ID)
@@ -161,9 +165,7 @@ func TestLabelDeleteStartsOverForNewProject(t *testing.T) {
 	holdA := beginWriter(t, e)
 	holdA.must(`SELECT id FROM projects WHERE id = $1 FOR UPDATE`, e.ylk.ID)
 	done := deleteAsync(e, bug.ID)
-	if q := holdA.blockedQueries(e); len(q) != 1 || !strings.Contains(q[0], "FROM projects") {
-		t.Fatalf("the delete waits with %q, want a wait for the project", q)
-	}
+	holdA.waitsWith(e, "the delete", "FROM projects")
 	// Another writer gives the label to an issue of WEB and, still holding
 	// WEB, will ask for the label next.
 	give := beginWriter(t, e) // its foreign key waits for a delete that already holds the label
@@ -175,9 +177,7 @@ func TestLabelDeleteStartsOverForNewProject(t *testing.T) {
 
 	// The first run found WEB unlocked and started over; the second waits for
 	// WEB and holds no lock on the label, or this share lock would time out.
-	if q := holdB.blockedQueries(e); len(q) != 1 || !strings.Contains(q[0], "FROM projects") {
-		t.Fatalf("the restarted delete waits with %q, want a wait for the project", q)
-	}
+	holdB.waitsWith(e, "the restarted delete", "FROM projects")
 	holdB.must(`SELECT id FROM labels WHERE id = $1 FOR SHARE`, bug.ID)
 	holdB.commit()
 

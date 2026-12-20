@@ -22,7 +22,10 @@ import (
 )
 
 // The advisory lock lets one import run at a time.
-const importLockSQL = "SELECT pg_try_advisory_lock(hashtext('yalkos:import'))"
+const (
+	importLockSQL   = "SELECT pg_try_advisory_lock(hashtext('yalkos:import'))"
+	importUnlockSQL = "SELECT pg_advisory_unlock(hashtext('yalkos:import'))"
+)
 
 // stringList is a repeatable string flag.
 type stringList []string
@@ -226,18 +229,27 @@ func importActor(ctx context.Context, db *q.Queries, asEmail string) (account.Us
 // lockImport takes the import advisory lock on a connection of its own,
 // opened with the settings of pool but outside it, so the run keeps every
 // pooled connection (a pool of one included). The connection is kept until
-// the returned function runs. A held lock is an error.
+// the returned function runs; once it returns the lock is free. A held lock
+// is an error.
 func lockImport(ctx context.Context, pool *pgxpool.Pool) (func(), error) {
 	conn, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig.Copy())
 	if err != nil {
 		return nil, fmt.Errorf("connect for the import lock: %w", err)
 	}
+	// The run may have ended because ctx was cancelled; release regardless.
 	closeConn := func() {
-		// The run may have ended because ctx was cancelled; close regardless.
-		// Closing the session drops the lock.
 		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = conn.Close(cctx)
+	}
+	unlock := func() {
+		// Closing the session drops the lock too, but the server does that
+		// after the client has gone, so a run started right after this one
+		// could still find it held. Unlocking waits for the server.
+		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(cctx, importUnlockSQL)
+		closeConn()
 	}
 	var got bool
 	if err := conn.QueryRow(ctx, importLockSQL).Scan(&got); err != nil {
@@ -248,7 +260,7 @@ func lockImport(ctx context.Context, pool *pgxpool.Pool) (func(), error) {
 		closeConn()
 		return nil, errors.New("another import is running")
 	}
-	return closeConn, nil
+	return unlock, nil
 }
 
 // reportFile is the --report target. The JSON goes to a temporary file next
