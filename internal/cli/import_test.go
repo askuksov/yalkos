@@ -796,3 +796,57 @@ func TestImportReportFileKeptWithoutReport(t *testing.T) {
 		t.Errorf("files = %q, want only previous.json (no empty report, no temporary file)", names)
 	}
 }
+
+// importLockHolder returns the pid of the session that holds the import lock
+// in the database of pool, or 0.
+func importLockHolder(t *testing.T, pool *pgxpool.Pool) int {
+	t.Helper()
+	var pid int
+	err := pool.QueryRow(context.Background(), `SELECT coalesce(max(pid), 0) FROM pg_locks
+		WHERE locktype = 'advisory' AND granted
+		AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Scan(&pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pid
+}
+
+func TestImportUnlockFreesTheLock(t *testing.T) {
+	_, pool := testdb.New(t)
+	unlock, err := lockImport(context.Background(), pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unlock(); err != nil {
+		t.Fatalf("unlock: %v", err)
+	}
+	if pid := importLockHolder(t, pool); pid != 0 {
+		t.Errorf("session %d still holds the import lock after unlock", pid)
+	}
+}
+
+// A lock that cannot be released explicitly is reported, so the run can say
+// why a next import might still find it held.
+func TestImportUnlockReportsFailure(t *testing.T) {
+	_, pool := testdb.New(t)
+	ctx := context.Background()
+	unlock, err := lockImport(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := importLockHolder(t, pool)
+	if pid == 0 {
+		t.Fatal("no session holds the import lock")
+	}
+	if _, err := pool.Exec(ctx, `SELECT pg_terminate_backend($1)`, pid); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); importLockHolder(t, pool) != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the terminated session still holds the import lock")
+		}
+	}
+	if err := unlock(); err == nil {
+		t.Error("unlock = nil after the lock's session was gone, want an error")
+	}
+}

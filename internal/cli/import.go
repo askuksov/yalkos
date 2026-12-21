@@ -144,7 +144,12 @@ func importPlaneWith(args []string, env Env, opts plane.ClientOptions) int {
 	if err != nil {
 		return fail(err)
 	}
-	defer unlock()
+	defer func() {
+		// The result of the run stands; a next run may find the lock held.
+		if err := unlock(); err != nil {
+			_, _ = fmt.Fprintf(env.Stderr, "import plane: warning: release the import lock: %v; it is released when the connection closes\n", err)
+		}
+	}()
 
 	report, runErr := plane.Run(ctx, plane.RunOptions{
 		Client: client, Pool: pool, Store: blobs, MaxUpload: int64(cfg.MaxUploadMB) << 20,
@@ -229,9 +234,9 @@ func importActor(ctx context.Context, db *q.Queries, asEmail string) (account.Us
 // lockImport takes the import advisory lock on a connection of its own,
 // opened with the settings of pool but outside it, so the run keeps every
 // pooled connection (a pool of one included). The connection is kept until
-// the returned function runs; once it returns the lock is free. A held lock
-// is an error.
-func lockImport(ctx context.Context, pool *pgxpool.Pool) (func(), error) {
+// the returned function runs; once it returns nil the lock is free, and on an
+// error the lock goes when the connection closes. A held lock is an error.
+func lockImport(ctx context.Context, pool *pgxpool.Pool) (func() error, error) {
 	conn, err := pgx.ConnectConfig(ctx, pool.Config().ConnConfig.Copy())
 	if err != nil {
 		return nil, fmt.Errorf("connect for the import lock: %w", err)
@@ -242,14 +247,21 @@ func lockImport(ctx context.Context, pool *pgxpool.Pool) (func(), error) {
 		defer cancel()
 		_ = conn.Close(cctx)
 	}
-	unlock := func() {
+	unlock := func() error {
 		// Closing the session drops the lock too, but the server does that
 		// after the client has gone, so a run started right after this one
 		// could still find it held. Unlocking waits for the server.
+		defer closeConn()
 		cctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, _ = conn.Exec(cctx, importUnlockSQL)
-		closeConn()
+		var released bool
+		if err := conn.QueryRow(cctx, importUnlockSQL).Scan(&released); err != nil {
+			return err
+		}
+		if !released {
+			return errors.New("the lock was not held")
+		}
+		return nil
 	}
 	var got bool
 	if err := conn.QueryRow(ctx, importLockSQL).Scan(&got); err != nil {
