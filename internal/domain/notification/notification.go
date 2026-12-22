@@ -1,0 +1,107 @@
+package notification
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/askuksov/yalkos/internal/live"
+	"github.com/askuksov/yalkos/internal/store/q"
+)
+
+// Kind is what a notification is about.
+type Kind string
+
+// Kinds.
+const (
+	KindAssigned   Kind = "assigned"
+	KindUnassigned Kind = "unassigned"
+	KindMentioned  Kind = "mentioned"
+	KindComment    Kind = "comment"
+	KindState      Kind = "state"
+	KindDueSoon    Kind = "due_soon"
+	KindOverdue    Kind = "overdue"
+)
+
+// Category groups kinds for the per-person settings.
+type Category string
+
+// Categories.
+const (
+	CategoryAssignments Category = "assignments"
+	CategoryMentions    Category = "mentions"
+	CategoryComments    Category = "comments"
+	CategoryStates      Category = "states"
+	CategoryDueDates    Category = "due_dates"
+)
+
+// CategoryOf returns the category a kind belongs to.
+func CategoryOf(k Kind) Category {
+	switch k {
+	case KindAssigned, KindUnassigned:
+		return CategoryAssignments
+	case KindMentioned:
+		return CategoryMentions
+	case KindComment:
+		return CategoryComments
+	case KindState:
+		return CategoryStates
+	default:
+		return CategoryDueDates
+	}
+}
+
+// Target is where a notification can go: the inbox, email or one of the
+// person's channels, named by its id.
+type Target string
+
+// Targets other than channels.
+const (
+	TargetInbox Target = "inbox"
+	TargetEmail Target = "email"
+)
+
+// BatchScheduler makes sure a batch that hands a person's new notifications
+// to email and channels exists, in the caller's transaction.
+type BatchScheduler interface {
+	Schedule(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error
+}
+
+// Options configure a Service.
+type Options struct {
+	Now func() time.Time
+	// Live, when set, tells the recipients' open pages about new notifications.
+	Live live.Publisher
+	// Batch, when set, is asked for a batch whenever a notification has
+	// somewhere to go besides the inbox.
+	Batch BatchScheduler
+	// EmailEnabled reports whether email can be sent; nil means it cannot.
+	EmailEnabled func() bool
+}
+
+// Service decides who is notified about what and stores the notifications.
+type Service struct {
+	pool *pgxpool.Pool
+	q    *q.Queries
+	opts Options
+}
+
+// New creates a Service.
+func New(pool *pgxpool.Pool, o Options) *Service {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.EmailEnabled == nil {
+		o.EmailEnabled = func() bool { return false }
+	}
+	return &Service{pool: pool, q: q.New(pool), opts: o}
+}
+
+// SetLive connects live updates.
+func (s *Service) SetLive(p live.Publisher) { s.opts.Live = p }
+
+// SetBatch connects the batches that deliver by email and channels.
+func (s *Service) SetBatch(b BatchScheduler) { s.opts.Batch = b }

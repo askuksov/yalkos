@@ -7,9 +7,35 @@ package q
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const activeUserIDs = `-- name: ActiveUserIDs :many
+SELECT id FROM users WHERE id = ANY($1::uuid[]) AND NOT disabled
+`
+
+// Of the given ids, the users that exist and are not disabled.
+func (q *Queries) ActiveUserIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, activeUserIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const backfillIssueSubscriptions = `-- name: BackfillIssueSubscriptions :exec
 INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
@@ -38,5 +64,183 @@ ON CONFLICT DO NOTHING
 // migration that created the table runs the same statement for all projects.
 func (q *Queries) BackfillIssueSubscriptions(ctx context.Context, projectID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, backfillIssueSubscriptions, projectID)
+	return err
+}
+
+const insertNotification = `-- name: InsertNotification :exec
+INSERT INTO notifications (user_id, issue_id, comment_id, kind, actor_id, via, data, created_at, dispatched_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+`
+
+type InsertNotificationParams struct {
+	UserID       uuid.UUID
+	IssueID      uuid.UUID
+	CommentID    *uuid.UUID
+	Kind         string
+	ActorID      *uuid.UUID
+	Via          *string
+	Data         []byte
+	CreatedAt    time.Time
+	DispatchedAt *time.Time
+}
+
+func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) error {
+	_, err := q.db.Exec(ctx, insertNotification,
+		arg.UserID,
+		arg.IssueID,
+		arg.CommentID,
+		arg.Kind,
+		arg.ActorID,
+		arg.Via,
+		arg.Data,
+		arg.CreatedAt,
+		arg.DispatchedAt,
+	)
+	return err
+}
+
+const issueFollowers = `-- name: IssueFollowers :many
+SELECT user_id FROM issue_subscriptions WHERE issue_id = $1 AND subscribed
+`
+
+// The people following an issue; those who unfollowed are left out.
+func (q *Queries) IssueFollowers(ctx context.Context, issueID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, issueFollowers, issueID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const notificationChannelsOf = `-- name: NotificationChannelsOf :many
+SELECT id, user_id FROM notification_channels WHERE user_id = ANY($1::uuid[]) ORDER BY created_at, id
+`
+
+type NotificationChannelsOfRow struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) NotificationChannelsOf(ctx context.Context, userIds []uuid.UUID) ([]NotificationChannelsOfRow, error) {
+	rows, err := q.db.Query(ctx, notificationChannelsOf, userIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NotificationChannelsOfRow
+	for rows.Next() {
+		var i NotificationChannelsOfRow
+		if err := rows.Scan(&i.ID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const notificationPrefsOf = `-- name: NotificationPrefsOf :many
+SELECT user_id, category, target, enabled FROM notification_prefs WHERE user_id = ANY($1::uuid[])
+`
+
+func (q *Queries) NotificationPrefsOf(ctx context.Context, userIds []uuid.UUID) ([]NotificationPref, error) {
+	rows, err := q.db.Query(ctx, notificationPrefsOf, userIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NotificationPref
+	for rows.Next() {
+		var i NotificationPref
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Category,
+			&i.Target,
+			&i.Enabled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const notifyComment = `-- name: NotifyComment :one
+SELECT issue_id, author_id, body FROM comments WHERE id = $1
+`
+
+type NotifyCommentRow struct {
+	IssueID  uuid.UUID
+	AuthorID uuid.UUID
+	Body     string
+}
+
+// What a comment's notifications are built from.
+func (q *Queries) NotifyComment(ctx context.Context, id uuid.UUID) (NotifyCommentRow, error) {
+	row := q.db.QueryRow(ctx, notifyComment, id)
+	var i NotifyCommentRow
+	err := row.Scan(&i.IssueID, &i.AuthorID, &i.Body)
+	return i, err
+}
+
+const notifyIssue = `-- name: NotifyIssue :one
+SELECT creator_id, assignee_id, description FROM issues WHERE id = $1
+`
+
+type NotifyIssueRow struct {
+	CreatorID   uuid.UUID
+	AssigneeID  *uuid.UUID
+	Description string
+}
+
+// What a new issue's notifications are built from.
+func (q *Queries) NotifyIssue(ctx context.Context, id uuid.UUID) (NotifyIssueRow, error) {
+	row := q.db.QueryRow(ctx, notifyIssue, id)
+	var i NotifyIssueRow
+	err := row.Scan(&i.CreatorID, &i.AssigneeID, &i.Description)
+	return i, err
+}
+
+const subscribeToIssue = `-- name: SubscribeToIssue :exec
+INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
+SELECT $1, s.user_id, s.reason, true, $2, $2
+FROM ROWS FROM (unnest($3::uuid[]), unnest($4::text[])) AS s (user_id, reason)
+JOIN users u ON u.id = s.user_id
+ON CONFLICT DO NOTHING
+`
+
+type SubscribeToIssueParams struct {
+	IssueID uuid.UUID
+	Now     time.Time
+	UserIds []uuid.UUID
+	Reasons []string
+}
+
+// Subscribes people to an issue, each with their own reason; ids that are no
+// user are skipped. An existing row, an unfollow included, stays as it is.
+func (q *Queries) SubscribeToIssue(ctx context.Context, arg SubscribeToIssueParams) error {
+	_, err := q.db.Exec(ctx, subscribeToIssue,
+		arg.IssueID,
+		arg.Now,
+		arg.UserIds,
+		arg.Reasons,
+	)
 	return err
 }
