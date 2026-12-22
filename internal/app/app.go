@@ -143,6 +143,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	// live event, in the same transaction.
 	notifications := notification.New(pool, notification.Options{Now: time.Now, EmailEnabled: cfg.SMTP.Enabled})
 	liveNotifier := live.NewPublisher(time.Now)
+	notifications.SetLive(liveNotifier)
 	emit := live.FanOut{webhooks, notifications, liveNotifier}
 	issues.SetEmitter(emit)
 	projects.SetEmitter(emit)

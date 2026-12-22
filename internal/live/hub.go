@@ -284,7 +284,11 @@ func (h *Hub) Subscribe(user uuid.UUID, after string) (*Sub, error) {
 	s := &Sub{C: c, Seq: h.seq, hub: h, user: user, c: c}
 	if after != "" {
 		if seq, ok := h.resumable(after); ok {
-			s.Replay = h.ring.last(int(h.seq - seq))
+			for _, env := range h.ring.last(int(h.seq - seq)) {
+				if env.Event.forUser(user) {
+					s.Replay = append(s.Replay, env)
+				}
+			}
 		} else {
 			s.Reset = true
 		}
@@ -327,6 +331,9 @@ func (h *Hub) Close() {
 // only the last place left gets a reset there instead and is dropped.
 // h.mu must be held.
 func (h *Hub) send(s *Sub, env Envelope) {
+	if !env.Event.forUser(s.user) {
+		return
+	}
 	if len(s.c) < cap(s.c)-1 {
 		s.c <- env
 		return

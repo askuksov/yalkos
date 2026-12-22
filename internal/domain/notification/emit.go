@@ -103,6 +103,14 @@ func (s *Service) Emit(ctx context.Context, tx pgx.Tx, c event.Change) error {
 		}); err != nil {
 			return fmt.Errorf("insert notification: %w", err)
 		}
+		if s.opts.Live != nil {
+			recipient := n.user
+			if err := s.opts.Live.Publish(ctx, db, live.Event{
+				Kind: live.KindInbox, Action: "create", IssueID: &subj.issueID, UserID: &recipient,
+			}); err != nil {
+				return fmt.Errorf("publish inbox event: %w", err)
+			}
+		}
 		if elsewhere && s.opts.Batch != nil {
 			if err := s.opts.Batch.Schedule(ctx, tx, n.user); err != nil {
 				return fmt.Errorf("schedule batch: %w", err)

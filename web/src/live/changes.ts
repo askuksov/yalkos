@@ -38,6 +38,9 @@ function issueOf(e: LiveEvent): string | undefined {
     case 'attachment':
     case 'gitlink':
       return e.issueId
+    case 'inbox':
+      // Seen in the inbox, never flashed on the board.
+      return undefined
     default:
       return undefined
   }

@@ -31,6 +31,12 @@ describe('changes from elsewhere', () => {
     expect(result.current.last).toEqual({ name: 'Oleksandr', via: 'mcp', at: Date.now() })
   })
 
+  it('does not highlight an inbox event, even with an issue id', () => {
+    const { result } = renderHook(() => ({ flash: useFlash('i1'), last: useLastForeignChange('i1') }))
+    act(() => markForeign(event({ kind: 'inbox', id: '', issueId: 'i1', client: 'someone-else' })))
+    expect(result.current).toEqual({ flash: false, last: undefined })
+  })
+
   it('stops the flash after 1.5 s but keeps the last change', () => {
     const { result } = renderHook(() => ({ flash: useFlash('i1'), last: useLastForeignChange('i1') }))
     act(() => markForeign(event()))
