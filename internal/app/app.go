@@ -30,6 +30,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
 	"github.com/askuksov/yalkos/internal/domain/milestone"
+	"github.com/askuksov/yalkos/internal/domain/notification"
 	"github.com/askuksov/yalkos/internal/domain/project"
 	"github.com/askuksov/yalkos/internal/domain/timeline"
 	"github.com/askuksov/yalkos/internal/domain/webhook"
@@ -138,9 +139,11 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	})
 	worker.Service = webhooks
 	webhooks.SetSender(sender)
-	// Every change also goes out as a live event, in the same transaction.
+	// Every change also notifies the people it concerns and goes out as a
+	// live event, in the same transaction.
+	notifications := notification.New(pool, notification.Options{Now: time.Now, EmailEnabled: cfg.SMTP.Enabled})
 	liveNotifier := live.NewPublisher(time.Now)
-	emit := live.FanOut{webhooks, liveNotifier}
+	emit := live.FanOut{webhooks, notifications, liveNotifier}
 	issues.SetEmitter(emit)
 	projects.SetEmitter(emit)
 	comments.SetEmitter(emit)

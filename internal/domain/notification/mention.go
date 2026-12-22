@@ -1,5 +1,5 @@
-// Package notification holds the rules behind issue subscriptions and
-// notifications that do not depend on the database.
+// Package notification keeps who follows which issue and decides who is
+// notified about each change.
 package notification
 
 import (
