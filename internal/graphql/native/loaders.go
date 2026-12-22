@@ -49,6 +49,9 @@ type loaders struct {
 	issueAttachments *dataloadgen.Loader[uuid.UUID, []attachment.Attachment]
 	// By issue id: whether each attachment of the batch is used in its text.
 	attachmentsUsed *dataloadgen.Loader[uuid.UUID, map[uuid.UUID]bool]
+	// By issue id: whether the viewer follows it. Kept fresh: a follow
+	// mutation and a read of the issue can share a request.
+	viewerSubscribed *dataloadgen.Loader[uuid.UUID, bool]
 	// By webhook id and page size: its newest deliveries.
 	webhookDeliveries *dataloadgen.Loader[deliveriesKey, []webhook.Delivery]
 	// By issue, milestone or comment id: the linked git objects.
@@ -212,6 +215,7 @@ func newLoaders(d Deps) *loaders {
 		commentDevelopment:   dataloadgen.NewLoader(grouped(development(d.Git, (*gitlink.Service).DevelopmentForComments)), opt),
 		attachmentsUsed:      dataloadgen.NewLoader(shared(d.Attachments.UsedInText), opt),
 		webhookDeliveries:    dataloadgen.NewLoader(webhookDeliveries(d), opt),
+		viewerSubscribed:     dataloadgen.NewLoader(viewerSubscribed(d), opt, fresh),
 		children: dataloadgen.NewLoader(pagedBatch(
 			func(k childrenKey) uuid.UUID { return k.parent },
 			func(k childrenKey) childrenGroup { return k.childrenGroup },
@@ -259,6 +263,19 @@ func webhookDeliveries(d Deps) func(context.Context, []deliveriesKey) ([][]webho
 			values[i] = found[k]
 		}
 		return values, errs
+	}
+}
+
+// viewerSubscribed batches whether the viewer follows each issue.
+func viewerSubscribed(d Deps) func(context.Context, []uuid.UUID) ([]bool, []error) {
+	return func(ctx context.Context, ids []uuid.UUID) ([]bool, []error) {
+		return mapped(func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+			a, err := actor(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return d.Notifications.Subscribed(ctx, a.User.ID, ids)
+		})(ctx, ids)
 	}
 }
 

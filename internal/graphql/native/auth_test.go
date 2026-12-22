@@ -34,6 +34,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
 	"github.com/askuksov/yalkos/internal/domain/milestone"
+	"github.com/askuksov/yalkos/internal/domain/notification"
 	"github.com/askuksov/yalkos/internal/domain/project"
 	"github.com/askuksov/yalkos/internal/domain/timeline"
 	"github.com/askuksov/yalkos/internal/domain/webhook"
@@ -110,8 +111,9 @@ func testDeps(t *testing.T, pool *pgxpool.Pool, accounts *account.Service) nativ
 		Milestones: milestone.New(pool, projects, time.Now), Labels: label.New(pool, time.Now),
 		Comments: comment.New(pool, issues, attachments, time.Now), Attachments: attachments,
 		Timeline: timeline.New(pool), Webhooks: webhooks, Git: gitlink.New(pool, gitlink.Options{BaseURL: "http://yalkos.test"}),
-		Email:   email.New(pool, email.Options{BaseURL: "http://yalkos.test", Logger: quiet}),
-		BaseURL: &url.URL{Scheme: "http", Host: "yalkos.test"}, Logger: quiet,
+		Notifications: notification.New(pool, notification.Options{Now: time.Now}),
+		Email:         email.New(pool, email.Options{BaseURL: "http://yalkos.test", Logger: quiet}),
+		BaseURL:       &url.URL{Scheme: "http", Host: "yalkos.test"}, Logger: quiet,
 	}
 }
 

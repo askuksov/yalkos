@@ -238,6 +238,11 @@ type IDComparator struct {
 	Null graphql.Omittable[*bool]    `json:"null,omitempty"`
 }
 
+type InboxConnection struct {
+	Nodes    []InboxItem `json:"nodes"`
+	PageInfo *PageInfo   `json:"pageInfo"`
+}
+
 type IntComparator struct {
 	Eq  graphql.Omittable[*int]  `json:"eq,omitempty"`
 	Neq graphql.Omittable[*int]  `json:"neq,omitempty"`
@@ -311,6 +316,20 @@ type Limits struct {
 }
 
 type Mutation struct {
+}
+
+type NotificationPref struct {
+	Category NotificationCategory `json:"category"`
+	// inbox, email or the id of one of the viewer's channels.
+	Target  string `json:"target"`
+	Enabled bool   `json:"enabled"`
+}
+
+type NotificationSettings struct {
+	// False when the workspace has no email set up.
+	EmailAvailable bool `json:"emailAvailable"`
+	// Every category for the inbox, email and each channel, defaults filled in.
+	Prefs []NotificationPref `json:"prefs"`
 }
 
 type PageInfo struct {
@@ -946,6 +965,132 @@ func (e *MilestoneStatus) UnmarshalJSON(b []byte) error {
 }
 
 func (e MilestoneStatus) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type NotificationCategory string
+
+const (
+	NotificationCategoryAssignments NotificationCategory = "ASSIGNMENTS"
+	NotificationCategoryMentions    NotificationCategory = "MENTIONS"
+	NotificationCategoryComments    NotificationCategory = "COMMENTS"
+	NotificationCategoryStates      NotificationCategory = "STATES"
+	NotificationCategoryDueDates    NotificationCategory = "DUE_DATES"
+)
+
+var AllNotificationCategory = []NotificationCategory{
+	NotificationCategoryAssignments,
+	NotificationCategoryMentions,
+	NotificationCategoryComments,
+	NotificationCategoryStates,
+	NotificationCategoryDueDates,
+}
+
+func (e NotificationCategory) IsValid() bool {
+	switch e {
+	case NotificationCategoryAssignments, NotificationCategoryMentions, NotificationCategoryComments, NotificationCategoryStates, NotificationCategoryDueDates:
+		return true
+	}
+	return false
+}
+
+func (e NotificationCategory) String() string {
+	return string(e)
+}
+
+func (e *NotificationCategory) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = NotificationCategory(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid NotificationCategory", str)
+	}
+	return nil
+}
+
+func (e NotificationCategory) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *NotificationCategory) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e NotificationCategory) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type NotificationKind string
+
+const (
+	NotificationKindAssigned   NotificationKind = "ASSIGNED"
+	NotificationKindUnassigned NotificationKind = "UNASSIGNED"
+	NotificationKindMentioned  NotificationKind = "MENTIONED"
+	NotificationKindComment    NotificationKind = "COMMENT"
+	NotificationKindState      NotificationKind = "STATE"
+	NotificationKindDueSoon    NotificationKind = "DUE_SOON"
+	NotificationKindOverdue    NotificationKind = "OVERDUE"
+)
+
+var AllNotificationKind = []NotificationKind{
+	NotificationKindAssigned,
+	NotificationKindUnassigned,
+	NotificationKindMentioned,
+	NotificationKindComment,
+	NotificationKindState,
+	NotificationKindDueSoon,
+	NotificationKindOverdue,
+}
+
+func (e NotificationKind) IsValid() bool {
+	switch e {
+	case NotificationKindAssigned, NotificationKindUnassigned, NotificationKindMentioned, NotificationKindComment, NotificationKindState, NotificationKindDueSoon, NotificationKindOverdue:
+		return true
+	}
+	return false
+}
+
+func (e NotificationKind) String() string {
+	return string(e)
+}
+
+func (e *NotificationKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = NotificationKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid NotificationKind", str)
+	}
+	return nil
+}
+
+func (e NotificationKind) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *NotificationKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e NotificationKind) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

@@ -1,0 +1,72 @@
+enum NotificationKind { ASSIGNED UNASSIGNED MENTIONED COMMENT STATE DUE_SOON OVERDUE }
+enum NotificationCategory { ASSIGNMENTS MENTIONS COMMENTS STATES DUE_DATES }
+
+"One event told to the viewer."
+type Notification {
+  id: ID!
+  kind: NotificationKind!
+  "Null for the due-date kinds."
+  actor: User
+  "Where the change came from: web, mcp, api or cli."
+  via: String
+  "The state names of a state change."
+  fromState: String
+  toState: String
+  "The start of the comment, as plain text."
+  excerpt: String
+  dueDate: Date
+  createdAt: Time!
+  readAt: Time
+}
+
+"An issue in the viewer's inbox with its newest notification."
+type InboxItem {
+  issue: Issue!
+  latest: Notification!
+  "Notifications of the issue not read yet."
+  unreadCount: Int!
+  "All notifications of the issue in the inbox."
+  count: Int!
+}
+
+type InboxConnection {
+  nodes: [InboxItem!]!
+  pageInfo: PageInfo!
+}
+
+type NotificationPref {
+  category: NotificationCategory!
+  "inbox, email or the id of one of the viewer's channels."
+  target: String!
+  enabled: Boolean!
+}
+
+type NotificationSettings {
+  "False when the workspace has no email set up."
+  emailAvailable: Boolean!
+  "Every category for the inbox, email and each channel, defaults filled in."
+  prefs: [NotificationPref!]!
+}
+
+extend type Issue {
+  "Whether the viewer follows the issue."
+  viewerSubscribed: Boolean!
+}
+
+extend type Query {
+  "The issues the viewer has notifications for, newest notification first."
+  inbox(first: Int = 50, after: String, unreadOnly: Boolean = false): InboxConnection!
+  "The issues with an unread notification in the inbox."
+  inboxUnreadCount: Int!
+  notificationSettings: NotificationSettings!
+}
+
+extend type Mutation {
+  markInboxRead(issueId: ID!): Boolean!
+  "Marks the newest notification of the issue unread."
+  markInboxUnread(issueId: ID!): Boolean!
+  markAllInboxRead: Boolean!
+  subscribeToIssue(issueId: ID!): Issue!
+  unsubscribeFromIssue(issueId: ID!): Issue!
+  setNotificationPref(category: NotificationCategory!, target: String!, enabled: Boolean!): NotificationPref!
+}
