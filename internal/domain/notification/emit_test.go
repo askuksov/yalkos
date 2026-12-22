@@ -2,6 +2,7 @@ package notification_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"sync"
@@ -551,5 +552,101 @@ func TestNotifyEveryTargetOffNoRow(t *testing.T) {
 	}
 	if got := kinds(notes(t, e.pool, is.ID)); len(got) != 1 || len(got[e.c.ID]) != 1 {
 		t.Errorf("notifications = %v, want only c's comment", got)
+	}
+}
+
+// published records the events it is asked to publish.
+type published struct {
+	mu     sync.Mutex
+	events []live.Event
+}
+
+func (p *published) Publish(_ context.Context, _ *q.Queries, e live.Event) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.events = append(p.events, e)
+	return nil
+}
+
+func (p *published) inbox() []live.Event {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.events)
+}
+
+func TestNotifyPublishesInboxEvent(t *testing.T) {
+	e := newEnv(t, notification.Options{})
+	pub := &published{}
+	e.svc.SetLive(pub)
+	ctx := context.Background()
+	is := e.create(ctx, t, e.a, issue.CreateInput{AssigneeID: &e.b.ID})
+
+	got := pub.inbox()
+	if len(got) != 1 || got[0].Kind != live.KindInbox || got[0].UserID == nil || *got[0].UserID != e.b.ID {
+		t.Fatalf("events = %+v, want one inbox event for b", got)
+	}
+	if got[0].IssueID == nil || *got[0].IssueID != is.ID {
+		t.Errorf("issue id = %v, want %s", got[0].IssueID, is.ID)
+	}
+
+	// A change that notifies nobody publishes nothing.
+	e.create(ctx, t, e.a, issue.CreateInput{})
+	if n := len(pub.inbox()); n != 1 {
+		t.Errorf("%d events after a change for nobody, want 1", n)
+	}
+}
+
+func TestNotifyInboxEventPerRecipient(t *testing.T) {
+	e := newEnv(t, notification.Options{})
+	pub := &published{}
+	e.svc.SetLive(pub)
+	ctx := context.Background()
+	is := e.create(ctx, t, e.a, issue.CreateInput{AssigneeID: &e.b.ID})
+	e.follow(t, is.ID, true, e.c, e.d)
+	st := e.state(t, e.p.ID, "In Progress")
+	if _, err := e.issues.Update(ctx, e.a, is.ID, issue.Patch{StateID: &st.ID}); err != nil {
+		t.Fatal(err)
+	}
+
+	var users []uuid.UUID
+	for _, ev := range pub.inbox()[1:] {
+		users = append(users, *ev.UserID)
+	}
+	slices.SortFunc(users, func(x, y uuid.UUID) int { return slices.Compare(x[:], y[:]) })
+	want := []uuid.UUID{e.b.ID, e.c.ID, e.d.ID}
+	slices.SortFunc(want, func(x, y uuid.UUID) int { return slices.Compare(x[:], y[:]) })
+	if !slices.Equal(users, want) {
+		t.Errorf("recipients = %v, want %v", users, want)
+	}
+}
+
+func TestNotifyInboxEventNotAfterRollback(t *testing.T) {
+	// The event goes out through pg_notify in the change's transaction, so a
+	// rolled back change delivers nothing.
+	e := newEnv(t, notification.Options{}, &eventtest.Recorder{Fail: errors.New("later emitter failed")})
+	conn, err := pgx.Connect(context.Background(), e.pool.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	if _, err := conn.Exec(context.Background(), "LISTEN "+live.Channel); err != nil {
+		t.Fatal(err)
+	}
+	e.svc.SetLive(live.NewPublisher(time.Now))
+	ctx := context.Background()
+	if _, err := e.issues.Create(ctx, e.a, issue.CreateInput{ProjectID: &e.p.ID, Title: "t", AssigneeID: &e.b.ID}); err == nil {
+		t.Fatal("Create succeeded, want the later emitter's error")
+	}
+	wctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	for {
+		n, err := conn.WaitForNotification(wctx)
+		if err != nil {
+			return
+		}
+		var ev live.Event
+		if json.Unmarshal([]byte(n.Payload), &ev) == nil && ev.Kind == live.KindInbox {
+			t.Fatalf("inbox event delivered after rollback: %s", n.Payload)
+		}
 	}
 }

@@ -250,6 +250,57 @@ func TestHubResume(t *testing.T) {
 	}
 }
 
+func inboxFor(user uuid.UUID) live.Event {
+	return live.Event{Kind: live.KindInbox, Action: "create", UserID: &user}
+}
+
+func TestHubUserEventOnlyToTarget(t *testing.T) {
+	dbURL, pool := testdb.New(t)
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet))
+	a, b := uuid.New(), uuid.New()
+	sa := subscribe(t, h.Hub, a, "")
+	sb := subscribe(t, h.Hub, b, "")
+
+	publish(t, pool, inboxFor(a))
+	publish(t, pool, label())
+
+	got := next(t, sa)
+	if got.Seq != 1 || got.Event.Kind != live.KindInbox || got.Event.UserID == nil || *got.Event.UserID != a {
+		t.Errorf("a got seq %d %+v", got.Seq, got.Event)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(got.Data, &m); err != nil {
+		t.Fatal(err)
+	}
+	if m["kind"] != "inbox" || m["userId"] != a.String() {
+		t.Errorf("data = %s", got.Data)
+	}
+	if got := next(t, sa); got.Seq != 2 || got.Event.Kind != live.KindLabel {
+		t.Errorf("a next = seq %d %+v, want the broadcast", got.Seq, got.Event)
+	}
+	// b skips the number it was not told about and hears the broadcast.
+	if got := next(t, sb); got.Seq != 2 || got.Event.Kind != live.KindLabel {
+		t.Errorf("b got seq %d %+v, want only the broadcast", got.Seq, got.Event)
+	}
+}
+
+func TestHubReplaySkipsOtherUsersEvents(t *testing.T) {
+	dbURL, pool := testdb.New(t)
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet))
+	a, b := uuid.New(), uuid.New()
+	publish(t, pool, label(), inboxFor(a), inboxFor(b), label())
+	h.waitSeq(t, 4)
+
+	sb := subscribe(t, h.Hub, b, h.Epoch()+":1")
+	if sb.Reset || fmt.Sprint(seqs(sb.Replay)) != "[3 4]" {
+		t.Errorf("b: reset %v, replay %v, want [3 4]", sb.Reset, seqs(sb.Replay))
+	}
+	sa := subscribe(t, h.Hub, a, h.Epoch()+":1")
+	if sa.Reset || fmt.Sprint(seqs(sa.Replay)) != "[2 4]" {
+		t.Errorf("a: reset %v, replay %v, want [2 4]", sa.Reset, seqs(sa.Replay))
+	}
+}
+
 func TestHubResumeUnknownEpoch(t *testing.T) {
 	dbURL, pool := testdb.New(t)
 	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet))

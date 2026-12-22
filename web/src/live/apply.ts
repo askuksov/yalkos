@@ -90,6 +90,10 @@ function staleBy(
       key('issue')
       key('children')
       return
+    case 'inbox':
+      key('inbox')
+      key('inboxCount')
+      return
     case 'project':
       key('projects')
       key('project')

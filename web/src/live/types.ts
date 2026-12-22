@@ -1,12 +1,15 @@
 /** A change as the server describes it: ids only, never contents. */
 export type LiveEvent = {
-  kind: 'issue' | 'comment' | 'label' | 'milestone' | 'state' | 'project' | 'attachment' | 'gitlink'
+  kind: 'issue' | 'comment' | 'label' | 'milestone' | 'state' | 'project' | 'attachment' | 'gitlink' | 'inbox'
   action?: 'create' | 'update' | 'remove'
+  /** Empty for inbox events, which have no entity of their own. */
   id: string
   projectIds?: string[]
   issueId?: string
   milestoneId?: string
   actorId?: string
+  /** Set on inbox events: the only person they are meant for. */
+  userId?: string
   actorName?: string
   /** Channel of the change: web, mcp, api, cli or a git provider. */
   via: string

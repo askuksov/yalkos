@@ -24,6 +24,8 @@ const (
 	KindProject    Kind = "project"
 	KindAttachment Kind = "attachment"
 	KindGitLink    Kind = "gitlink"
+	// KindInbox tells one person, Event.UserID, that their inbox changed.
+	KindInbox Kind = "inbox"
 	// KindReset tells clients to drop what they know and reload.
 	KindReset Kind = "reset"
 )
@@ -42,12 +44,19 @@ type Event struct {
 	// MilestoneID is set for events that concern a milestone's issues.
 	MilestoneID *uuid.UUID
 	ActorID     *uuid.UUID
+	// UserID, when set, is the only person the event is sent to; events
+	// without it go to everyone.
+	UserID *uuid.UUID
 	// Via is the channel the change came through, Client the id the sender of
 	// the change gave itself, so that it can tell its own changes apart.
 	Via    string
 	Client string
 	At     time.Time
 }
+
+// forUser tells whether e is meant for user: events without a UserID are for
+// everyone.
+func (e Event) forUser(user uuid.UUID) bool { return e.UserID == nil || *e.UserID == user }
 
 // wire is Event as it is written to JSON.
 type wire struct {
@@ -58,6 +67,7 @@ type wire struct {
 	IssueID     *uuid.UUID  `json:"issueId,omitempty"`
 	MilestoneID *uuid.UUID  `json:"milestoneId,omitempty"`
 	ActorID     *uuid.UUID  `json:"actorId,omitempty"`
+	UserID      *uuid.UUID  `json:"userId,omitempty"`
 	Via         string      `json:"via,omitempty"`
 	Client      string      `json:"client,omitempty"`
 	At          string      `json:"at"`
@@ -72,7 +82,7 @@ func (e Event) MarshalJSON() ([]byte, error) {
 	return json.Marshal(wire{
 		Kind: e.Kind, Action: e.Action, ID: id, ProjectIDs: e.ProjectIDs,
 		IssueID: e.IssueID, MilestoneID: e.MilestoneID, ActorID: e.ActorID,
-		Via: e.Via, Client: e.Client, At: e.At.UTC().Format(timeFormat),
+		UserID: e.UserID, Via: e.Via, Client: e.Client, At: e.At.UTC().Format(timeFormat),
 	})
 }
 
@@ -84,7 +94,7 @@ func (e *Event) UnmarshalJSON(b []byte) error {
 	}
 	*e = Event{
 		Kind: w.Kind, Action: w.Action, ProjectIDs: w.ProjectIDs, IssueID: w.IssueID,
-		MilestoneID: w.MilestoneID, ActorID: w.ActorID, Via: w.Via, Client: w.Client,
+		MilestoneID: w.MilestoneID, ActorID: w.ActorID, UserID: w.UserID, Via: w.Via, Client: w.Client,
 	}
 	if w.ID != nil {
 		e.ID = *w.ID

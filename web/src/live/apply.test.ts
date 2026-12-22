@@ -250,6 +250,27 @@ describe('createApplier', () => {
     a.dispose()
   })
 
+  it('inbox event invalidates inbox queries without highlight', async () => {
+    const inbox = watch(['inbox', true])
+    const inboxAll = watch(['inbox', false])
+    const count = watch(['inboxCount'])
+    const issues = watch(['issues', 'project', 'p1'])
+    await vi.advanceTimersByTimeAsync(0)
+    const a = createApplier(qc)
+    const heard = vi.fn()
+    a.onFlush(heard)
+
+    a.push(ev({ kind: 'inbox', action: 'create', id: '', userId: 'u1', issueId: 'i1', via: 'mcp' }))
+    await vi.advanceTimersByTimeAsync(150)
+    expect(inbox).toHaveBeenCalledTimes(2)
+    expect(inboxAll).toHaveBeenCalledTimes(2)
+    expect(count).toHaveBeenCalledTimes(2)
+    expect(issues).toHaveBeenCalledTimes(1)
+    // The foreign event is reported like any other; changes.ts ignores its kind.
+    expect(heard).toHaveBeenCalledTimes(1)
+    a.dispose()
+  })
+
   it('dispose drops what is pending', async () => {
     const labels = watch(['labels'])
     await vi.advanceTimersByTimeAsync(0)
