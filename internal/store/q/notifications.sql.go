@@ -67,6 +67,184 @@ func (q *Queries) BackfillIssueSubscriptions(ctx context.Context, projectID uuid
 	return err
 }
 
+const deleteNotificationPref = `-- name: DeleteNotificationPref :exec
+DELETE FROM notification_prefs WHERE user_id = $1 AND category = $2 AND target = $3
+`
+
+type DeleteNotificationPrefParams struct {
+	UserID   uuid.UUID
+	Category string
+	Target   string
+}
+
+func (q *Queries) DeleteNotificationPref(ctx context.Context, arg DeleteNotificationPrefParams) error {
+	_, err := q.db.Exec(ctx, deleteNotificationPref, arg.UserID, arg.Category, arg.Target)
+	return err
+}
+
+const followIssue = `-- name: FollowIssue :execrows
+INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
+SELECT i.id, $1, 'manual', true, $2, $2
+FROM issues i
+WHERE i.id = $3 AND i.deleted_at IS NULL
+ON CONFLICT (issue_id, user_id) DO UPDATE SET reason = 'manual', subscribed = true, updated_at = $2
+`
+
+type FollowIssueParams struct {
+	UserID  uuid.UUID
+	Now     time.Time
+	IssueID uuid.UUID
+}
+
+// Follows a live issue by hand; no row is written for a missing or deleted one.
+func (q *Queries) FollowIssue(ctx context.Context, arg FollowIssueParams) (int64, error) {
+	result, err := q.db.Exec(ctx, followIssue, arg.UserID, arg.Now, arg.IssueID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const followedIssues = `-- name: FollowedIssues :many
+SELECT issue_id FROM issue_subscriptions
+WHERE user_id = $1 AND issue_id = ANY($2::uuid[]) AND subscribed
+`
+
+type FollowedIssuesParams struct {
+	UserID   uuid.UUID
+	IssueIds []uuid.UUID
+}
+
+// Of the given issues, those the person follows.
+func (q *Queries) FollowedIssues(ctx context.Context, arg FollowedIssuesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, followedIssues, arg.UserID, arg.IssueIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var issue_id uuid.UUID
+		if err := rows.Scan(&issue_id); err != nil {
+			return nil, err
+		}
+		items = append(items, issue_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const inboxPage = `-- name: InboxPage :many
+WITH mine AS (
+    SELECT n.id, n.issue_id, n.kind, n.actor_id, n.via, n.data, n.created_at, n.read_at
+    FROM notifications n
+    JOIN issues i ON i.id = n.issue_id AND i.deleted_at IS NULL
+    WHERE n.user_id = $5 AND n.kind <> ALL($6::text[])
+), totals AS (
+    SELECT issue_id, count(*) AS total, count(*) FILTER (WHERE read_at IS NULL) AS unread
+    FROM mine
+    GROUP BY issue_id
+), latest AS (
+    SELECT DISTINCT ON (issue_id) id, issue_id, kind, actor_id, via, data, created_at, read_at
+    FROM mine
+    ORDER BY issue_id, created_at DESC, id DESC
+)
+SELECT l.id, l.issue_id, l.kind, l.actor_id, l.via, l.data, l.created_at, l.read_at, t.total, t.unread
+FROM latest l
+JOIN totals t ON t.issue_id = l.issue_id
+WHERE (NOT $1::boolean OR t.unread > 0)
+  AND ($2::timestamptz IS NULL OR (l.created_at, l.issue_id) < ($2::timestamptz, $3::uuid))
+ORDER BY l.created_at DESC, l.issue_id DESC
+LIMIT $4
+`
+
+type InboxPageParams struct {
+	UnreadOnly  bool
+	AfterAt     *time.Time
+	AfterIssue  *uuid.UUID
+	Lim         int32
+	UserID      uuid.UUID
+	HiddenKinds []string
+}
+
+type InboxPageRow struct {
+	ID        uuid.UUID
+	IssueID   uuid.UUID
+	Kind      string
+	ActorID   *uuid.UUID
+	Via       *string
+	Data      []byte
+	CreatedAt time.Time
+	ReadAt    *time.Time
+	Total     int64
+	Unread    int64
+}
+
+// One row per issue that has notifications for the person, newest first: the
+// issue's newest notification and how many it has, how many are unread.
+// Soft-deleted issues are left out, and so are the kinds listed in
+// hidden_kinds (categories the person turned the inbox off for).
+// after_at/after_issue is the keyset cursor (both NULL on the first page).
+func (q *Queries) InboxPage(ctx context.Context, arg InboxPageParams) ([]InboxPageRow, error) {
+	rows, err := q.db.Query(ctx, inboxPage,
+		arg.UnreadOnly,
+		arg.AfterAt,
+		arg.AfterIssue,
+		arg.Lim,
+		arg.UserID,
+		arg.HiddenKinds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InboxPageRow
+	for rows.Next() {
+		var i InboxPageRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.IssueID,
+			&i.Kind,
+			&i.ActorID,
+			&i.Via,
+			&i.Data,
+			&i.CreatedAt,
+			&i.ReadAt,
+			&i.Total,
+			&i.Unread,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const inboxUnreadCount = `-- name: InboxUnreadCount :one
+SELECT count(DISTINCT n.issue_id)
+FROM notifications n
+JOIN issues i ON i.id = n.issue_id AND i.deleted_at IS NULL
+WHERE n.user_id = $1 AND n.read_at IS NULL AND n.kind <> ALL($2::text[])
+`
+
+type InboxUnreadCountParams struct {
+	UserID      uuid.UUID
+	HiddenKinds []string
+}
+
+// The issues with at least one unread notification in the inbox.
+func (q *Queries) InboxUnreadCount(ctx context.Context, arg InboxUnreadCountParams) (int64, error) {
+	row := q.db.QueryRow(ctx, inboxUnreadCount, arg.UserID, arg.HiddenKinds)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertNotification = `-- name: InsertNotification :exec
 INSERT INTO notifications (user_id, issue_id, comment_id, kind, actor_id, via, data, created_at, dispatched_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -122,6 +300,73 @@ func (q *Queries) IssueFollowers(ctx context.Context, issueID uuid.UUID) ([]uuid
 		return nil, err
 	}
 	return items, nil
+}
+
+const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :exec
+UPDATE notifications SET read_at = $1
+WHERE user_id = $2 AND read_at IS NULL
+  AND kind <> ALL($3::text[])
+  AND issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL)
+`
+
+type MarkAllNotificationsReadParams struct {
+	Now         *time.Time
+	UserID      uuid.UUID
+	HiddenKinds []string
+}
+
+// Reads what the inbox shows, like MarkIssueNotificationsRead.
+func (q *Queries) MarkAllNotificationsRead(ctx context.Context, arg MarkAllNotificationsReadParams) error {
+	_, err := q.db.Exec(ctx, markAllNotificationsRead, arg.Now, arg.UserID, arg.HiddenKinds)
+	return err
+}
+
+const markIssueNotificationsRead = `-- name: MarkIssueNotificationsRead :exec
+UPDATE notifications SET read_at = $1
+WHERE user_id = $2 AND issue_id = $3 AND read_at IS NULL
+  AND kind <> ALL($4::text[])
+  AND issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL)
+`
+
+type MarkIssueNotificationsReadParams struct {
+	Now         *time.Time
+	UserID      uuid.UUID
+	IssueID     uuid.UUID
+	HiddenKinds []string
+}
+
+// Reads what the inbox shows: rows of categories whose inbox is off (they go
+// by email or to a channel only) and of deleted issues stay unread.
+func (q *Queries) MarkIssueNotificationsRead(ctx context.Context, arg MarkIssueNotificationsReadParams) error {
+	_, err := q.db.Exec(ctx, markIssueNotificationsRead,
+		arg.Now,
+		arg.UserID,
+		arg.IssueID,
+		arg.HiddenKinds,
+	)
+	return err
+}
+
+const markLatestNotificationUnread = `-- name: MarkLatestNotificationUnread :exec
+UPDATE notifications SET read_at = NULL
+WHERE id = (
+    SELECT n.id FROM notifications n
+    WHERE n.user_id = $1 AND n.issue_id = $2 AND n.kind <> ALL($3::text[])
+    ORDER BY n.created_at DESC, n.id DESC
+    LIMIT 1
+)
+`
+
+type MarkLatestNotificationUnreadParams struct {
+	UserID      uuid.UUID
+	IssueID     uuid.UUID
+	HiddenKinds []string
+}
+
+// Only the newest notification of the issue becomes unread again.
+func (q *Queries) MarkLatestNotificationUnread(ctx context.Context, arg MarkLatestNotificationUnreadParams) error {
+	_, err := q.db.Exec(ctx, markLatestNotificationUnread, arg.UserID, arg.IssueID, arg.HiddenKinds)
+	return err
 }
 
 const notificationChannelsOf = `-- name: NotificationChannelsOf :many
@@ -241,6 +486,53 @@ func (q *Queries) SubscribeToIssue(ctx context.Context, arg SubscribeToIssuePara
 		arg.Now,
 		arg.UserIds,
 		arg.Reasons,
+	)
+	return err
+}
+
+const unfollowIssue = `-- name: UnfollowIssue :execrows
+INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
+SELECT i.id, $1, 'manual', false, $2, $2
+FROM issues i
+WHERE i.id = $3 AND i.deleted_at IS NULL
+ON CONFLICT (issue_id, user_id) DO UPDATE SET subscribed = false, updated_at = $2
+`
+
+type UnfollowIssueParams struct {
+	UserID  uuid.UUID
+	Now     time.Time
+	IssueID uuid.UUID
+}
+
+// Unfollows a live issue. The row is kept, or written when the person never
+// followed, so that the automatic rules do not subscribe them again.
+func (q *Queries) UnfollowIssue(ctx context.Context, arg UnfollowIssueParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unfollowIssue, arg.UserID, arg.Now, arg.IssueID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const upsertNotificationPref = `-- name: UpsertNotificationPref :exec
+INSERT INTO notification_prefs (user_id, category, target, enabled)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id, category, target) DO UPDATE SET enabled = EXCLUDED.enabled
+`
+
+type UpsertNotificationPrefParams struct {
+	UserID   uuid.UUID
+	Category string
+	Target   string
+	Enabled  bool
+}
+
+func (q *Queries) UpsertNotificationPref(ctx context.Context, arg UpsertNotificationPrefParams) error {
+	_, err := q.db.Exec(ctx, upsertNotificationPref,
+		arg.UserID,
+		arg.Category,
+		arg.Target,
+		arg.Enabled,
 	)
 	return err
 }

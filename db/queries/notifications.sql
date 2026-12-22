@@ -56,3 +56,93 @@ SELECT issue_id, author_id, body FROM comments WHERE id = $1;
 -- name: InsertNotification :exec
 INSERT INTO notifications (user_id, issue_id, comment_id, kind, actor_id, via, data, created_at, dispatched_at)
 VALUES (@user_id, @issue_id, @comment_id, @kind, @actor_id, @via, @data, @created_at, @dispatched_at);
+
+-- name: InboxPage :many
+-- One row per issue that has notifications for the person, newest first: the
+-- issue's newest notification and how many it has, how many are unread.
+-- Soft-deleted issues are left out, and so are the kinds listed in
+-- hidden_kinds (categories the person turned the inbox off for).
+-- after_at/after_issue is the keyset cursor (both NULL on the first page).
+WITH mine AS (
+    SELECT n.id, n.issue_id, n.kind, n.actor_id, n.via, n.data, n.created_at, n.read_at
+    FROM notifications n
+    JOIN issues i ON i.id = n.issue_id AND i.deleted_at IS NULL
+    WHERE n.user_id = @user_id AND n.kind <> ALL(@hidden_kinds::text[])
+), totals AS (
+    SELECT issue_id, count(*) AS total, count(*) FILTER (WHERE read_at IS NULL) AS unread
+    FROM mine
+    GROUP BY issue_id
+), latest AS (
+    SELECT DISTINCT ON (issue_id) id, issue_id, kind, actor_id, via, data, created_at, read_at
+    FROM mine
+    ORDER BY issue_id, created_at DESC, id DESC
+)
+SELECT l.id, l.issue_id, l.kind, l.actor_id, l.via, l.data, l.created_at, l.read_at, t.total, t.unread
+FROM latest l
+JOIN totals t ON t.issue_id = l.issue_id
+WHERE (NOT @unread_only::boolean OR t.unread > 0)
+  AND (sqlc.narg(after_at)::timestamptz IS NULL OR (l.created_at, l.issue_id) < (sqlc.narg(after_at)::timestamptz, sqlc.narg(after_issue)::uuid))
+ORDER BY l.created_at DESC, l.issue_id DESC
+LIMIT @lim;
+
+-- name: InboxUnreadCount :one
+-- The issues with at least one unread notification in the inbox.
+SELECT count(DISTINCT n.issue_id)
+FROM notifications n
+JOIN issues i ON i.id = n.issue_id AND i.deleted_at IS NULL
+WHERE n.user_id = @user_id AND n.read_at IS NULL AND n.kind <> ALL(@hidden_kinds::text[]);
+
+-- name: MarkIssueNotificationsRead :exec
+-- Reads what the inbox shows: rows of categories whose inbox is off (they go
+-- by email or to a channel only) and of deleted issues stay unread.
+UPDATE notifications SET read_at = @now
+WHERE user_id = @user_id AND issue_id = @issue_id AND read_at IS NULL
+  AND kind <> ALL(@hidden_kinds::text[])
+  AND issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL);
+
+-- name: MarkAllNotificationsRead :exec
+-- Reads what the inbox shows, like MarkIssueNotificationsRead.
+UPDATE notifications SET read_at = @now
+WHERE user_id = @user_id AND read_at IS NULL
+  AND kind <> ALL(@hidden_kinds::text[])
+  AND issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL);
+
+-- name: MarkLatestNotificationUnread :exec
+-- Only the newest notification of the issue becomes unread again.
+UPDATE notifications SET read_at = NULL
+WHERE id = (
+    SELECT n.id FROM notifications n
+    WHERE n.user_id = @user_id AND n.issue_id = @issue_id AND n.kind <> ALL(@hidden_kinds::text[])
+    ORDER BY n.created_at DESC, n.id DESC
+    LIMIT 1
+);
+
+-- name: FollowedIssues :many
+-- Of the given issues, those the person follows.
+SELECT issue_id FROM issue_subscriptions
+WHERE user_id = @user_id AND issue_id = ANY(@issue_ids::uuid[]) AND subscribed;
+
+-- name: FollowIssue :execrows
+-- Follows a live issue by hand; no row is written for a missing or deleted one.
+INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
+SELECT i.id, @user_id, 'manual', true, @now, @now
+FROM issues i
+WHERE i.id = @issue_id AND i.deleted_at IS NULL
+ON CONFLICT (issue_id, user_id) DO UPDATE SET reason = 'manual', subscribed = true, updated_at = @now;
+
+-- name: UnfollowIssue :execrows
+-- Unfollows a live issue. The row is kept, or written when the person never
+-- followed, so that the automatic rules do not subscribe them again.
+INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
+SELECT i.id, @user_id, 'manual', false, @now, @now
+FROM issues i
+WHERE i.id = @issue_id AND i.deleted_at IS NULL
+ON CONFLICT (issue_id, user_id) DO UPDATE SET subscribed = false, updated_at = @now;
+
+-- name: UpsertNotificationPref :exec
+INSERT INTO notification_prefs (user_id, category, target, enabled)
+VALUES (@user_id, @category, @target, @enabled)
+ON CONFLICT (user_id, category, target) DO UPDATE SET enabled = EXCLUDED.enabled;
+
+-- name: DeleteNotificationPref :exec
+DELETE FROM notification_prefs WHERE user_id = @user_id AND category = @category AND target = @target;

@@ -49,3 +49,7 @@ models:
     model: github.com/askuksov/yalkos/internal/graphql/native.WebhookDelivery
   GitConnection:
     model: github.com/askuksov/yalkos/internal/graphql/native.GitConnection
+  Notification:
+    model: github.com/askuksov/yalkos/internal/graphql/native.Notification
+  InboxItem:
+    model: github.com/askuksov/yalkos/internal/graphql/native.InboxItem

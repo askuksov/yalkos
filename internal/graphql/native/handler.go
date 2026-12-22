@@ -20,6 +20,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/label"
 	"github.com/askuksov/yalkos/internal/domain/milestone"
+	"github.com/askuksov/yalkos/internal/domain/notification"
 	"github.com/askuksov/yalkos/internal/domain/project"
 	"github.com/askuksov/yalkos/internal/domain/timeline"
 	"github.com/askuksov/yalkos/internal/domain/webhook"
@@ -29,17 +30,18 @@ import (
 
 // Deps are the services behind the native API.
 type Deps struct {
-	Accounts    *account.Service
-	Projects    *project.Service
-	Issues      *issue.Service
-	Audit       *audit.Service
-	Milestones  *milestone.Service
-	Labels      *label.Service
-	Comments    *comment.Service
-	Attachments *attachment.Service
-	Timeline    *timeline.Service
-	Webhooks    *webhook.Service
-	Git         *gitlink.Service
+	Accounts      *account.Service
+	Projects      *project.Service
+	Issues        *issue.Service
+	Audit         *audit.Service
+	Milestones    *milestone.Service
+	Labels        *label.Service
+	Comments      *comment.Service
+	Attachments   *attachment.Service
+	Timeline      *timeline.Service
+	Webhooks      *webhook.Service
+	Git           *gitlink.Service
+	Notifications *notification.Service
 	// Email sends the test email and shows the email configuration.
 	Email *email.Service
 	// BaseURL is the public URL of the app (BASE_URL), used in links.
@@ -54,7 +56,7 @@ func NewHandler(d Deps) http.Handler {
 	srv := handler.New(NewExecutableSchema(Config{Resolvers: &Resolver{
 		Accounts: d.Accounts, Projects: d.Projects, Issues: d.Issues, Audit: d.Audit,
 		Milestones: d.Milestones, Labels: d.Labels, Comments: d.Comments, Attachments: d.Attachments,
-		Timeline: d.Timeline, Webhooks: d.Webhooks, Git: d.Git, Email: d.Email,
+		Timeline: d.Timeline, Webhooks: d.Webhooks, Git: d.Git, Notifications: d.Notifications, Email: d.Email,
 		BaseURL: linearpayload.BaseURL(d.BaseURL), Logger: logger,
 	}, Complexity: complexity()}))
 	srv.AddTransport(transport.POST{})

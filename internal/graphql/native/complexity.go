@@ -79,6 +79,7 @@ func complexity() ComplexityRoot {
 	c.Query.Projects = func(child int, _ *bool, first *int, _ *string, last *int, _ *string) int {
 		return connCost(child, first, last)
 	}
+	c.Query.Inbox = func(child int, first *int, _ *string, _ *bool) int { return connCost(child, first, nil) }
 	c.Issue.Children = func(child int, first *int, _ *string, last *int, _ *string, _ *IssueOrder) int {
 		return connCost(child, first, last)
 	}

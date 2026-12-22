@@ -20,6 +20,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/label"
 	"github.com/askuksov/yalkos/internal/domain/milestone"
+	"github.com/askuksov/yalkos/internal/domain/notification"
 	"github.com/askuksov/yalkos/internal/domain/project"
 	"github.com/askuksov/yalkos/internal/domain/timeline"
 	"github.com/askuksov/yalkos/internal/domain/webhook"
@@ -27,20 +28,21 @@ import (
 
 // Resolver is the root resolver.
 type Resolver struct {
-	Accounts    *account.Service
-	Projects    *project.Service
-	Issues      *issue.Service
-	Audit       *audit.Service
-	Milestones  *milestone.Service
-	Labels      *label.Service
-	Comments    *comment.Service
-	Attachments *attachment.Service
-	Timeline    *timeline.Service
-	Webhooks    *webhook.Service
-	Git         *gitlink.Service
-	Email       *email.Service
-	BaseURL     string // public URL without a trailing slash
-	Logger      *slog.Logger
+	Accounts      *account.Service
+	Projects      *project.Service
+	Issues        *issue.Service
+	Audit         *audit.Service
+	Milestones    *milestone.Service
+	Labels        *label.Service
+	Comments      *comment.Service
+	Attachments   *attachment.Service
+	Timeline      *timeline.Service
+	Webhooks      *webhook.Service
+	Git           *gitlink.Service
+	Notifications *notification.Service
+	Email         *email.Service
+	BaseURL       string // public URL without a trailing slash
+	Logger        *slog.Logger
 }
 
 func actor(ctx context.Context) (*authn.Actor, error) {
