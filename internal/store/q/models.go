@@ -223,6 +223,12 @@ type Issue struct {
 	MilestoneID *uuid.UUID
 }
 
+type IssueDueNotice struct {
+	IssueID uuid.UUID
+	DueDate time.Time
+	Kind    string
+}
+
 type IssueLabel struct {
 	IssueID          uuid.UUID
 	LabelID          uuid.UUID
@@ -233,6 +239,15 @@ type IssueNumber struct {
 	ProjectID uuid.UUID
 	Number    int32
 	IssueID   uuid.UUID
+}
+
+type IssueSubscription struct {
+	IssueID    uuid.UUID
+	UserID     uuid.UUID
+	Reason     string
+	Subscribed bool
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type Label struct {
@@ -262,6 +277,40 @@ type Milestone struct {
 	CreatedBy    *uuid.UUID
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+type Notification struct {
+	ID           uuid.UUID
+	UserID       uuid.UUID
+	IssueID      uuid.UUID
+	CommentID    *uuid.UUID
+	Kind         string
+	ActorID      *uuid.UUID
+	Via          *string
+	Data         []byte
+	CreatedAt    time.Time
+	ReadAt       *time.Time
+	DispatchedAt *time.Time
+}
+
+type NotificationChannel struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	Kind          string
+	Name          string
+	Config        []byte
+	LastSuccessAt *time.Time
+	LastErrorAt   *time.Time
+	LastError     *string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+type NotificationPref struct {
+	UserID   uuid.UUID
+	Category string
+	Target   string
+	Enabled  bool
 }
 
 type PasswordReset struct {
@@ -316,6 +365,17 @@ type State struct {
 	IsDefault bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type TelegramLinkCode struct {
+	CodeHash  []byte
+	UserID    uuid.UUID
+	ExpiresAt time.Time
+}
+
+type TelegramState struct {
+	ID           int32
+	UpdateOffset int64
 }
 
 type User struct {
