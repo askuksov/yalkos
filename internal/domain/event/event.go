@@ -39,6 +39,17 @@ const (
 	Remove Action = "remove"
 )
 
+// Cause says why a change happened when it is a side effect of another
+// operation. Most changes have none.
+type Cause string
+
+// Causes.
+const (
+	// CauseStateDeleted marks the move of an issue to another state because
+	// its state was deleted.
+	CauseStateDeleted Cause = "state_deleted"
+)
+
 // Change is one change of one entity.
 type Change struct {
 	Resource Resource
@@ -53,6 +64,8 @@ type Change struct {
 	PrevUpdatedAt time.Time
 	// Purged marks an issue removed for good (its project was deleted).
 	Purged bool
+	// Cause is set when the change is a side effect of another operation.
+	Cause Cause
 }
 
 // Emitter records a change in the caller's transaction.

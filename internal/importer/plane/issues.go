@@ -18,6 +18,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/comment"
 	"github.com/askuksov/yalkos/internal/domain/issue"
+	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
 
@@ -172,7 +173,25 @@ func (pw *projectWriter) write(ctx context.Context, pp *ProjectPlan, progress fu
 			progress(pp.Key, done, total)
 		}
 	}
+	if err := pw.subscribe(ctx); err != nil {
+		return err
+	}
 	progress(pp.Key, total, total)
+	return nil
+}
+
+// subscribe makes the people of the project's issues their followers: the
+// creator, the assignee and the comment authors, as the migration did for the
+// issues that existed before. It covers every issue of the project and does
+// nothing for a row that exists, so a rerun is fine. It is no write the live
+// view needs to hear about, so it does not count for the final reset.
+func (pw *projectWriter) subscribe(ctx context.Context) error {
+	err := kit.InTx(ctx, pw.w.pool, pw.w.q, func(tx *q.Queries) error {
+		return tx.BackfillIssueSubscriptions(ctx, pw.target)
+	})
+	if err != nil {
+		return fmt.Errorf("subscribe people: %w", err)
+	}
 	return nil
 }
 

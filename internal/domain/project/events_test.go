@@ -151,6 +151,33 @@ func TestStateDeleteEvents(t *testing.T) {
 	}
 }
 
+func TestDeleteStateMarksCause(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p := e.create(t, "YLK")
+	review, err := e.svc.CreateState(ctx, e.users.Admin, p.ID, project.StateInput{Name: "Review", Type: project.Started, Color: "#ff0000"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	progress := stateByName(t, e, p.ID, "In Progress")
+	insertIssue(t, e, p.ID, review.ID, 1, false)
+	insertIssue(t, e, p.ID, review.ID, 2, false)
+	rec := recorded(t, e)
+
+	if err := e.svc.DeleteState(ctx, e.users.Admin, review.ID, &progress.ID); err != nil {
+		t.Fatal(err)
+	}
+	events := rec.Events(t)
+	if len(events) != 2 {
+		t.Fatalf("%d events, want 2", len(events))
+	}
+	for _, c := range events {
+		if c.Cause != event.CauseStateDeleted {
+			t.Errorf("cause of %v = %q, want %q", c.EntityID, c.Cause, event.CauseStateDeleted)
+		}
+	}
+}
+
 func TestStateAndProjectChangesSendNothingElse(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

@@ -90,6 +90,24 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if !tableExists("email_messages") || !tableExists("password_resets") || !inviteEmail() {
 		t.Error("email tables or invites.email are missing after migrating")
 	}
+	if v, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || v != latest {
+		t.Fatalf("Rollback of the notifications migration = %d, %v; want %d", v, err, latest)
+	}
+	for _, table := range []string{"issue_subscriptions", "notifications", "notification_channels", "notification_prefs",
+		"issue_due_notices", "telegram_link_codes", "telegram_state"} {
+		if tableExists(table) {
+			t.Errorf("table %s still exists after rolling back the notifications migration", table)
+		}
+	}
+	if !ciKind() || !tableExists("email_messages") {
+		t.Error("earlier tables are gone after rolling back the notifications migration")
+	}
+	// The kinds of email are back to the two the earlier migration allowed.
+	if _, err := pool.Exec(ctx, `INSERT INTO email_messages (kind, recipient, subject, status, created_at)
+		VALUES ('notification', 'a@example.com', 's', 'pending', now())`); err == nil {
+		t.Error("email_messages accepts a notification after rolling back the notifications migration")
+	}
+	latest--
 	version, err := store.Rollback(ctx, pool, db.Migrations())
 	if err != nil {
 		t.Fatalf("Rollback: %v", err)
@@ -107,8 +125,8 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MigrationStatus: %v", err)
 	}
-	if current != latest-1 || last != latest {
-		t.Errorf("status = current %d, latest %d; want %d, %d", current, last, latest-1, latest)
+	if current != latest-1 || last != latest+1 {
+		t.Errorf("status = current %d, latest %d; want %d, %d", current, last, latest-1, latest+1)
 	}
 	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-1 {
 		t.Fatalf("second Rollback = %d, %v; want %d", version, err, latest-1)
@@ -178,8 +196,11 @@ func TestCIKindBackfill(t *testing.T) {
 	if err := store.Migrate(ctx, pool, db.Migrations()); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	if _, err := store.Rollback(ctx, pool, db.Migrations()); err != nil {
-		t.Fatalf("Rollback: %v", err)
+	// The notifications migration first, then the one under test.
+	for range 2 {
+		if _, err := store.Rollback(ctx, pool, db.Migrations()); err != nil {
+			t.Fatalf("Rollback: %v", err)
+		}
 	}
 	var workspace string
 	if err := pool.QueryRow(ctx, `INSERT INTO workspaces (name) VALUES ('w') RETURNING id::text`).Scan(&workspace); err != nil {

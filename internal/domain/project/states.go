@@ -456,6 +456,7 @@ func (s *Service) moveIssues(ctx context.Context, ptx pgx.Tx, tx *q.Queries, act
 		if err := s.emit(ctx, ptx, event.Change{
 			Resource: event.Issue, Action: event.Update, EntityID: r.ID, ProjectIDs: []uuid.UUID{r.ProjectID},
 			ActorID: actor.ID, At: now, Diff: events[n].Changes, PrevUpdatedAt: r.OldUpdatedAt,
+			Cause: event.CauseStateDeleted,
 		}); err != nil {
 			return err
 		}

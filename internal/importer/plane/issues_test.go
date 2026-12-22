@@ -404,6 +404,44 @@ func TestIssuesCommentsAndAttachments(t *testing.T) {
 	}
 }
 
+func TestImportSubscribesPeople(t *testing.T) {
+	ctx := context.Background()
+	e := newIssueEnv(t)
+	e.mustRun(t)
+	ann, bob := e.userID(t, "ann@example.invalid"), e.userID(t, "bob@example.invalid")
+
+	subscribed := func(ident string, user uuid.UUID) bool {
+		return e.count(t, `SELECT count(*) FROM issue_subscriptions WHERE issue_id = $1 AND user_id = $2 AND subscribed`,
+			e.issue(t, ident).ID, user) == 1
+	}
+	// ALP-1 is assigned to Ann and commented on by Bob, ALP-5 is assigned to Bob.
+	for _, c := range []struct {
+		ident string
+		user  uuid.UUID
+	}{{"ALP-1", ann}, {"ALP-1", bob}, {"ALP-5", bob}} {
+		if !subscribed(c.ident, c.user) {
+			t.Errorf("%s is not subscribed by the import", c.ident)
+		}
+	}
+	// Everyone who created an issue follows it, the bot included.
+	if n := e.count(t, `SELECT count(*) FROM issues i WHERE NOT EXISTS (
+		SELECT 1 FROM issue_subscriptions s WHERE s.issue_id = i.id AND s.user_id = i.creator_id AND s.subscribed)`); n != 0 {
+		t.Errorf("%d issues without their creator subscribed", n)
+	}
+	// A rerun is fine: the rows stay as they are.
+	before := e.count(t, `SELECT count(*) FROM issue_subscriptions`)
+	if _, err := e.pool.Exec(ctx, `UPDATE issue_subscriptions SET subscribed = false WHERE user_id = $1`, bob); err != nil {
+		t.Fatal(err)
+	}
+	e.mustRun(t)
+	if n := e.count(t, `SELECT count(*) FROM issue_subscriptions`); n != before {
+		t.Errorf("subscriptions after a rerun = %d, want %d", n, before)
+	}
+	if subscribed("ALP-1", bob) {
+		t.Error("a rerun subscribed Bob again after he unfollowed")
+	}
+}
+
 func TestIssuesDroppedFieldsReported(t *testing.T) {
 	e := newIssueEnv(t)
 	r := e.mustRun(t)

@@ -93,6 +93,9 @@ func TestIssueUpdateEvents(t *testing.T) {
 	if st := c.Diff["stateId"]; st.To != done.ID.String() {
 		t.Errorf("stateId change = %+v, want to %v", st, done.ID)
 	}
+	if c.Cause != "" {
+		t.Errorf("cause of an ordinary update = %q, want none", c.Cause)
+	}
 
 	// Nothing changed: no event.
 	if _, err := e.issues.Update(ctx, e.users.Member, i.ID, issue.Patch{StateID: &done.ID, Title: ptr("one")}); err != nil {
