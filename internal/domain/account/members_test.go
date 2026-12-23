@@ -5,6 +5,7 @@ import (
 
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/askuksov/yalkos/internal/domain/account"
@@ -110,5 +111,38 @@ func TestWorkspaceRead(t *testing.T) {
 	}
 	if ws.Name != "Acme" || ws.ID == uuid.Nil || ws.CreatedAt.IsZero() {
 		t.Fatalf("workspace = %+v", ws)
+	}
+}
+
+// Disabling a user cancels the notification emails still waiting for them;
+// those to others and those already sent stay.
+func TestDisableCancelsNotificationEmails(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	owner, _ := e.setupOwner(t)
+	member, _ := e.addMember(t, owner, account.RoleMember)
+	other, _ := e.addMember(t, owner, account.RoleMember)
+	add := func(to, status string) uuid.UUID {
+		var id uuid.UUID
+		if err := e.pool.QueryRow(ctx, `INSERT INTO email_messages (kind, recipient, subject, body_text, body_html, status, created_at)
+			VALUES ('notification', $1, 'S', 'text', '<p>html</p>', $2, now()) RETURNING id`, to, status).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	pending, retrying := add(member.Email, "pending"), add(strings.ToUpper(member.Email), "retrying")
+	sent, others := add(member.Email, "sent"), add(other.Email, "pending")
+	if err := e.svc.SetMemberDisabled(ctx, owner, member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[uuid.UUID]string{pending: "canceled", retrying: "canceled", sent: "sent", others: "pending"} {
+		var status string
+		var body *string
+		if err := e.pool.QueryRow(ctx, `SELECT status, body_text FROM email_messages WHERE id = $1`, id).Scan(&status, &body); err != nil {
+			t.Fatal(err)
+		}
+		if status != want || (want == "canceled" && body != nil) {
+			t.Errorf("email %s: status %q, body %v; want %q", id, status, body, want)
+		}
 	}
 }

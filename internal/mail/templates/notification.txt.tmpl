@@ -1,0 +1,16 @@
+{{define "subject"}}{{.subject}}{{end}}
+{{define "content" -}}
+{{range .issues -}}
+{{.Identifier}} {{.Title}}
+{{range .Lines}}• {{.}}
+{{end -}}
+{{.URL}}
+
+{{end -}}
+{{if .more}}{{.more}}
+
+{{end -}}
+{{t "notification.email.inbox" .}} {{.inboxURL}}
+{{end}}
+{{define "footer"}}
+{{t "notification.email.manage" .}} {{.settingsURL}}{{end}}

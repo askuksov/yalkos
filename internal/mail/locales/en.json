@@ -38,5 +38,8 @@
   "notification.subject.issue": "{count} updates in {identifier}",
   "notification.subject.issues": "{count} updates in {issues} issues",
   "notification.moreIssues": "…and {count} more in your inbox",
-  "notification.more": "…and more in your inbox"
+  "notification.more": "…and more in your inbox",
+  "notification.email.inbox": "Open your inbox:",
+  "notification.email.button": "Open your inbox",
+  "notification.email.manage": "Manage notifications:"
 }

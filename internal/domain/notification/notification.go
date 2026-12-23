@@ -2,11 +2,14 @@ package notification
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/store/q"
@@ -93,13 +96,26 @@ type Options struct {
 	TelegramBot string
 	// Telegram sets the waits of the bot's poller; the zero value is the default.
 	Telegram TelegramTiming
+	// Logger records what deliveries skip or cannot record; slog.Default
+	// when nil.
+	Logger *slog.Logger
 }
 
 // Service decides who is notified about what and stores the notifications.
+// It also batches them per person and delivers the batches by email and to
+// the person's channels.
 type Service struct {
 	pool *pgxpool.Pool
 	q    *q.Queries
 	opts Options
+	// queue holds the batch and channel jobs; mailer queues the emails.
+	queue  Inserter
+	mailer Mailer
+	// afterLoad, when set, runs in a batch between loading the
+	// notifications and committing (tests).
+	afterLoad func()
+	// completeJob completes a batch's job in the batch's last transaction.
+	completeJob func(ctx context.Context, tx pgx.Tx, job *river.Job[BatchArgs]) error
 }
 
 // New creates a Service.
@@ -110,7 +126,10 @@ func New(pool *pgxpool.Pool, o Options) *Service {
 	if o.EmailEnabled == nil {
 		o.EmailEnabled = func() bool { return false }
 	}
-	return &Service{pool: pool, q: q.New(pool), opts: o}
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	return &Service{pool: pool, q: q.New(pool), opts: o, completeJob: completeJob}
 }
 
 // SetLive connects live updates.
@@ -118,3 +137,17 @@ func (s *Service) SetLive(p live.Publisher) { s.opts.Live = p }
 
 // SetBatch connects the batches that deliver by email and channels.
 func (s *Service) SetBatch(b BatchScheduler) { s.opts.Batch = b }
+
+// SetQueue sets the job queue of batches and channel sends (the queue's
+// workers need the service first).
+func (s *Service) SetQueue(i Inserter) { s.queue = i }
+
+// SetEmail sets where notification emails are queued. Without it, or while
+// it is not enabled, batches send no email.
+func (s *Service) SetEmail(m Mailer) { s.mailer = m }
+
+// completeJob is River's completion of a job in a transaction.
+func completeJob(ctx context.Context, tx pgx.Tx, job *river.Job[BatchArgs]) error {
+	_, err := river.JobCompleteTx[*riverpgxv5.Driver](ctx, tx, job)
+	return err
+}

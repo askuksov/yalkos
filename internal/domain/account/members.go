@@ -66,7 +66,8 @@ func (s *Service) UpdateMemberRole(ctx context.Context, actor User, userID uuid.
 
 // SetMemberDisabled disables or re-enables a user (Owner and Admin; never the
 // Owner, never oneself). Disabling ends the user's sessions, revokes their
-// pending invites and deletes their password reset links; their API keys stop working because key lookup skips disabled users.
+// pending invites, deletes their password reset links and cancels their
+// waiting notification emails; their API keys stop working because key lookup skips disabled users.
 func (s *Service) SetMemberDisabled(ctx context.Context, actor User, userID uuid.UUID, disabled bool) error {
 	if !actor.IsAdmin() || userID == actor.ID {
 		return ErrForbidden
@@ -89,6 +90,10 @@ func (s *Service) SetMemberDisabled(ctx context.Context, actor User, userID uuid
 			// Reset links go too, with their waiting emails, so enabling
 			// the user again does not bring an old link back.
 			if err := tx.DeleteUserPasswordResets(ctx, userID); err != nil {
+				return err
+			}
+			// Notification emails still waiting are not sent to them.
+			if err := tx.CancelNotificationEmailsTo(ctx, userID); err != nil {
 				return err
 			}
 			return tx.DeleteUserSessions(ctx, userID)

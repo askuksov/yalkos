@@ -1,3 +1,3 @@
 {{template "content" .}}
 {{t "footer.sentBy" .}}
-{{.baseURL}}
+{{.baseURL}}{{block "footer" .}}{{end}}

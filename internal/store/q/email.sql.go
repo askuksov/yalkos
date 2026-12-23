@@ -55,6 +55,20 @@ func (q *Queries) CancelInviteEmailsByCreator(ctx context.Context, createdBy uui
 	return err
 }
 
+const cancelNotificationEmailsTo = `-- name: CancelNotificationEmailsTo :exec
+UPDATE email_messages m
+SET status = 'canceled', body_text = NULL, body_html = NULL, next_attempt_at = NULL, finished_at = now()
+FROM users u
+WHERE u.id = $1 AND m.kind = 'notification' AND lower(m.recipient) = lower(u.email)
+  AND m.status IN ('pending', 'retrying')
+`
+
+// Cancels the waiting notification emails to a user's address.
+func (q *Queries) CancelNotificationEmailsTo(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, cancelNotificationEmailsTo, id)
+	return err
+}
+
 const createEmailMessage = `-- name: CreateEmailMessage :one
 INSERT INTO email_messages (kind, recipient, subject, body_text, body_html, invite_id, password_reset_id, status, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8)
@@ -140,7 +154,7 @@ SELECT m.id, m.kind, m.recipient, m.subject, m.body_text, m.body_html, m.status,
             i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > $2::timestamptz, false)
         WHEN m.password_reset_id IS NOT NULL THEN COALESCE(
             r.used_at IS NULL AND r.expires_at > $2::timestamptz, false)
-        ELSE true
+        ELSE m.kind = 'notification'
     END)::boolean AS live
 FROM email_messages m
 LEFT JOIN invites i ON i.id = m.invite_id
@@ -165,7 +179,8 @@ type GetEmailForSendRow struct {
 }
 
 // live is false when the link of the message no longer works: its invite is
-// revoked, used or expired, or its password reset is used or expired.
+// revoked, used or expired, or its password reset is used or expired. A
+// notification has no such link and is always live.
 func (q *Queries) GetEmailForSend(ctx context.Context, arg GetEmailForSendParams) (GetEmailForSendRow, error) {
 	row := q.db.QueryRow(ctx, getEmailForSend, arg.ID, arg.Now)
 	var i GetEmailForSendRow

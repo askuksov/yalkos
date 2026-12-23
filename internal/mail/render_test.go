@@ -32,6 +32,19 @@ var (
 		BaseURL: "https://t.example",
 		SentAt:  time.Date(2026, 12, 8, 9, 30, 0, 0, time.UTC),
 	}
+	notificationData = ymail.NotificationData{
+		Subject: "3 updates in 32 issues",
+		Issues: []ymail.NotificationIssue{
+			{Identifier: "YLK-14", Title: "Notify <b>people</b>", URL: "https://t.example/issue/YLK-14",
+				Lines: []string{"Anna assigned you", "Bob via MCP changed state Todo → In Progress"}},
+			{Identifier: "YLK-20", Title: "Fix login", URL: "https://t.example/issue/YLK-20",
+				Lines: []string{`Bob commented: "looks <i>good</i>"`}},
+		},
+		More:        30,
+		InboxURL:    "https://t.example/inbox",
+		SettingsURL: "https://t.example/settings/notifications",
+		BaseURL:     "https://t.example",
+	}
 )
 
 func render(t *testing.T, kind ymail.Kind, lang string, data any) ymail.Message {
@@ -127,6 +140,44 @@ func TestRenderTest(t *testing.T) {
 	}
 }
 
+func TestRenderNotification(t *testing.T) {
+	m := render(t, ymail.KindNotification, "en", notificationData)
+	if m.Subject != "3 updates in 32 issues" {
+		t.Errorf("Subject = %q", m.Subject)
+	}
+	for _, s := range []string{
+		"YLK-14 Notify <b>people</b>\n• Anna assigned you\n• Bob via MCP changed state Todo → In Progress\nhttps://t.example/issue/YLK-14\n",
+		"YLK-20 Fix login\n• Bob commented: \"looks <i>good</i>\"\nhttps://t.example/issue/YLK-20\n",
+		"…and 30 more in your inbox",
+		"https://t.example/inbox",
+		"Manage notifications: https://t.example/settings/notifications\n",
+	} {
+		if !strings.Contains(m.Text, s) {
+			t.Errorf("Text lacks %q:\n%s", s, m.Text)
+		}
+	}
+	for _, s := range []string{
+		`href="https://t.example/issue/YLK-14"`, "Notify &lt;b&gt;people&lt;/b&gt;", "looks &lt;i&gt;good&lt;/i&gt;",
+		"…and 30 more in your inbox", `href="https://t.example/inbox"`,
+		`Manage notifications: <a href="https://t.example/settings/notifications"`,
+	} {
+		if !strings.Contains(m.HTML, s) {
+			t.Errorf("HTML lacks %q:\n%s", s, m.HTML)
+		}
+	}
+	if strings.Contains(m.HTML, "<b>people") || strings.Contains(m.HTML, "<i>good") {
+		t.Error("titles or lines not escaped in HTML")
+	}
+
+	// Everything listed: no count of the rest.
+	d := notificationData
+	d.More = 0
+	m = render(t, ymail.KindNotification, "en", d)
+	if strings.Contains(m.Text, "more in your inbox") || strings.Contains(m.HTML, "more in your inbox") {
+		t.Errorf("More = 0 still counts the rest:\n%s", m.Text)
+	}
+}
+
 func TestRenderGolden(t *testing.T) {
 	for _, c := range []struct {
 		kind ymail.Kind
@@ -135,6 +186,7 @@ func TestRenderGolden(t *testing.T) {
 		{ymail.KindInvite, inviteData},
 		{ymail.KindPasswordReset, resetData},
 		{ymail.KindTest, testData},
+		{ymail.KindNotification, notificationData},
 	} {
 		m := render(t, c.kind, "en", c.data)
 		checkGolden(t, string(c.kind)+".txt.golden", "Subject: "+m.Subject+"\n\n"+m.Text)
@@ -154,6 +206,7 @@ func TestRenderRejectsBadData(t *testing.T) {
 	invite := func(f func(*ymail.InviteData)) ymail.InviteData { d := inviteData; f(&d); return d }
 	reset := func(f func(*ymail.ResetData)) ymail.ResetData { d := resetData; f(&d); return d }
 	test := func(f func(*ymail.TestData)) ymail.TestData { d := testData; f(&d); return d }
+	note := func(f func(*ymail.NotificationData)) ymail.NotificationData { d := notificationData; f(&d); return d }
 	cases := []struct {
 		name string
 		kind ymail.Kind
@@ -171,6 +224,12 @@ func TestRenderRejectsBadData(t *testing.T) {
 		{"reset with negative validity", ymail.KindPasswordReset, reset(func(d *ymail.ResetData) { d.ValidMinutes = -60 })},
 		{"test without BaseURL", ymail.KindTest, test(func(d *ymail.TestData) { d.BaseURL = "" })},
 		{"test without SentAt", ymail.KindTest, test(func(d *ymail.TestData) { d.SentAt = time.Time{} })},
+		{"notification with test data", ymail.KindNotification, testData},
+		{"notification without Subject", ymail.KindNotification, note(func(d *ymail.NotificationData) { d.Subject = "" })},
+		{"notification without issues", ymail.KindNotification, note(func(d *ymail.NotificationData) { d.Issues = nil })},
+		{"notification without InboxURL", ymail.KindNotification, note(func(d *ymail.NotificationData) { d.InboxURL = "" })},
+		{"notification without SettingsURL", ymail.KindNotification, note(func(d *ymail.NotificationData) { d.SettingsURL = "" })},
+		{"notification without BaseURL", ymail.KindNotification, note(func(d *ymail.NotificationData) { d.BaseURL = "" })},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
