@@ -114,6 +114,9 @@ type Service struct {
 	// afterLoad, when set, runs in a batch between loading the
 	// notifications and committing (tests).
 	afterLoad func()
+	// afterDueList, when set, runs in CheckDue between listing the issues and
+	// handling them (tests).
+	afterDueList func()
 	// completeJob completes a batch's job in the batch's last transaction.
 	completeJob func(ctx context.Context, tx pgx.Tx, job *river.Job[BatchArgs]) error
 }

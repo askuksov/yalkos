@@ -186,6 +186,10 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	notifications.SetBatch(notifications)
 	liveNotifier := live.NewPublisher(time.Now)
 	notifications.SetLive(liveNotifier)
+	// Due dates are checked, and stranded batches recovered, every hour; old
+	// read notifications are removed every day.
+	go notifications.RunDue(ctx, time.Hour, logger)
+	go notifications.RunCleanup(ctx, 24*time.Hour, logger)
 	emit := live.FanOut{webhooks, notifications, liveNotifier}
 	issues.SetEmitter(emit)
 	projects.SetEmitter(emit)

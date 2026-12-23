@@ -174,6 +174,18 @@ func (q *Queries) DeleteChannelPrefs(ctx context.Context, arg DeleteChannelPrefs
 	return err
 }
 
+const deleteExpiredLinkCodes = `-- name: DeleteExpiredLinkCodes :execrows
+DELETE FROM telegram_link_codes WHERE expires_at <= $1
+`
+
+func (q *Queries) DeleteExpiredLinkCodes(ctx context.Context, now time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredLinkCodes, now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteNotificationPref = `-- name: DeleteNotificationPref :exec
 DELETE FROM notification_prefs WHERE user_id = $1 AND category = $2 AND target = $3
 `
@@ -187,6 +199,18 @@ type DeleteNotificationPrefParams struct {
 func (q *Queries) DeleteNotificationPref(ctx context.Context, arg DeleteNotificationPrefParams) error {
 	_, err := q.db.Exec(ctx, deleteNotificationPref, arg.UserID, arg.Category, arg.Target)
 	return err
+}
+
+const deleteOldReadNotifications = `-- name: DeleteOldReadNotifications :execrows
+DELETE FROM notifications WHERE read_at < $1
+`
+
+func (q *Queries) DeleteOldReadNotifications(ctx context.Context, before *time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldReadNotifications, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteTelegramChannelsOfChat = `-- name: DeleteTelegramChannelsOfChat :many
@@ -233,6 +257,56 @@ type DeleteTelegramLinkCodesParams struct {
 func (q *Queries) DeleteTelegramLinkCodes(ctx context.Context, arg DeleteTelegramLinkCodesParams) error {
 	_, err := q.db.Exec(ctx, deleteTelegramLinkCodes, arg.UserID, arg.Now)
 	return err
+}
+
+const dueIssues = `-- name: DueIssues :many
+SELECT i.id, i.due_date, i.assignee_id,
+    CASE WHEN i.due_date < $1::date THEN 'overdue' ELSE 'due_soon' END::text AS kind
+FROM issues i
+JOIN states s ON s.project_id = i.project_id AND s.id = i.state_id
+WHERE i.deleted_at IS NULL AND s.type NOT IN ('completed', 'canceled')
+  AND ((i.due_date < $1::date AND i.due_date >= $1::date - 7)
+       OR i.due_date = $1::date + 1)
+  AND NOT EXISTS (
+    SELECT 1 FROM issue_due_notices d
+    WHERE d.issue_id = i.id AND d.due_date = i.due_date
+      AND d.kind = CASE WHEN i.due_date < $1::date THEN 'overdue' ELSE 'due_soon' END)
+ORDER BY i.due_date, i.id
+`
+
+type DueIssuesRow struct {
+	ID         uuid.UUID
+	DueDate    *time.Time
+	AssigneeID *uuid.UUID
+	Kind       string
+}
+
+// The open issues that are due tomorrow or became overdue within the last 7
+// days and have no notice yet for that, with the kind of notice to give.
+// Soft-deleted issues and issues in a completed or canceled state are left out.
+func (q *Queries) DueIssues(ctx context.Context, today time.Time) ([]DueIssuesRow, error) {
+	rows, err := q.db.Query(ctx, dueIssues, today)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DueIssuesRow
+	for rows.Next() {
+		var i DueIssuesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DueDate,
+			&i.AssigneeID,
+			&i.Kind,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const followIssue = `-- name: FollowIssue :execrows
@@ -493,6 +567,27 @@ func (q *Queries) InsertChannel(ctx context.Context, arg InsertChannelParams) (I
 	return i, err
 }
 
+const insertDueNotice = `-- name: InsertDueNotice :execrows
+INSERT INTO issue_due_notices (issue_id, due_date, kind) VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING
+`
+
+type InsertDueNoticeParams struct {
+	IssueID uuid.UUID
+	DueDate time.Time
+	Kind    string
+}
+
+// Records that the issue's people were told about its due date; 0 rows when
+// they already were.
+func (q *Queries) InsertDueNotice(ctx context.Context, arg InsertDueNoticeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertDueNotice, arg.IssueID, arg.DueDate, arg.Kind)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertNotification = `-- name: InsertNotification :exec
 INSERT INTO notifications (user_id, issue_id, comment_id, kind, actor_id, via, data, created_at, dispatched_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -618,6 +713,28 @@ SELECT pg_advisory_xact_lock(hashtextextended('notification_batch:' || $1::text,
 func (q *Queries) LockNotificationBatch(ctx context.Context, userID string) error {
 	_, err := q.db.Exec(ctx, lockNotificationBatch, userID)
 	return err
+}
+
+const lockOpenDueIssue = `-- name: LockOpenDueIssue :one
+SELECT i.due_date, i.assignee_id
+FROM issues i
+JOIN states s ON s.project_id = i.project_id AND s.id = i.state_id
+WHERE i.id = $1 AND i.deleted_at IS NULL AND s.type NOT IN ('completed', 'canceled')
+FOR SHARE OF i
+`
+
+type LockOpenDueIssueRow struct {
+	DueDate    *time.Time
+	AssigneeID *uuid.UUID
+}
+
+// The issue's due date and assignee as they are now, locked until the
+// transaction ends; no row when it was deleted or finished meanwhile.
+func (q *Queries) LockOpenDueIssue(ctx context.Context, id uuid.UUID) (LockOpenDueIssueRow, error) {
+	row := q.db.QueryRow(ctx, lockOpenDueIssue, id)
+	var i LockOpenDueIssueRow
+	err := row.Scan(&i.DueDate, &i.AssigneeID)
+	return i, err
 }
 
 const lockUserChannels = `-- name: LockUserChannels :exec
