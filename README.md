@@ -2,7 +2,7 @@
 
 Lightweight, self-hosted issue tracker with a Linear-compatible API.
 
-> Status: 0.1.7. Accounts, invites, API keys, projects, issues, labels, milestones, comments and file attachments work in the browser and through the API, and boards, lists and issue pages update live; AI agents such as Claude Code and OpenCode work with issues over MCP; branches, commits and pull requests from GitHub, GitLab, Bitbucket and Forgejo show up on the issues they mention; invites and password resets can go out by email.
+> Status: 0.1.8. Accounts, invites, API keys, projects, issues, labels, milestones, comments and file attachments work in the browser and through the API, boards, lists and issue pages update live, and people are notified in an inbox, by email and in Telegram, Discord, ntfy or chat webhooks about the issues they follow; AI agents such as Claude Code and OpenCode work with issues over MCP; branches, commits and pull requests from GitHub, GitLab, Bitbucket and Forgejo show up on the issues they mention; invites and password resets can go out by email.
 
 ## Install
 
