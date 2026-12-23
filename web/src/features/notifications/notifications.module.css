@@ -1,0 +1,83 @@
+/* Notification settings: the choices matrix, the channel list and the add form. */
+.matrix th,
+.matrix td {
+  vertical-align: middle;
+}
+.target {
+  text-align: center;
+}
+.category {
+  font-weight: 500;
+  text-align: start;
+  white-space: nowrap;
+}
+.cell {
+  text-align: center;
+}
+.cell input {
+  margin: 0;
+}
+.channelName {
+  display: block;
+  font-weight: 500;
+}
+.kind {
+  display: block;
+  color: var(--fg-muted);
+  font-size: var(--font-size-small);
+}
+.address {
+  overflow-wrap: anywhere;
+}
+.failed {
+  color: var(--danger);
+}
+.actions {
+  white-space: nowrap;
+}
+.actions > * + * {
+  margin-inline-start: var(--space-1);
+}
+.rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+.rename input {
+  flex: 1 1 140px;
+  min-inline-size: 0;
+  margin: 0;
+}
+.rename p {
+  inline-size: 100%;
+  margin: 0;
+}
+.waiting {
+  margin: 0;
+  color: var(--fg-muted);
+}
+.form {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2) var(--space-3);
+  max-inline-size: 640px;
+}
+.form > label {
+  margin: 0;
+  padding-block-start: 6px;
+}
+.form input,
+.form select {
+  inline-size: 100%;
+  margin: 0;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.field p {
+  margin: 0;
+}

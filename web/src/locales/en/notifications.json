@@ -2,7 +2,8 @@
   "title": "Inbox",
   "nav": {
     "inbox": "Inbox",
-    "inboxUnread": "Inbox, {{count}} unread"
+    "inboxUnread": "Inbox, {{count}} unread",
+    "settings": "Notifications"
   },
   "filter": {
     "label": "Show",
@@ -50,5 +51,114 @@
     "minutes": "{{count}} min ago",
     "hours": "{{count}} h ago",
     "days": "{{count}} d ago"
+  },
+  "settings": {
+    "title": "Notifications"
+  },
+  "matrix": {
+    "title": "What to send me",
+    "hint": "Choose where each kind of event is delivered. Email and channel messages are batched: changes in a short time arrive as one message.",
+    "label": "Notification choices",
+    "category": "Event",
+    "inbox": "Inbox",
+    "email": "Email",
+    "emailOff": "Email is not configured on this server",
+    "cell": "{{category}}: {{target}}"
+  },
+  "categories": {
+    "ASSIGNMENTS": "Assignments",
+    "MENTIONS": "Mentions",
+    "COMMENTS": "Comments",
+    "STATES": "State changes",
+    "DUE_DATES": "Due dates"
+  },
+  "kinds": {
+    "TELEGRAM": "Telegram",
+    "DISCORD": "Discord",
+    "NTFY": "ntfy",
+    "SLACK": "Slack-compatible",
+    "WEBHOOK": "Webhook"
+  },
+  "channels": {
+    "title": "Channels",
+    "hint": "Your own places to receive notifications. Only you can see and use them.",
+    "label": "Channels",
+    "empty": "No channels yet.",
+    "name": "Name",
+    "address": "Address",
+    "result": "Last result",
+    "actions": "Actions",
+    "add": "Add channel",
+    "nameLabel": "Name",
+    "lastSent": "Last sent {{when}}",
+    "error": "Error: {{error}}",
+    "never": "Nothing sent yet",
+    "test": "Send test",
+    "testLabel": "Send test to {{name}}",
+    "testing": "Sending…",
+    "testOk": "Test message sent",
+    "testFailed": "Test failed: {{error}}",
+    "rename": "Rename",
+    "renameLabel": "Rename {{name}}",
+    "remove": "Remove",
+    "removeLabel": "Remove {{name}}",
+    "removeTitle": "Remove {{name}}?",
+    "removeBody": "It stops receiving notifications, and your choices for it are removed."
+  },
+  "form": {
+    "kind": "Type",
+    "name": "Name (optional)",
+    "add": "Add",
+    "url": {
+      "DISCORD": "Webhook URL",
+      "SLACK": "Webhook URL",
+      "WEBHOOK": "URL"
+    },
+    "urlHint": {
+      "DISCORD": "In Discord: channel settings, Integrations, Webhooks.",
+      "SLACK": "An incoming webhook of Slack, Mattermost or another Slack-compatible service.",
+      "WEBHOOK": "Receives a signed JSON POST for each message."
+    },
+    "server": "Server (optional)",
+    "topic": "Topic",
+    "topicHint": "1 to 64 letters, digits, - or _. Anyone who knows the topic of a public server can read it: pick a hard-to-guess one.",
+    "token": "Access token (optional)"
+  },
+  "secret": {
+    "once": "Signing secret, shown only once.",
+    "body": "Copy it now: use it to check the Yalkos-Signature header of each request.",
+    "copy": "Copy signing secret"
+  },
+  "telegram": {
+    "connect": "Connect Telegram",
+    "waiting": "Waiting for Telegram…",
+    "openAgain": "Open the bot again",
+    "connected": "Telegram is connected"
+  },
+  "errors": {
+    "url": {
+      "required": "Required",
+      "invalid_format": "Use an absolute http or https URL",
+      "too_long": "The address is too long",
+      "not_allowed": "This address is not allowed"
+    },
+    "topic": {
+      "required": "Required",
+      "invalid_format": "Use 1 to 64 letters, digits, - or _"
+    },
+    "token": {
+      "too_long": "The token is too long",
+      "invalid_format": "The token has an invalid character"
+    },
+    "name": {
+      "required": "Required",
+      "too_long": "The name is too long",
+      "invalid_format": "The name has an invalid character"
+    },
+    "kind": {
+      "too_many": "You can have at most {{max}} channels",
+      "not_allowed": "Connect Telegram with its button",
+      "invalid_format": "Unknown type"
+    }
   }
 }

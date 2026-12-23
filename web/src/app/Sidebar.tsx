@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Cable, ChevronDown, ChevronRight, CircleUser, Compass, Inbox, KeyRound, LogOut, Mail, Plus, Search, Tags, Users, Webhook } from 'lucide-react'
+import { Bell, Cable, ChevronDown, ChevronRight, CircleUser, Compass, Inbox, KeyRound, LogOut, Mail, Plus, Search, Tags, Users, Webhook } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
@@ -110,6 +110,10 @@ export function Sidebar() {
         <NavLink to="/settings/labels" className={s.navLink}>
           <Tags size={15} aria-hidden />
           <span className={s.navLabel}>{t('nav.labels')}</span>
+        </NavLink>
+        <NavLink to="/settings/notifications" className={s.navLink}>
+          <Bell size={15} aria-hidden />
+          <span className={s.navLabel}>{t('notifications:nav.settings')}</span>
         </NavLink>
         <NavLink to="/settings/api-keys" className={s.navLink}>
           <KeyRound size={15} aria-hidden />

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - An inbox lists notifications about issues you follow, with a live unread count in the sidebar; any issue can be followed or unfollowed from its page.
+- Notification settings choose what goes to the inbox, email and personal channels — Telegram (through the instance's bot), Discord, ntfy, Slack-compatible and signed webhooks; changes are batched into one message.
 
 ## [0.1.7] - 2026-12-20
 

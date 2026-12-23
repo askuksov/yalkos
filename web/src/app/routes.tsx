@@ -5,6 +5,7 @@ import { InboxPage } from '../features/inbox/InboxPage'
 import { LabelsSettingsPage } from '../features/labels/LabelsSettingsPage'
 import { MilestonePage } from '../features/milestones/MilestonePage'
 import { MilestonesPage } from '../features/milestones/MilestonesPage'
+import { NotificationSettingsPage } from '../features/notifications/NotificationSettingsPage'
 import { ApiKeysPage } from '../pages/ApiKeysPage'
 import { EmailSettingsPage } from '../pages/EmailSettingsPage'
 import { ForgotPasswordPage } from '../pages/ForgotPasswordPage'
@@ -62,6 +63,7 @@ export const routes: RouteObject[] = [
           { path: 'issue/:identifier', element: <IssuePage /> },
           { path: 'settings/members', element: <MembersPage /> },
           { path: 'settings/api-keys', element: <ApiKeysPage /> },
+          { path: 'settings/notifications', element: <NotificationSettingsPage /> },
           { path: 'settings/labels', element: <LabelsSettingsPage /> },
           { path: 'settings/webhooks', element: <AdminOnly><WebhooksPage /></AdminOnly> },
           { path: 'settings/webhooks/:id', element: <AdminOnly><WebhookPage /></AdminOnly> },
