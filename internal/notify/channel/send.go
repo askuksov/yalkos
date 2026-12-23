@@ -268,6 +268,11 @@ func statusText(code int) string {
 	return strings.TrimSpace("HTTP " + strconv.Itoa(code) + " " + http.StatusText(code))
 }
 
+// FailureText names the kind of an error of an HTTP exchange, such as "timed
+// out" or "connection refused". The error's own text, which may hold an
+// address or a token, is never used.
+func FailureText(err error) string { return failure(err) }
+
 // failure names the kind of an error of the exchange; its own text is never
 // used.
 func failure(err error) string {

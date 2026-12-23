@@ -15,6 +15,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/notify"
 	"github.com/askuksov/yalkos/internal/notify/channel"
+	"github.com/askuksov/yalkos/internal/notify/telegram"
 	"github.com/askuksov/yalkos/internal/webhook/delivery"
 )
 
@@ -378,6 +379,67 @@ func TestSendTelegram(t *testing.T) {
 	tg.err = &channel.Error{Status: 403, Text: "Forbidden: bot was blocked by the user", Permanent: true}
 	if err := s.Send(context.Background(), channel.KindTelegram, channel.Config{ChatID: 42}, d); !errors.As(err, &e) || e.Status != 403 || !e.Permanent {
 		t.Errorf("err = %v, want the 403 passed on", err)
+	}
+}
+
+// TestSendTelegramEscapesHTML sends through the real client to a fake Bot API:
+// what people wrote reaches Telegram as text, never as markup, within the
+// limit, and a failure does not show the token.
+func TestSendTelegramEscapesHTML(t *testing.T) {
+	const token = "424242:AAH-secret_token"
+	var mu sync.Mutex
+	var text string
+	status := http.StatusOK
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Text string `json:"text"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		text = body.Text
+		code := status
+		mu.Unlock()
+		w.WriteHeader(code)
+		_, _ = io.WriteString(w, `{"ok":true,"result":{}}`)
+	}))
+	t.Cleanup(api.Close)
+	s := channel.NewSender(channel.Options{Telegram: telegram.New(token, telegram.Options{BaseURL: api.URL, AllowPrivate: true})})
+
+	d := oneIssue()
+	d.Issues[0].Title = `<b>bold</b> & <a href="https://evil.example">x</a>`
+	d.Issues[0].Events[2].Excerpt = "<script>alert(1)</script>"
+	if err := s.Send(context.Background(), channel.KindTelegram, channel.Config{ChatID: 42}, d); err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{"<b>bold</b>", "<a href=\"https://evil.example\">", "<script>"} {
+		if strings.Contains(text, raw) {
+			t.Errorf("the message holds markup that was written by a person: %q in\n%s", raw, text)
+		}
+	}
+	if !strings.Contains(text, "&lt;b&gt;bold&lt;/b&gt; &amp; &lt;a href=") || !strings.Contains(text, "&lt;script&gt;") {
+		t.Errorf("text not escaped:\n%s", text)
+	}
+
+	// A long digest is cut to Telegram's 4096 characters.
+	d = many(20)
+	for i := range d.Issues {
+		d.Issues[i].Title = strings.Repeat("<é>", 150)
+	}
+	if err := s.Send(context.Background(), channel.KindTelegram, channel.Config{ChatID: 42}, d); err != nil {
+		t.Fatal(err)
+	}
+	if n := utf8.RuneCountInString(text); n > 4096 {
+		t.Errorf("message has %d characters", n)
+	}
+
+	// A refusal is shown without the token or the address.
+	mu.Lock()
+	status = http.StatusForbidden
+	mu.Unlock()
+	err := s.Send(context.Background(), channel.KindTelegram, channel.Config{ChatID: 42}, oneIssue())
+	var e *channel.Error
+	if !errors.As(err, &e) || e.Status != 403 || !e.Permanent || strings.Contains(e.Text, "AAH") || strings.Contains(e.Text, api.URL) {
+		t.Errorf("err = %#v", err)
 	}
 }
 

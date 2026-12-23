@@ -30,6 +30,9 @@ services:
       SMTP_PASSWORD: ${YALKOS_SMTP_PASSWORD:-}
       SMTP_PASSWORD_FILE: ${YALKOS_SMTP_PASSWORD_FILE:-}
       SMTP_FROM: ${YALKOS_SMTP_FROM:-}
+      # The instance's Telegram bot; empty keeps it off.
+      TELEGRAM_BOT_TOKEN: ${YALKOS_TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_TOKEN_FILE: ${YALKOS_TELEGRAM_BOT_TOKEN_FILE:-}
       # Public URL: invite links and Secure cookies (https) depend on it.
       BASE_URL: ${YALKOS_BASE_URL:-http://localhost:${YALKOS_PORT:-8080}}
       # Uploaded files; back them up together with the database.

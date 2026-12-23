@@ -45,6 +45,7 @@ import (
 	"github.com/askuksov/yalkos/internal/mail"
 	"github.com/askuksov/yalkos/internal/mcpserver"
 	"github.com/askuksov/yalkos/internal/notify/channel"
+	"github.com/askuksov/yalkos/internal/notify/telegram"
 	"github.com/askuksov/yalkos/internal/ratelimit"
 	"github.com/askuksov/yalkos/internal/store"
 	"github.com/askuksov/yalkos/internal/store/q"
@@ -145,11 +146,34 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	// One sender serves every channel of every person. Channels are set up by
 	// every member, so private addresses follow their own switch, closed by
 	// default, not the webhooks' one.
-	channels := channel.NewSender(channel.Options{AllowPrivate: cfg.NotificationAllowPrivate})
+	// The instance's Telegram bot, when it has a token and the token works.
+	// The sender gets it as a nil interface when it is off, not as a nil
+	// pointer, so that a send to a Telegram channel fails with a plain reason.
+	telegramBot, telegramName := startTelegramBot(ctx, cfg.TelegramBotToken, telegram.Options{}, logger)
+	var telegramSender channel.Telegram
+	if telegramBot != nil {
+		telegramSender = telegramBot
+	}
+	channels := channel.NewSender(channel.Options{AllowPrivate: cfg.NotificationAllowPrivate, Telegram: telegramSender})
 	notifications := notification.New(pool, notification.Options{
 		Now: time.Now, EmailEnabled: cfg.SMTP.Enabled,
 		Channels: channels, AllowPrivate: cfg.NotificationAllowPrivate, BaseURL: baseURL.String(),
+		TelegramBot: telegramName,
 	})
+	if telegramBot != nil {
+		// Answers the people who connect their chats. It stops before the
+		// pool closes, whatever path leaves Run.
+		pollCtx, stopPoll := context.WithCancel(ctx)
+		pollDone := make(chan struct{})
+		go func() {
+			defer close(pollDone)
+			notifications.RunTelegram(pollCtx, telegramBot, telegramName, logger)
+		}()
+		defer func() {
+			stopPoll()
+			<-pollDone
+		}()
+	}
 	liveNotifier := live.NewPublisher(time.Now)
 	notifications.SetLive(liveNotifier)
 	emit := live.FanOut{webhooks, notifications, liveNotifier}
@@ -332,6 +356,23 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		}
 		return nil
 	}
+}
+
+// startTelegramBot builds the bot's client and asks Telegram who it is. With
+// no token, or when the question fails, the bot stays off: a warning is logged
+// (it never holds the token) and the instance runs without Telegram.
+func startTelegramBot(ctx context.Context, token string, o telegram.Options, logger *slog.Logger) (*telegram.Client, string) {
+	if token == "" {
+		return nil, ""
+	}
+	bot := telegram.New(token, o)
+	name, err := bot.GetMe(ctx)
+	if err != nil {
+		logger.Warn("telegram bot is off: getMe failed", slog.String("error", err.Error()))
+		return nil, ""
+	}
+	logger.Info("telegram bot ready", slog.String("bot", name))
+	return bot, name
 }
 
 // queueStopper is the part of the River client that stopQueue uses.

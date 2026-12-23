@@ -88,6 +88,11 @@ type Options struct {
 	// BaseURL is the public address of the app, without a trailing slash;
 	// links in channel messages are built from it.
 	BaseURL string
+	// TelegramBot is the username of the instance's Telegram bot, which the
+	// links that connect a chat open; empty when there is no bot.
+	TelegramBot string
+	// Telegram sets the waits of the bot's poller; the zero value is the default.
+	Telegram TelegramTiming
 }
 
 // Service decides who is notified about what and stores the notifications.

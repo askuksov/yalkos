@@ -320,6 +320,8 @@ Settings go into `.env`, next to the compose file. The compose file passes them 
 | `YALKOS_SMTP_PASSWORD` | empty | Passed as `SMTP_PASSWORD` |
 | `YALKOS_SMTP_PASSWORD_FILE` | empty | Passed as `SMTP_PASSWORD_FILE` |
 | `YALKOS_SMTP_FROM` | empty | Passed as `SMTP_FROM` |
+| `YALKOS_TELEGRAM_BOT_TOKEN` | empty (bot off) | Passed as `TELEGRAM_BOT_TOKEN` |
+| `YALKOS_TELEGRAM_BOT_TOKEN_FILE` | empty | Passed as `TELEGRAM_BOT_TOKEN_FILE` |
 
 ### App variables
 
@@ -344,6 +346,8 @@ The app reads these from its environment. In the compose setup `DATABASE_URL` an
 | `SMTP_PASSWORD` | empty | Password for the mail server; do not combine with `SMTP_PASSWORD_FILE` |
 | `SMTP_PASSWORD_FILE` | empty | Path of a file holding the password; one trailing newline is removed |
 | `SMTP_FROM` | none (required with `SMTP_HOST`) | Sender address, `yalkos@example.com` or `Yalkos <yalkos@example.com>` |
+| `TELEGRAM_BOT_TOKEN` | empty | Token of the instance's Telegram bot. Empty turns the bot off; see [Telegram bot](#telegram-bot). Do not combine with `TELEGRAM_BOT_TOKEN_FILE` |
+| `TELEGRAM_BOT_TOKEN_FILE` | empty | Path of a file holding the token; one trailing newline is removed |
 
 An invalid value stops the app at start with a message naming the variable; read it with `docker compose logs app`.
 
@@ -372,6 +376,20 @@ YALKOS_SMTP_FROM=Yalkos <yalkos@example.com>
 To mount the file, add a compose `secrets:` entry (`smtp_password` with `file: ./smtp_password.txt`) and list `smtp_password` under the `app` service; Compose then provides it at `/run/secrets/smtp_password`.
 
 Links in emails use `YALKOS_BASE_URL`; set it to the address people open.
+
+### Telegram bot
+
+An instance has one Telegram bot. People connect their own chat to it from their notification settings and then receive notifications there. To set it up:
+
+1. Open [@BotFather](https://t.me/BotFather) in Telegram, send `/newbot` and follow the steps. It answers with a token such as `123456:ABC-DEF...`.
+2. Put the token into `.env` as `YALKOS_TELEGRAM_BOT_TOKEN`, or keep it in a file and set `YALKOS_TELEGRAM_BOT_TOKEN_FILE`, as for the SMTP password above. Setting both stops the start.
+3. Restart the app: `docker compose up -d`.
+
+The app asks Telegram who the bot is at start. If that fails (a wrong token, or no route to `api.telegram.org`), it logs a warning, starts without the bot, and Telegram cannot be connected until the next start. The token is never written to the log.
+
+The bot receives messages by polling, so the server needs only outgoing access to `api.telegram.org`, no public address. A bot can be polled from one place only: use a separate bot for a development or test instance, and do not set a webhook for the bot. Messages in group chats are ignored.
+
+To disconnect, a person sends `/stop` to the bot or removes the channel in settings.
 
 ## Operations
 

@@ -19,7 +19,7 @@ import (
 // limiter's bucket capacity equals the limit.
 const MaxAPIRateLimit = 1_000_000
 
-// readFile reads SMTP_PASSWORD_FILE; tests replace it.
+// readFile reads SMTP_PASSWORD_FILE and TELEGRAM_BOT_TOKEN_FILE; tests replace it.
 var readFile = os.ReadFile
 
 // SMTPTLS is the transport security of the SMTP connection.
@@ -88,6 +88,10 @@ type Config struct {
 	TrustedProxies []netip.Prefix
 	// SMTP is the outgoing mail server; email is off when SMTP.Host is empty.
 	SMTP SMTP
+	// TelegramBotToken is the token of the instance's Telegram bot
+	// (TELEGRAM_BOT_TOKEN or TELEGRAM_BOT_TOKEN_FILE); the bot is off when it
+	// is empty. The token is never logged.
+	TelegramBotToken string
 }
 
 // Load reads the configuration through getenv (os.Getenv in production).
@@ -158,7 +162,40 @@ func Load(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	cfg.TelegramBotToken, err = parseTelegramToken(getenv)
+	if err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+// parseTelegramToken reads the bot token from TELEGRAM_BOT_TOKEN or from the
+// file named by TELEGRAM_BOT_TOKEN_FILE. Errors never repeat the token.
+func parseTelegramToken(getenv func(string) string) (string, error) {
+	token, file := getenv("TELEGRAM_BOT_TOKEN"), getenv("TELEGRAM_BOT_TOKEN_FILE")
+	if file == "" {
+		return token, nil
+	}
+	if token != "" {
+		return "", errors.New("set TELEGRAM_BOT_TOKEN or TELEGRAM_BOT_TOKEN_FILE, not both")
+	}
+	b, err := readFile(file)
+	if err != nil {
+		return "", fmt.Errorf("TELEGRAM_BOT_TOKEN_FILE: %w", err)
+	}
+	if token = trimNewline(string(b)); token == "" {
+		return "", errors.New("TELEGRAM_BOT_TOKEN_FILE: the file is empty")
+	}
+	return token, nil
+}
+
+// trimNewline removes one trailing newline, as editors and `echo` add it; it
+// is not part of a secret.
+func trimNewline(s string) string {
+	if rest, ok := strings.CutSuffix(s, "\n"); ok {
+		return strings.TrimSuffix(rest, "\r")
+	}
+	return s
 }
 
 // parseSMTP reads the SMTP_* variables. Without SMTP_HOST email is off and any
@@ -212,11 +249,7 @@ func parseSMTP(getenv func(string) string) (SMTP, error) {
 		if err != nil {
 			return SMTP{}, fmt.Errorf("SMTP_PASSWORD_FILE: %w", err)
 		}
-		// Editors and `echo` add one trailing newline; it is not part of the password.
-		s.Password = string(b)
-		if rest, ok := strings.CutSuffix(s.Password, "\n"); ok {
-			s.Password = strings.TrimSuffix(rest, "\r")
-		}
+		s.Password = trimNewline(string(b))
 	}
 	if (s.Username == "") != (s.Password == "") {
 		return SMTP{}, errors.New("SMTP_USERNAME and SMTP_PASSWORD go together")
