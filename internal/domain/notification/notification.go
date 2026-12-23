@@ -80,6 +80,14 @@ type Options struct {
 	Batch BatchScheduler
 	// EmailEnabled reports whether email can be sent; nil means it cannot.
 	EmailEnabled func() bool
+	// Channels sends to the people's channels: the test send of a channel,
+	// and later the batches. Without it channels can be kept but not tried.
+	Channels ChannelSender
+	// AllowPrivate lets channels point at private and loopback addresses.
+	AllowPrivate bool
+	// BaseURL is the public address of the app, without a trailing slash;
+	// links in channel messages are built from it.
+	BaseURL string
 }
 
 // Service decides who is notified about what and stores the notifications.

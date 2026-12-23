@@ -115,7 +115,7 @@ func codeKeys() []string {
 	for _, k := range roleKeys {
 		keys = append(keys, k)
 	}
-	return keys
+	return append(keys, notificationKeys...)
 }
 
 // field is one required value of the data for an email.
@@ -265,6 +265,18 @@ func translate(key string, vars map[string]string) (string, error) {
 	}
 	b.WriteString(msg)
 	return b.String(), nil
+}
+
+// Translate looks key up in the catalog of lang (English when lang has none)
+// and fills its {name} placeholders from vars. It words the texts of
+// notifications, which go to channels as well as email.
+func Translate(lang, key string, vars map[string]string) (string, error) {
+	filled := make(map[string]string, len(vars)+1)
+	for k, v := range vars {
+		filled[k] = v
+	}
+	filled["lang"] = resolveLang(lang)
+	return translate(key, filled)
 }
 
 func mustLoadCatalogs() map[string]map[string]string {

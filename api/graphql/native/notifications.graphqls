@@ -70,3 +70,56 @@ extend type Mutation {
   unsubscribeFromIssue(issueId: ID!): Issue!
   setNotificationPref(category: NotificationCategory!, target: String!, enabled: Boolean!): NotificationPref!
 }
+
+enum NotificationChannelKind { TELEGRAM DISCORD NTFY SLACK WEBHOOK }
+
+"One of the viewer's own places to receive notifications. Addresses and secrets are never shown."
+type NotificationChannel {
+  id: ID!
+  kind: NotificationChannelKind!
+  name: String!
+  "Where it points, without anything secret: discord.com/api/webhooks/…, ntfy.sh/topic, @username."
+  target: String!
+  lastSuccessAt: Time
+  lastErrorAt: Time
+  lastError: String
+  createdAt: Time!
+}
+
+"What a channel needs depends on its kind. Telegram channels are made by the bot, not here."
+input CreateNotificationChannelInput {
+  kind: NotificationChannelKind!
+  "Shown in settings; the kind's name when left out."
+  name: String
+  "The webhook address of Discord, Slack-compatible and generic webhook channels."
+  url: String
+  "The ntfy server; https://ntfy.sh when left out."
+  server: String
+  topic: String
+  "The ntfy access token, if the topic needs one."
+  token: String
+}
+
+type CreatedNotificationChannel {
+  channel: NotificationChannel!
+  "The signing secret of a webhook channel. Shown once."
+  secret: String
+}
+
+type ChannelTestResult {
+  ok: Boolean!
+  error: String
+}
+
+extend type Query {
+  notificationChannels: [NotificationChannel!]!
+}
+
+extend type Mutation {
+  createNotificationChannel(input: CreateNotificationChannelInput!): CreatedNotificationChannel!
+  renameNotificationChannel(id: ID!, name: String!): NotificationChannel!
+  "Also removes the viewer's choices for the channel."
+  deleteNotificationChannel(id: ID!): Boolean!
+  "Sends a test message and waits for the answer."
+  testNotificationChannel(id: ID!): ChannelTestResult!
+}

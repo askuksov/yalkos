@@ -44,6 +44,7 @@ import (
 	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/mail"
 	"github.com/askuksov/yalkos/internal/mcpserver"
+	"github.com/askuksov/yalkos/internal/notify/channel"
 	"github.com/askuksov/yalkos/internal/ratelimit"
 	"github.com/askuksov/yalkos/internal/store"
 	"github.com/askuksov/yalkos/internal/store/q"
@@ -141,7 +142,14 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	webhooks.SetSender(sender)
 	// Every change also notifies the people it concerns and goes out as a
 	// live event, in the same transaction.
-	notifications := notification.New(pool, notification.Options{Now: time.Now, EmailEnabled: cfg.SMTP.Enabled})
+	// One sender serves every channel of every person. Channels are set up by
+	// every member, so private addresses follow their own switch, closed by
+	// default, not the webhooks' one.
+	channels := channel.NewSender(channel.Options{AllowPrivate: cfg.NotificationAllowPrivate})
+	notifications := notification.New(pool, notification.Options{
+		Now: time.Now, EmailEnabled: cfg.SMTP.Enabled,
+		Channels: channels, AllowPrivate: cfg.NotificationAllowPrivate, BaseURL: baseURL.String(),
+	})
 	liveNotifier := live.NewPublisher(time.Now)
 	notifications.SetLive(liveNotifier)
 	emit := live.FanOut{webhooks, notifications, liveNotifier}

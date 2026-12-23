@@ -2,6 +2,10 @@ package native_test
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -309,5 +313,210 @@ func TestNativeNotificationsUnauthenticated(t *testing.T) {
 		if r := anon.do(q, nil); r.code() != "AUTHENTICATION_ERROR" {
 			t.Errorf("%s: %s", name, r.raw)
 		}
+	}
+}
+
+type gqlChannel struct {
+	ID            string  `json:"id"`
+	Kind          string  `json:"kind"`
+	Name          string  `json:"name"`
+	Target        string  `json:"target"`
+	LastSuccessAt *string `json:"lastSuccessAt"`
+	LastErrorAt   *string `json:"lastErrorAt"`
+	LastError     *string `json:"lastError"`
+	CreatedAt     string  `json:"createdAt"`
+}
+
+const channelFields = `id kind name target lastSuccessAt lastErrorAt lastError createdAt`
+
+func createChannel(c *client, in map[string]any) result {
+	return c.do(`mutation($in: CreateNotificationChannelInput!) { createNotificationChannel(input: $in) { channel { `+channelFields+` } secret } }`,
+		map[string]any{"in": in})
+}
+
+func listChannels(t *testing.T, c *client) []gqlChannel {
+	t.Helper()
+	var out []gqlChannel
+	c.do(`{ notificationChannels { `+channelFields+` } }`, nil).decode(t, "notificationChannels", &out)
+	return out
+}
+
+func TestNativeNotificationChannels(t *testing.T) {
+	s := newServer(t)
+	owner := ownerBrowser(t, s)
+	viewer := userBrowser(t, s, owner, "MEMBER")
+
+	var created struct {
+		Channel gqlChannel `json:"channel"`
+		Secret  *string    `json:"secret"`
+	}
+	createChannel(viewer, map[string]any{"kind": "DISCORD", "name": "Team", "url": "https://discord.com/api/webhooks/123/SECRETTOKEN"}).
+		decode(t, "createNotificationChannel", &created)
+	if c := created.Channel; c.Kind != "DISCORD" || c.Name != "Team" || c.Target != "discord.com/api/webhooks/…" || created.Secret != nil || c.CreatedAt == "" {
+		t.Fatalf("created = %+v", created)
+	}
+	chID := created.Channel.ID
+
+	var hook struct {
+		Channel gqlChannel `json:"channel"`
+		Secret  *string    `json:"secret"`
+	}
+	createChannel(viewer, map[string]any{"kind": "WEBHOOK", "url": "https://example.com/hook/PATHTOKEN"}).decode(t, "createNotificationChannel", &hook)
+	if hook.Secret == nil || len(*hook.Secret) != 64 || hook.Channel.Name != "Webhook" {
+		t.Fatalf("webhook = %+v", hook)
+	}
+	createChannel(viewer, map[string]any{"kind": "NTFY", "topic": "alerts", "token": "tk_secret"}).decode(t, "createNotificationChannel", &created)
+
+	r := viewer.do(`{ notificationChannels { `+channelFields+` } }`, nil)
+	for _, hidden := range []string{"SECRETTOKEN", "PATHTOKEN", "tk_secret", *hook.Secret} {
+		if strings.Contains(r.raw, hidden) {
+			t.Errorf("the list shows %q: %s", hidden, r.raw)
+		}
+	}
+	if list := listChannels(t, viewer); len(list) != 3 || list[0].ID != chID || list[2].Target != "ntfy.sh/alerts" {
+		t.Errorf("list = %+v", list)
+	}
+	if list := listChannels(t, owner); len(list) != 0 {
+		t.Errorf("the owner sees the viewer's channels: %+v", list)
+	}
+
+	var renamed gqlChannel
+	viewer.do(`mutation($id: ID!) { renameNotificationChannel(id: $id, name: "Ops") { `+channelFields+` } }`, map[string]any{"id": chID}).
+		decode(t, "renameNotificationChannel", &renamed)
+	if renamed.Name != "Ops" || renamed.ID != chID {
+		t.Errorf("renamed = %+v", renamed)
+	}
+
+	// Test send to a receiver of the test, then a failing one.
+	var hits int
+	status := http.StatusNoContent
+	recv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(recv.Close)
+	createChannel(viewer, map[string]any{"kind": "SLACK", "url": recv.URL + "/services/T/B/X"}).decode(t, "createNotificationChannel", &created)
+	test := func(id string) (struct {
+		OK    bool    `json:"ok"`
+		Error *string `json:"error"`
+	}, result) {
+		var out struct {
+			OK    bool    `json:"ok"`
+			Error *string `json:"error"`
+		}
+		r := viewer.do(`mutation($id: ID!) { testNotificationChannel(id: $id) { ok error } }`, map[string]any{"id": id})
+		if r.code() == "" {
+			r.decode(t, "testNotificationChannel", &out)
+		}
+		return out, r
+	}
+	if res, _ := test(created.Channel.ID); !res.OK || res.Error != nil || hits != 1 {
+		t.Errorf("test = %+v, hits %d", res, hits)
+	}
+	status = http.StatusInternalServerError
+	if res, _ := test(created.Channel.ID); res.OK || res.Error == nil || !strings.HasPrefix(*res.Error, "HTTP 500") {
+		t.Errorf("failing test = %+v", res)
+	}
+	for _, c := range listChannels(t, viewer) {
+		if c.ID == created.Channel.ID && (c.LastSuccessAt == nil || c.LastErrorAt == nil || c.LastError == nil) {
+			t.Errorf("status not kept: %+v", c)
+		}
+	}
+
+	// Someone else's channel is not found, by every operation.
+	for name, q := range map[string]string{
+		"rename": `mutation($id: ID!) { renameNotificationChannel(id: $id, name: "x") { id } }`,
+		"delete": `mutation($id: ID!) { deleteNotificationChannel(id: $id) }`,
+		"test":   `mutation($id: ID!) { testNotificationChannel(id: $id) { ok } }`,
+	} {
+		if r := owner.do(q, map[string]any{"id": chID}); r.code() != "NOT_FOUND" || r.Errors[0].Message != "Channel not found" {
+			t.Errorf("%s by the owner: %s", name, r.raw)
+		}
+	}
+	if r := viewer.do(`mutation { deleteNotificationChannel(id: "nope") }`, nil); r.code() != "INVALID_INPUT" || r.field() != "id" {
+		t.Errorf("bad id: %s", r.raw)
+	}
+
+	var ok bool
+	viewer.do(`mutation($id: ID!) { deleteNotificationChannel(id: $id) }`, map[string]any{"id": chID}).decode(t, "deleteNotificationChannel", &ok)
+	if !ok || len(listChannels(t, viewer)) != 3 {
+		t.Errorf("delete = %v, %d channels left", ok, len(listChannels(t, viewer)))
+	}
+}
+
+func TestNativeNotificationChannelsRejectBadInput(t *testing.T) {
+	s := newServer(t)
+	owner := ownerBrowser(t, s)
+	cases := []struct {
+		name         string
+		in           map[string]any
+		field, reson string
+	}{
+		{"telegram", map[string]any{"kind": "TELEGRAM"}, "kind", "not_allowed"},
+		{"no url", map[string]any{"kind": "DISCORD"}, "url", "required"},
+		{"ftp", map[string]any{"kind": "SLACK", "url": "ftp://example.com/x"}, "url", "invalid_format"},
+		{"metadata address", map[string]any{"kind": "WEBHOOK", "url": "http://169.254.169.254/x"}, "url", "not_allowed"},
+		{"topic", map[string]any{"kind": "NTFY", "topic": "a b"}, "topic", "invalid_format"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if r := createChannel(owner, c.in); r.code() != "INVALID_INPUT" || r.field() != c.field || r.reason() != c.reson {
+				t.Errorf("%s", r.raw)
+			}
+		})
+	}
+	for i := 0; i < 10; i++ {
+		if r := createChannel(owner, map[string]any{"kind": "DISCORD", "url": "https://discord.com/api/webhooks/" + strconv.Itoa(i) + "/t"}); r.code() != "" {
+			t.Fatal(r.raw)
+		}
+	}
+	if r := createChannel(owner, map[string]any{"kind": "DISCORD", "url": "https://discord.com/api/webhooks/11/t"}); r.code() != "INVALID_INPUT" || r.reason() != "too_many" {
+		t.Errorf("11th channel: %s", r.raw)
+	}
+}
+
+func TestNativeNotificationChannelsUnauthenticated(t *testing.T) {
+	s := newServer(t)
+	_ = ownerBrowser(t, s)
+	anon := s.browser(t)
+	id := uuid.NewString()
+	for name, q := range map[string]string{
+		"list":   `{ notificationChannels { id } }`,
+		"create": `mutation { createNotificationChannel(input: {kind: DISCORD, url: "https://discord.com/x"}) { secret } }`,
+		"rename": `mutation { renameNotificationChannel(id: "` + id + `", name: "x") { id } }`,
+		"delete": `mutation { deleteNotificationChannel(id: "` + id + `") }`,
+		"test":   `mutation { testNotificationChannel(id: "` + id + `") { ok } }`,
+	} {
+		if r := anon.do(q, nil); r.code() != "AUTHENTICATION_ERROR" {
+			t.Errorf("%s: %s", name, r.raw)
+		}
+	}
+}
+
+func TestNativeNotificationChannelsNeedASession(t *testing.T) {
+	s := newServer(t)
+	owner := ownerBrowser(t, s)
+	var created struct {
+		Channel gqlChannel `json:"channel"`
+	}
+	createChannel(owner, map[string]any{"kind": "DISCORD", "url": "https://discord.com/api/webhooks/1/t"}).decode(t, "createNotificationChannel", &created)
+	id := created.Channel.ID
+
+	key := owner.do(`mutation { createApiKey(name: "bot") { key } }`, nil).str(t, "createApiKey", "key")
+	api := s.apiClient(t, key)
+	for name, q := range map[string]string{
+		"create": `mutation { createNotificationChannel(input: {kind: DISCORD, url: "https://discord.com/api/webhooks/2/t"}) { secret } }`,
+		"rename": `mutation { renameNotificationChannel(id: "` + id + `", name: "x") { id } }`,
+		"delete": `mutation { deleteNotificationChannel(id: "` + id + `") }`,
+		"test":   `mutation { testNotificationChannel(id: "` + id + `") { ok } }`,
+	} {
+		if r := api.do(q, nil); r.code() != "FORBIDDEN" || !strings.Contains(r.Errors[0].Message, "signed-in session") {
+			t.Errorf("%s with an API key: %s", name, r.raw)
+		}
+	}
+	// Nothing changed, and the key can still read the list.
+	list := listChannels(t, api)
+	if len(list) != 1 || list[0].ID != id || list[0].Name != "Discord" {
+		t.Errorf("channels after the attempts = %+v", list)
 	}
 }

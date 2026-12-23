@@ -5,10 +5,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/99designs/gqlgen/graphql"
 	"github.com/google/uuid"
 
 	"github.com/askuksov/yalkos/internal/domain/notification"
 	"github.com/askuksov/yalkos/internal/domain/page"
+	"github.com/askuksov/yalkos/internal/notify/channel"
 )
 
 // Notification is the GraphQL Notification; its actor resolves through the
@@ -64,6 +66,25 @@ func notificationPrefOut(p notification.Pref) *NotificationPref {
 	return &NotificationPref{
 		Category: NotificationCategory(strings.ToUpper(string(p.Category))), Target: string(p.Target), Enabled: p.Enabled,
 	}
+}
+
+func channelOut(c notification.Channel) *NotificationChannel {
+	return &NotificationChannel{
+		ID: c.ID.String(), Kind: NotificationChannelKind(strings.ToUpper(string(c.Kind))), Name: c.Name, Target: c.Target,
+		LastSuccessAt: c.LastSuccessAt, LastErrorAt: c.LastErrorAt, LastError: c.LastError, CreatedAt: c.CreatedAt,
+	}
+}
+
+func channelKindIn(k NotificationChannelKind) channel.Kind {
+	return channel.Kind(strings.ToLower(string(k)))
+}
+
+// stringOf reads an optional text input: empty when omitted or null.
+func stringOf(o graphql.Omittable[*string]) string {
+	if v := o.Value(); v != nil {
+		return *v
+	}
+	return ""
 }
 
 func notificationCategoryIn(c NotificationCategory) notification.Category {
