@@ -138,6 +138,21 @@ describe('notification settings', () => {
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Assignments: My ntfy' })).not.toBeChecked())
   })
 
+  it('an inbox toggle refreshes the inbox badge, another toggle does not', async () => {
+    notificationServer()
+    const user = userEvent.setup()
+    await openPage()
+    await waitFor(() => expect(callsOf('InboxUnreadCount').length).toBeGreaterThan(0))
+    const before = callsOf('InboxUnreadCount').length
+    await user.click(screen.getByRole('checkbox', { name: 'Comments: Email' }))
+    await waitFor(() => expect(callsOf('SetNotificationPref')).toHaveLength(1))
+    await waitFor(() => expect(callsOf('NotificationSettings').length).toBeGreaterThan(1))
+    expect(callsOf('InboxUnreadCount')).toHaveLength(before)
+    await user.click(screen.getByRole('checkbox', { name: 'Comments: Inbox' }))
+    await waitFor(() => expect(callsOf('SetNotificationPref')[1]).toEqual({ category: 'COMMENTS', target: 'inbox', enabled: false }))
+    await waitFor(() => expect(callsOf('InboxUnreadCount').length).toBe(before + 1))
+  })
+
   it('toggle reverts and tells why when saving fails', async () => {
     notificationServer({
       extra: {

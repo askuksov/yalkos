@@ -176,7 +176,7 @@ func (r *queryResolver) Inbox(ctx context.Context, first *int, after *string, un
 	if err != nil {
 		return nil, err
 	}
-	return inboxConnOut(res), nil
+	return inboxConnOut(ctx, res)
 }
 
 // InboxUnreadCount is the resolver for the inboxUnreadCount field.

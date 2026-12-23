@@ -78,9 +78,14 @@ export function useSetPref() {
       qc.setQueryData<SettingsData>(settingsKey, (old) => withPref(old, { ...v, enabled: !v.enabled }))
       toast.show(errorMessage(err), { kind: 'error' })
     },
-    onSettled: () => {
+    onSettled: (_data, _err, v) => {
       // The last of several quick clicks reads the server's answer.
       if (qc.isMutating({ mutationKey: prefMutationKey }) <= 1) void qc.invalidateQueries({ queryKey: settingsKey })
+      // The inbox and its badge show only the categories whose inbox is on.
+      if (v.target === 'inbox') {
+        void qc.invalidateQueries({ queryKey: ['inbox'] })
+        void qc.invalidateQueries({ queryKey: ['inboxCount'] })
+      }
     },
   })
 }

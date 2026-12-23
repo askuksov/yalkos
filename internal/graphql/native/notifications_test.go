@@ -170,6 +170,41 @@ func TestNativeInboxPages(t *testing.T) {
 	}
 }
 
+// TestNativeInboxIssueDeletedMeanwhile: an issue deleted after the page was
+// read leaves the page without failing it, and the cursors still work.
+func TestNativeInboxIssueDeletedMeanwhile(t *testing.T) {
+	s := newServer(t)
+	owner := ownerBrowser(t, s)
+	viewer := userBrowser(t, s, owner, "MEMBER")
+	vid := viewerID(t, viewer)
+	p := createProject(t, owner, "YLK", "Yalkos")
+	var ids []string
+	for i := range 3 {
+		is := createIssue(t, owner, map[string]any{"projectId": p.ID, "title": "t"})
+		notify(t, s, vid, is.ID, "comment", `{}`, i)
+		ids = append(ids, is.ID)
+	}
+	// Newest first: ids[2] heads the first page.
+	deleted := false
+	native.SetAfterInboxPage(t, func() {
+		if deleted {
+			return
+		}
+		deleted = true
+		if _, err := s.pool.Exec(context.Background(), `UPDATE issues SET deleted_at = now() WHERE id = $1`, ids[2]); err != nil {
+			t.Error(err)
+		}
+	})
+	first := inbox(t, viewer, map[string]any{"first": 1})
+	if len(first.Nodes) != 0 || !first.PageInfo.HasNextPage || first.PageInfo.EndCursor == nil {
+		t.Fatalf("first page = %+v, want no nodes and a next page", first)
+	}
+	second := inbox(t, viewer, map[string]any{"first": 5, "after": *first.PageInfo.EndCursor})
+	if len(second.Nodes) != 2 || second.Nodes[0].Issue.ID != ids[1] || second.Nodes[1].Issue.ID != ids[0] || second.PageInfo.HasNextPage {
+		t.Fatalf("second page = %+v, want [%s %s]", second, ids[1], ids[0])
+	}
+}
+
 func TestNativeFollowUnfollow(t *testing.T) {
 	s := newServer(t)
 	owner := ownerBrowser(t, s)

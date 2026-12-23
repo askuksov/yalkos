@@ -113,7 +113,8 @@ export function eventLine(t: TFunction<'notifications'>, n: Latest): string {
     case 'MENTIONED':
       return t('line.mentioned', vars)
     case 'COMMENT':
-      return t('line.comment', vars)
+      // A comment of only an image or code has no text to quote.
+      return vars.excerpt ? t('line.comment', vars) : t('line.commentNoExcerpt', vars)
     case 'STATE':
       return t('line.state', vars)
     case 'DUE_SOON':

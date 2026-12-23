@@ -449,6 +449,10 @@ func TestSendTelegramNotSetUp(t *testing.T) {
 	if !errors.As(err, &e) {
 		t.Fatalf("err = %v, want an *Error", err)
 	}
+	// The bot may be back after a restart: the send is tried again.
+	if e.Permanent || e.Text != "Telegram is not set up on this server" {
+		t.Errorf("err = %#v, want a retryable error with the fixed text", e)
+	}
 }
 
 func TestSendBlocksPrivateTarget(t *testing.T) {

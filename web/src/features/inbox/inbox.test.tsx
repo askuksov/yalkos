@@ -6,7 +6,7 @@ import { GraphQLRequestError } from '../../api/client'
 import { owner, pageIssue, signedInAs } from '../../test/fixtures'
 import { FakeEventSource } from '../../test/live'
 import { renderAt } from '../../test/render'
-import { callsOf, mocked, serve } from '../../test/serve'
+import { callsOf, deferred, mocked, serve } from '../../test/serve'
 
 vi.mock('../../api/client', async (orig) => {
   const actual = await orig<typeof import('../../api/client')>()
@@ -107,12 +107,17 @@ describe('inbox', () => {
       entry(2, { latest: { kind: 'UNASSIGNED', via: 'api' } }),
       entry(3, { latest: { kind: 'MENTIONED', via: 'cli' } }),
       entry(4, { latest: { kind: 'MENTIONED', actor: null } }),
+      entry(5, { latest: { kind: 'COMMENT', excerpt: '' } }),
+      entry(6, { latest: { kind: 'COMMENT', via: 'mcp', excerpt: null } }),
     ])
     renderAt('/inbox')
     expect(await screen.findByText('Anna assigned you')).toBeInTheDocument()
     expect(screen.getByText('Anna via API unassigned you')).toBeInTheDocument()
     expect(screen.getByText('Anna via CLI mentioned you')).toBeInTheDocument()
     expect(screen.getByText('Someone mentioned you')).toBeInTheDocument()
+    // A comment of only an image or code has nothing to quote.
+    expect(within(await rowOf('YLK-5')).getByText('Anna commented')).toBeInTheDocument()
+    expect(within(await rowOf('YLK-6')).getByText('Anna via MCP commented')).toBeInTheDocument()
   })
 
   it('shows the age and the exact time', async () => {
@@ -276,19 +281,50 @@ describe('follow toggle', () => {
     let subscribed = false
     renderAt('/issue/YLK-1')
     const h = await header()
-    await userEvent.click(await h.findByRole('button', { name: 'Follow' }))
+    const button = await h.findByRole('button', { name: 'Follow', pressed: false })
+    await userEvent.click(button)
     expect(callsOf('SubscribeToIssue')).toEqual([{ issueId: 'i1' }])
-    await userEvent.click(await h.findByRole('button', { name: 'Following' }))
+    await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'true'))
+    expect(button).toHaveAccessibleName('Follow')
+    expect(button).toHaveTextContent(/^Follow$/)
+    await userEvent.click(button)
     expect(callsOf('UnsubscribeFromIssue')).toEqual([{ issueId: 'i1' }])
-    expect(await h.findByRole('button', { name: 'Follow' })).toBeInTheDocument()
+    await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'false'))
+    expect(button).toHaveAccessibleName('Follow')
   })
 
-  it('shows Following for a followed issue', async () => {
+  it('keeps its name and focus while the change is on its way', async () => {
+    const reply = deferred<unknown>()
+    serve({
+      ...signedInAs(owner),
+      InboxUnreadCount: () => ({ inboxUnreadCount: 0 }),
+      IssuePage: () => ({ issue: pageIssue(1, { viewerSubscribed: false }) }),
+      SubscribeToIssue: () => reply.promise,
+    })
+    renderAt('/issue/YLK-1')
+    const button = await (await header()).findByRole('button', { name: 'Follow', pressed: false })
+    button.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'))
+    expect(button).not.toBeDisabled()
+    expect(button).toHaveFocus()
+    // A second press while pending sends nothing.
+    await userEvent.keyboard('{Enter}')
+    expect(callsOf('SubscribeToIssue')).toHaveLength(1)
+    reply.resolve({ subscribeToIssue: { id: 'i1', viewerSubscribed: true } })
+    await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'true'))
+    expect(button).not.toHaveAttribute('aria-disabled')
+    expect(button).toHaveAccessibleName('Follow')
+    expect(button).toHaveFocus()
+  })
+
+  it('shows a followed issue as pressed', async () => {
     serve({
       ...signedInAs(owner),
       IssuePage: () => ({ issue: pageIssue(1, { viewerSubscribed: true }) }),
     })
     renderAt('/issue/YLK-1')
-    expect(await (await header()).findByRole('button', { name: 'Following' })).toBeInTheDocument()
+    const button = await (await header()).findByRole('button', { name: 'Follow', pressed: true })
+    expect(button).toHaveTextContent(/^Follow$/)
   })
 })

@@ -95,17 +95,30 @@ WHERE n.user_id = @user_id AND n.read_at IS NULL AND n.kind <> ALL(@hidden_kinds
 -- name: MarkIssueNotificationsRead :exec
 -- Reads what the inbox shows: rows of categories whose inbox is off (they go
 -- by email or to a channel only) and of deleted issues stay unread.
-UPDATE notifications SET read_at = @now
-WHERE user_id = @user_id AND issue_id = @issue_id AND read_at IS NULL
-  AND kind <> ALL(@hidden_kinds::text[])
-  AND issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL);
+-- The rows are locked in id order, as every update of several notifications
+-- does, so that two of them never wait on each other.
+WITH target AS (
+    SELECT n.id FROM notifications n
+    WHERE n.user_id = @user_id AND n.issue_id = @issue_id AND n.read_at IS NULL
+      AND n.kind <> ALL(@hidden_kinds::text[])
+      AND n.issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL)
+    ORDER BY n.id
+    FOR UPDATE OF n
+)
+UPDATE notifications SET read_at = @now WHERE id IN (SELECT id FROM target);
 
 -- name: MarkAllNotificationsRead :exec
--- Reads what the inbox shows, like MarkIssueNotificationsRead.
-UPDATE notifications SET read_at = @now
-WHERE user_id = @user_id AND read_at IS NULL
-  AND kind <> ALL(@hidden_kinds::text[])
-  AND issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL);
+-- Reads what the inbox shows, like MarkIssueNotificationsRead, and locks the
+-- rows in the same order.
+WITH target AS (
+    SELECT n.id FROM notifications n
+    WHERE n.user_id = @user_id AND n.read_at IS NULL
+      AND n.kind <> ALL(@hidden_kinds::text[])
+      AND n.issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL)
+    ORDER BY n.id
+    FOR UPDATE OF n
+)
+UPDATE notifications SET read_at = @now WHERE id IN (SELECT id FROM target);
 
 -- name: MarkLatestNotificationUnread :exec
 -- Only the newest notification of the issue becomes unread again.
@@ -209,7 +222,7 @@ SELECT update_offset FROM telegram_state WHERE id = 1;
 
 -- name: SetTelegramOffset :exec
 INSERT INTO telegram_state (id, update_offset) VALUES (1, @update_offset)
-ON CONFLICT (id) DO UPDATE SET update_offset = EXCLUDED.update_offset;
+ON CONFLICT (id) DO UPDATE SET update_offset = GREATEST(telegram_state.update_offset, EXCLUDED.update_offset);
 
 -- name: LockNotificationBatch :exec
 -- Serializes the batches of one person.
@@ -230,10 +243,19 @@ WHERE n.user_id = @user_id AND n.dispatched_at IS NULL
 ORDER BY n.created_at, n.id;
 
 -- name: NotificationRecipient :one
-SELECT email, name, disabled FROM users WHERE id = $1;
+-- Held until the batch commits: disabling the person waits for the batch,
+-- and the cancel of the person's unsent email that follows sees its message.
+SELECT email, name, disabled FROM users WHERE id = $1 FOR SHARE;
 
 -- name: MarkNotificationsDispatched :exec
-UPDATE notifications SET dispatched_at = @now WHERE id = ANY(@ids::uuid[]) AND dispatched_at IS NULL;
+-- Locks the rows in id order, like the reads of the inbox.
+WITH target AS (
+    SELECT id FROM notifications
+    WHERE id = ANY(@ids::uuid[]) AND dispatched_at IS NULL
+    ORDER BY id
+    FOR UPDATE
+)
+UPDATE notifications SET dispatched_at = @now WHERE id IN (SELECT id FROM target);
 
 -- name: HasUndispatchedNotifications :one
 SELECT EXISTS (SELECT 1 FROM notifications WHERE user_id = @user_id AND dispatched_at IS NULL);

@@ -12,17 +12,17 @@ All dates and times in notifications are UTC.
 | Mentions | someone mentions you (`@` in a description or comment) |
 | Comments | a new comment on an issue you follow |
 | State changes | the state of an issue you follow changes |
-| Due dates | the due date of an issue you follow is tomorrow, or has passed |
+| Due dates | the due date of an issue assigned to you or that you follow is tomorrow, or has passed |
 
 - Your own actions never notify you, also when you act through your API key or an AI agent over MCP.
 - A due-date check runs hourly. An overdue notice is sent only within 7 days after the due date, so an old backlog does not flood anyone. Finished and canceled issues are skipped.
-- Assignments and mentions reach you even when you do not follow the issue. Comments, state changes and due dates need a follow.
+- Assignments and mentions reach you even when you do not follow the issue. Comments and state changes need a follow. Due-date reminders go to the assignee and the followers, so the assignee gets them also after unfollowing.
 - When one change would give you several events on an issue, you get the most specific one: a mention beats an assignment, an assignment beats a comment, a comment beats a state change.
 - A state change caused by moving an issue to another project or by deleting a workflow state sends no state notification, and imports from Plane send no notifications.
 
 ## Following issues
 
-You follow an issue automatically when you create it, are assigned to it, are mentioned in it or comment on it. **Follow** / **Following** at the top of an issue page switches it by hand, and **Unfollow issue** is in the menu of an inbox row. An issue you unfollowed stays unfollowed: nothing re-follows it for you, apart from an assignment or a mention, which still reach you.
+You follow an issue automatically when you create it, are assigned to it, are mentioned in it or comment on it. **Follow** at the top of an issue page switches it by hand (it shows as pressed, with a ringing bell, while you follow the issue), and **Unfollow issue** is in the menu of an inbox row. An issue you unfollowed stays unfollowed: nothing re-follows it for you, apart from an assignment or a mention, which still reach you.
 
 Issues that existed before notifications were introduced have their creator, assignee and commenters as followers.
 
@@ -32,7 +32,7 @@ Issues that existed before notifications were introduced have their creator, ass
 
 - Opening a row opens the issue and marks the row read. The row menu has **Mark unread** and **Unfollow issue**; **Mark all read** clears the list.
 - **Unread** and **All** switch the view. Read notifications are removed after 90 days; unread ones stay.
-- Notifications of deleted issues are hidden and come back if the issue is restored.
+- Notifications of deleted issues are hidden.
 
 The same data is available in the native Yalkos GraphQL API (`inbox`, `inboxUnreadCount`, `markInboxRead`, `markInboxUnread`, `markAllInboxRead`, `subscribeToIssue`, `unsubscribeFromIssue`, `notificationSettings`, `setNotificationPref` and `viewerSubscribed` on an issue). Notifications are not part of the Linear-compatible API or the MCP tools.
 

@@ -94,8 +94,8 @@ func (w *Worker) retryAt(job *river.Job[SendArgs]) time.Time {
 var errNoSender = errors.New("email sending is not configured")
 
 // Work makes one attempt. A deleted or already finished message ends the job
-// quietly; a message whose invite or password reset no longer works is
-// canceled unsent. The outcome is recorded before the job reports, even after
+// quietly; a message whose invite or password reset no longer works, and a
+// notification to a disabled person, is canceled unsent. The outcome is recorded before the job reports, even after
 // the job timeout; a failed attempt returns an error so that River retries,
 // and the last one marks the message failed.
 func (w *Worker) Work(ctx context.Context, job *river.Job[SendArgs]) error {
@@ -118,7 +118,11 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[SendArgs]) error {
 			return fmt.Errorf("cancel email message: %w", err)
 		}
 		if n > 0 {
-			log.Info("email canceled", "reason", "link no longer valid")
+			reason := "link no longer valid"
+			if m.Kind == string(mail.KindNotification) {
+				reason = "recipient disabled"
+			}
+			log.Info("email canceled", "reason", reason)
 		}
 		return nil
 	}

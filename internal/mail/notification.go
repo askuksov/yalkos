@@ -6,7 +6,7 @@ var notificationKeys = []string{
 	"notification.someone",
 	"notification.via.mcp", "notification.via.api", "notification.via.cli",
 	"notification.assigned", "notification.unassigned", "notification.mentioned",
-	"notification.comment", "notification.state",
+	"notification.comment", "notification.comment.noexcerpt", "notification.state",
 	"notification.due_soon", "notification.due_soon.nodate",
 	"notification.overdue", "notification.overdue.nodate",
 	"notification.test",

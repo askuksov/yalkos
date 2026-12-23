@@ -38,6 +38,11 @@ function staleBy(
     case 'issue':
       key('issues')
       issue(e.id)
+      // The inbox leaves deleted issues out.
+      if (e.action === 'remove') {
+        key('inbox')
+        key('inboxCount')
+      }
       // A parent page shows its sub-issues' progress and count from its own
       // query, and a parent is always in its child's project.
       projects(e.projectIds)

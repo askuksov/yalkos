@@ -431,6 +431,42 @@ func TestQueueNotificationEmail(t *testing.T) {
 	}
 }
 
+// TestWorkerCancelsNotificationToDisabledUser: a notification email that
+// was queued for a person disabled afterwards, and missed the cancel of the
+// disable, is not sent.
+func TestWorkerCancelsNotificationToDisabledUser(t *testing.T) {
+	e := newEnv(t, &fakeSender{})
+	ctx := context.Background()
+	var addr string
+	if err := e.pool.QueryRow(ctx, `SELECT email FROM users WHERE id = $1`, e.owner).Scan(&addr); err != nil {
+		t.Fatal(err)
+	}
+	id := e.queue(t, email.Outgoing{Kind: mail.KindNotification, Message: message(strings.ToUpper(addr))})
+	e.exec(t, `UPDATE users SET disabled = true WHERE id = $1`, e.owner)
+	if err := e.worker.Work(ctx, job(id, 1, start)); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if r := e.mustGet(t, id); r.status != "canceled" || r.bodyText != nil || r.finishedAt == nil {
+		t.Fatalf("row = %+v, want canceled", r)
+	}
+	if e.sender.calls() != 0 {
+		t.Fatal("sender called for a disabled person")
+	}
+	if logs := e.logs.String(); !strings.Contains(logs, "email canceled") || !strings.Contains(logs, "recipient disabled") {
+		t.Fatalf("logs:\n%s", logs)
+	}
+
+	// Enabled again, a new notification email goes out.
+	e.exec(t, `UPDATE users SET disabled = false WHERE id = $1`, e.owner)
+	id = e.queue(t, email.Outgoing{Kind: mail.KindNotification, Message: message(addr)})
+	if err := e.worker.Work(ctx, job(id, 1, start)); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if r := e.mustGet(t, id); r.status != "sent" {
+		t.Fatalf("row = %+v, want sent", r)
+	}
+}
+
 func TestWorkerSends(t *testing.T) {
 	e := newEnv(t, &fakeSender{})
 	inv := e.invite(t)
