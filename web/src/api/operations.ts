@@ -258,3 +258,63 @@ export const UnsubscribeFromIssueMutation = graphql(`
     unsubscribeFromIssue(issueId: $issueId) { id viewerSubscribed }
   }
 `)
+
+export const NotificationSettingsQuery = graphql(`
+  query NotificationSettings {
+    notificationSettings {
+      emailAvailable
+      prefs { category target enabled }
+    }
+  }
+`)
+
+export const SetNotificationPrefMutation = graphql(`
+  mutation SetNotificationPref($category: NotificationCategory!, $target: String!, $enabled: Boolean!) {
+    setNotificationPref(category: $category, target: $target, enabled: $enabled) { category target enabled }
+  }
+`)
+
+export const NotificationChannelsQuery = graphql(`
+  query NotificationChannels {
+    notificationChannels { id kind name target lastSuccessAt lastErrorAt lastError createdAt }
+  }
+`)
+
+export const CreateNotificationChannelMutation = graphql(`
+  mutation CreateNotificationChannel($input: CreateNotificationChannelInput!) {
+    createNotificationChannel(input: $input) {
+      secret
+      channel { id kind name target lastSuccessAt lastErrorAt lastError createdAt }
+    }
+  }
+`)
+
+export const RenameNotificationChannelMutation = graphql(`
+  mutation RenameNotificationChannel($id: ID!, $name: String!) {
+    renameNotificationChannel(id: $id, name: $name) { id name }
+  }
+`)
+
+export const DeleteNotificationChannelMutation = graphql(`
+  mutation DeleteNotificationChannel($id: ID!) {
+    deleteNotificationChannel(id: $id)
+  }
+`)
+
+export const TestNotificationChannelMutation = graphql(`
+  mutation TestNotificationChannel($id: ID!) {
+    testNotificationChannel(id: $id) { ok error }
+  }
+`)
+
+export const TelegramQuery = graphql(`
+  query Telegram {
+    telegram { configured botUsername }
+  }
+`)
+
+export const CreateTelegramLinkMutation = graphql(`
+  mutation CreateTelegramLink {
+    createTelegramLink
+  }
+`)

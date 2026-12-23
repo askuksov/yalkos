@@ -53,6 +53,15 @@ type Documents = {
     "\n  mutation MarkAllInboxRead {\n    markAllInboxRead\n  }\n": typeof types.MarkAllInboxReadDocument,
     "\n  mutation SubscribeToIssue($issueId: ID!) {\n    subscribeToIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n": typeof types.SubscribeToIssueDocument,
     "\n  mutation UnsubscribeFromIssue($issueId: ID!) {\n    unsubscribeFromIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n": typeof types.UnsubscribeFromIssueDocument,
+    "\n  query NotificationSettings {\n    notificationSettings {\n      emailAvailable\n      prefs { category target enabled }\n    }\n  }\n": typeof types.NotificationSettingsDocument,
+    "\n  mutation SetNotificationPref($category: NotificationCategory!, $target: String!, $enabled: Boolean!) {\n    setNotificationPref(category: $category, target: $target, enabled: $enabled) { category target enabled }\n  }\n": typeof types.SetNotificationPrefDocument,
+    "\n  query NotificationChannels {\n    notificationChannels { id kind name target lastSuccessAt lastErrorAt lastError createdAt }\n  }\n": typeof types.NotificationChannelsDocument,
+    "\n  mutation CreateNotificationChannel($input: CreateNotificationChannelInput!) {\n    createNotificationChannel(input: $input) {\n      secret\n      channel { id kind name target lastSuccessAt lastErrorAt lastError createdAt }\n    }\n  }\n": typeof types.CreateNotificationChannelDocument,
+    "\n  mutation RenameNotificationChannel($id: ID!, $name: String!) {\n    renameNotificationChannel(id: $id, name: $name) { id name }\n  }\n": typeof types.RenameNotificationChannelDocument,
+    "\n  mutation DeleteNotificationChannel($id: ID!) {\n    deleteNotificationChannel(id: $id)\n  }\n": typeof types.DeleteNotificationChannelDocument,
+    "\n  mutation TestNotificationChannel($id: ID!) {\n    testNotificationChannel(id: $id) { ok error }\n  }\n": typeof types.TestNotificationChannelDocument,
+    "\n  query Telegram {\n    telegram { configured botUsername }\n  }\n": typeof types.TelegramDocument,
+    "\n  mutation CreateTelegramLink {\n    createTelegramLink\n  }\n": typeof types.CreateTelegramLinkDocument,
     "\n  query PaletteIssue($id: String!) {\n    issue(id: $id) { id identifier title project { id key } }\n  }\n": typeof types.PaletteIssueDocument,
     "\n  query PaletteSearch($filter: IssueFilter, $first: Int) {\n    issues(filter: $filter, first: $first, orderBy: { field: UPDATED_AT, direction: DESC }) {\n      nodes { id identifier title project { id key } state { name type color } }\n    }\n  }\n": typeof types.PaletteSearchDocument,
     "\n  query PaletteChildCount($id: String!) {\n    issue(id: $id) { id children(first: 1) { totalCount } milestone { id } }\n  }\n": typeof types.PaletteChildCountDocument,
@@ -152,6 +161,15 @@ const documents: Documents = {
     "\n  mutation MarkAllInboxRead {\n    markAllInboxRead\n  }\n": types.MarkAllInboxReadDocument,
     "\n  mutation SubscribeToIssue($issueId: ID!) {\n    subscribeToIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n": types.SubscribeToIssueDocument,
     "\n  mutation UnsubscribeFromIssue($issueId: ID!) {\n    unsubscribeFromIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n": types.UnsubscribeFromIssueDocument,
+    "\n  query NotificationSettings {\n    notificationSettings {\n      emailAvailable\n      prefs { category target enabled }\n    }\n  }\n": types.NotificationSettingsDocument,
+    "\n  mutation SetNotificationPref($category: NotificationCategory!, $target: String!, $enabled: Boolean!) {\n    setNotificationPref(category: $category, target: $target, enabled: $enabled) { category target enabled }\n  }\n": types.SetNotificationPrefDocument,
+    "\n  query NotificationChannels {\n    notificationChannels { id kind name target lastSuccessAt lastErrorAt lastError createdAt }\n  }\n": types.NotificationChannelsDocument,
+    "\n  mutation CreateNotificationChannel($input: CreateNotificationChannelInput!) {\n    createNotificationChannel(input: $input) {\n      secret\n      channel { id kind name target lastSuccessAt lastErrorAt lastError createdAt }\n    }\n  }\n": types.CreateNotificationChannelDocument,
+    "\n  mutation RenameNotificationChannel($id: ID!, $name: String!) {\n    renameNotificationChannel(id: $id, name: $name) { id name }\n  }\n": types.RenameNotificationChannelDocument,
+    "\n  mutation DeleteNotificationChannel($id: ID!) {\n    deleteNotificationChannel(id: $id)\n  }\n": types.DeleteNotificationChannelDocument,
+    "\n  mutation TestNotificationChannel($id: ID!) {\n    testNotificationChannel(id: $id) { ok error }\n  }\n": types.TestNotificationChannelDocument,
+    "\n  query Telegram {\n    telegram { configured botUsername }\n  }\n": types.TelegramDocument,
+    "\n  mutation CreateTelegramLink {\n    createTelegramLink\n  }\n": types.CreateTelegramLinkDocument,
     "\n  query PaletteIssue($id: String!) {\n    issue(id: $id) { id identifier title project { id key } }\n  }\n": types.PaletteIssueDocument,
     "\n  query PaletteSearch($filter: IssueFilter, $first: Int) {\n    issues(filter: $filter, first: $first, orderBy: { field: UPDATED_AT, direction: DESC }) {\n      nodes { id identifier title project { id key } state { name type color } }\n    }\n  }\n": types.PaletteSearchDocument,
     "\n  query PaletteChildCount($id: String!) {\n    issue(id: $id) { id children(first: 1) { totalCount } milestone { id } }\n  }\n": types.PaletteChildCountDocument,
@@ -382,6 +400,42 @@ export function graphql(source: "\n  mutation SubscribeToIssue($issueId: ID!) {\
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation UnsubscribeFromIssue($issueId: ID!) {\n    unsubscribeFromIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n"): (typeof documents)["\n  mutation UnsubscribeFromIssue($issueId: ID!) {\n    unsubscribeFromIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query NotificationSettings {\n    notificationSettings {\n      emailAvailable\n      prefs { category target enabled }\n    }\n  }\n"): (typeof documents)["\n  query NotificationSettings {\n    notificationSettings {\n      emailAvailable\n      prefs { category target enabled }\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetNotificationPref($category: NotificationCategory!, $target: String!, $enabled: Boolean!) {\n    setNotificationPref(category: $category, target: $target, enabled: $enabled) { category target enabled }\n  }\n"): (typeof documents)["\n  mutation SetNotificationPref($category: NotificationCategory!, $target: String!, $enabled: Boolean!) {\n    setNotificationPref(category: $category, target: $target, enabled: $enabled) { category target enabled }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query NotificationChannels {\n    notificationChannels { id kind name target lastSuccessAt lastErrorAt lastError createdAt }\n  }\n"): (typeof documents)["\n  query NotificationChannels {\n    notificationChannels { id kind name target lastSuccessAt lastErrorAt lastError createdAt }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CreateNotificationChannel($input: CreateNotificationChannelInput!) {\n    createNotificationChannel(input: $input) {\n      secret\n      channel { id kind name target lastSuccessAt lastErrorAt lastError createdAt }\n    }\n  }\n"): (typeof documents)["\n  mutation CreateNotificationChannel($input: CreateNotificationChannelInput!) {\n    createNotificationChannel(input: $input) {\n      secret\n      channel { id kind name target lastSuccessAt lastErrorAt lastError createdAt }\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RenameNotificationChannel($id: ID!, $name: String!) {\n    renameNotificationChannel(id: $id, name: $name) { id name }\n  }\n"): (typeof documents)["\n  mutation RenameNotificationChannel($id: ID!, $name: String!) {\n    renameNotificationChannel(id: $id, name: $name) { id name }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DeleteNotificationChannel($id: ID!) {\n    deleteNotificationChannel(id: $id)\n  }\n"): (typeof documents)["\n  mutation DeleteNotificationChannel($id: ID!) {\n    deleteNotificationChannel(id: $id)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation TestNotificationChannel($id: ID!) {\n    testNotificationChannel(id: $id) { ok error }\n  }\n"): (typeof documents)["\n  mutation TestNotificationChannel($id: ID!) {\n    testNotificationChannel(id: $id) { ok error }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query Telegram {\n    telegram { configured botUsername }\n  }\n"): (typeof documents)["\n  query Telegram {\n    telegram { configured botUsername }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation CreateTelegramLink {\n    createTelegramLink\n  }\n"): (typeof documents)["\n  mutation CreateTelegramLink {\n    createTelegramLink\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
