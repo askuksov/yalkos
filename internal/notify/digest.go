@@ -40,12 +40,15 @@ type Recipient struct {
 }
 
 // Digest is what one message tells: events grouped by issue, newest issue
-// first. More counts the issues left out of Issues.
+// first. More counts the issues left out of Issues. TotalEvents and
+// TotalIssues, when set, count everything the digest was cut from, those
+// left out included.
 type Digest struct {
-	Recipient             Recipient
-	Issues                []IssueDigest
-	More                  int
-	InboxURL, SettingsURL string
+	Recipient                Recipient
+	Issues                   []IssueDigest
+	More                     int
+	TotalEvents, TotalIssues int
+	InboxURL, SettingsURL    string
 }
 
 // tr fills the catalog text of key. The catalog is embedded and tested, so a
@@ -93,13 +96,20 @@ func Line(e Event) string {
 
 // Subject titles a digest: "YLK-14: Anna assigned you" for one event, "3
 // updates in YLK-14" for one issue, "7 updates in 4 issues" otherwise. Issues
-// left out of the digest count as issues.
+// left out of the digest count as issues; their events count only through
+// TotalEvents.
 func Subject(d Digest) string {
 	events := 0
 	for _, is := range d.Issues {
 		events += len(is.Events)
 	}
 	issues := len(d.Issues) + d.More
+	if d.TotalEvents > 0 {
+		events = d.TotalEvents
+	}
+	if d.TotalIssues > 0 {
+		issues = d.TotalIssues
+	}
 	switch {
 	case events == 1 && issues == 1:
 		line := Line(d.Issues[0].Events[0])

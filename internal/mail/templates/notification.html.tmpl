@@ -1,0 +1,9 @@
+{{define "content" -}}
+{{range .issues}}<div style="margin:0 0 20px;">
+<p style="margin:0 0 6px;"><a href="{{.URL}}" style="color:#18181b;font-weight:600;text-decoration:none;">{{.Identifier}}</a> {{.Title}}</p>
+<ul style="margin:0;padding:0 0 0 20px;">{{range .Lines}}<li>{{.}}</li>{{end}}</ul>
+</div>
+{{end}}{{if .more}}<p style="margin:0 0 16px;">{{.more}}</p>
+{{end}}<p style="margin:0;"><a href="{{.inboxURL}}" style="display:inline-block;padding:10px 18px;background-color:#18181b;color:#ffffff;border-radius:6px;text-decoration:none;font-weight:600;">{{t "notification.email.button" .}}</a></p>
+{{- end}}
+{{define "footer"}}<br>{{t "notification.email.manage" .}} <a href="{{.settingsURL}}" style="color:#71717a;">{{.settingsURL}}</a>{{end}}

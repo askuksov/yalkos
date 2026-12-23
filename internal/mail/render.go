@@ -25,6 +25,7 @@ const (
 	KindInvite        Kind = "invite"
 	KindPasswordReset Kind = "password_reset"
 	KindTest          Kind = "test"
+	KindNotification  Kind = "notification"
 )
 
 // InviteData fills the invite email.
@@ -50,6 +51,23 @@ type TestData struct {
 	SentAt  time.Time
 }
 
+// NotificationData fills the email of a digest of notifications. Subject and
+// the lines are worded by the caller; More counts the issues left out.
+type NotificationData struct {
+	Subject               string
+	Issues                []NotificationIssue
+	More                  int
+	InboxURL, SettingsURL string
+	BaseURL               string
+}
+
+// NotificationIssue is one issue of a notification email: its events, one
+// worded line each, oldest first.
+type NotificationIssue struct {
+	Identifier, Title, URL string
+	Lines                  []string
+}
+
 const fallbackLang = "en"
 
 // Catalogs and templates are parsed once; a broken embedded file stops the
@@ -66,8 +84,9 @@ type kindTemplates struct {
 
 // Render fills the subject, text and HTML of the kind of email for the
 // recipient to, in language lang (English when lang has no catalog). data
-// must be the struct that belongs to the kind: InviteData, ResetData or
-// TestData; links, the instance URL and times are required.
+// must be the struct that belongs to the kind: InviteData, ResetData,
+// TestData or NotificationData; links, the instance URL and times are
+// required.
 func Render(kind Kind, lang, to string, data any) (Message, error) {
 	tmpl, ok := templates[kind]
 	if !ok {
@@ -82,7 +101,8 @@ func Render(kind Kind, lang, to string, data any) (Message, error) {
 	if err := tmpl.text.ExecuteTemplate(&subject, "subject", vars); err != nil {
 		return Message{}, fmt.Errorf("mail: %s subject: %w", kind, err)
 	}
-	vars["subject"] = strings.TrimSpace(subject.String())
+	subj := strings.TrimSpace(subject.String())
+	vars["subject"] = subj
 	if err := tmpl.text.ExecuteTemplate(&text, "layout.txt.tmpl", vars); err != nil {
 		return Message{}, fmt.Errorf("mail: %s text: %w", kind, err)
 	}
@@ -91,7 +111,7 @@ func Render(kind Kind, lang, to string, data any) (Message, error) {
 	}
 	return Message{
 		To:      to,
-		Subject: vars["subject"],
+		Subject: subj,
 		Text:    strings.TrimSpace(text.String()) + "\n",
 		HTML:    html.String(),
 	}, nil
@@ -107,6 +127,7 @@ const (
 	keyValidOneHour = "password_reset.validOneHour"
 	keyValidHours   = "password_reset.validHours"
 	keyValidMinutes = "password_reset.validMinutes"
+	keyMoreIssues   = "notification.moreIssues"
 )
 
 // codeKeys lists every catalog key that Go code selects.
@@ -136,9 +157,10 @@ func requireFields(kind Kind, fields ...field) error {
 // templateVars turns the kind's data into the values templates and catalog
 // placeholders refer to by name. Texts that depend on a value (role name,
 // link validity) are translated here, so templates print them as they are.
-func templateVars(kind Kind, lang string, data any) (map[string]string, error) {
+// Catalog placeholders take string values only.
+func templateVars(kind Kind, lang string, data any) (map[string]any, error) {
 	wrongData := fmt.Errorf("mail: %s email needs other data, got %T", kind, data)
-	vars := map[string]string{"lang": lang}
+	vars := map[string]any{"lang": lang}
 	switch kind {
 	case KindInvite:
 		d, ok := data.(InviteData)
@@ -207,6 +229,34 @@ func templateVars(kind Kind, lang string, data any) (map[string]string, error) {
 		vars["sentBy"] = d.SentBy
 		vars["sentAt"] = formatTime(d.SentAt)
 		vars["baseURL"] = d.BaseURL
+	case KindNotification:
+		d, ok := data.(NotificationData)
+		if !ok {
+			return nil, wrongData
+		}
+		if err := requireFields(kind,
+			field{"Subject", d.Subject != ""},
+			field{"Issues", len(d.Issues) > 0},
+			field{"InboxURL", d.InboxURL != ""},
+			field{"SettingsURL", d.SettingsURL != ""},
+			field{"BaseURL", d.BaseURL != ""},
+		); err != nil {
+			return nil, err
+		}
+		vars["subject"] = d.Subject
+		vars["issues"] = d.Issues
+		vars["inboxURL"] = d.InboxURL
+		vars["settingsURL"] = d.SettingsURL
+		vars["baseURL"] = d.BaseURL
+		// Empty when every issue is listed; the templates leave it out then.
+		vars["more"] = ""
+		if d.More > 0 {
+			more, err := translate(keyMoreIssues, map[string]any{"lang": lang, "count": strconv.Itoa(d.More)})
+			if err != nil {
+				return nil, err
+			}
+			vars["more"] = more
+		}
 	default:
 		return nil, fmt.Errorf("mail: unknown kind %q", kind)
 	}
@@ -234,10 +284,11 @@ func resolveLang(lang string) string {
 }
 
 // translate looks key up in the catalog of vars["lang"], falling back to
-// English, and fills its {name} placeholders from vars. Templates call it as
-// {{t "key" .}}.
-func translate(key string, vars map[string]string) (string, error) {
-	msg, ok := catalogs[vars["lang"]][key]
+// English, and fills its {name} placeholders from the string values of vars.
+// Templates call it as {{t "key" .}}.
+func translate(key string, vars map[string]any) (string, error) {
+	lang, _ := vars["lang"].(string)
+	msg, ok := catalogs[lang][key]
 	if !ok {
 		msg, ok = catalogs[fallbackLang][key]
 	}
@@ -255,7 +306,7 @@ func translate(key string, vars map[string]string) (string, error) {
 			break
 		}
 		name := msg[start+1 : start+end]
-		value, ok := vars[name]
+		value, ok := vars[name].(string)
 		if !ok {
 			return "", fmt.Errorf("mail: text %q needs {%s}", key, name)
 		}
@@ -271,7 +322,7 @@ func translate(key string, vars map[string]string) (string, error) {
 // and fills its {name} placeholders from vars. It words the texts of
 // notifications, which go to channels as well as email.
 func Translate(lang, key string, vars map[string]string) (string, error) {
-	filled := make(map[string]string, len(vars)+1)
+	filled := make(map[string]any, len(vars)+1)
 	for k, v := range vars {
 		filled[k] = v
 	}
@@ -305,7 +356,7 @@ func mustLoadCatalogs() map[string]map[string]string {
 func mustParseTemplates() map[Kind]kindTemplates {
 	funcs := map[string]any{"t": translate}
 	out := map[Kind]kindTemplates{}
-	for _, kind := range []Kind{KindInvite, KindPasswordReset, KindTest} {
+	for _, kind := range []Kind{KindInvite, KindPasswordReset, KindTest, KindNotification} {
 		text := texttemplate.Must(texttemplate.New(string(kind)).
 			Option("missingkey=error").Funcs(funcs).
 			ParseFS(files, "templates/layout.txt.tmpl", "templates/"+string(kind)+".txt.tmpl"))

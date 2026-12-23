@@ -10,7 +10,7 @@
 <div style="background-color:#ffffff;border:1px solid #e4e4e7;border-radius:8px;padding:24px;">
 {{template "content" .}}
 </div>
-<p style="margin:16px 0 0;font-size:12px;color:#71717a;">{{t "footer.sentBy" .}}<br><a href="{{.baseURL}}" style="color:#71717a;">{{.baseURL}}</a></p>
+<p style="margin:16px 0 0;font-size:12px;color:#71717a;">{{t "footer.sentBy" .}}<br><a href="{{.baseURL}}" style="color:#71717a;">{{.baseURL}}</a>{{block "footer" .}}{{end}}</p>
 </div>
 </body>
 </html>

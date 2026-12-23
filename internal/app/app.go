@@ -158,7 +158,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	notifications := notification.New(pool, notification.Options{
 		Now: time.Now, EmailEnabled: cfg.SMTP.Enabled,
 		Channels: channels, AllowPrivate: cfg.NotificationAllowPrivate, BaseURL: baseURL.String(),
-		TelegramBot: telegramName,
+		TelegramBot: telegramName, Logger: logger,
 	})
 	if telegramBot != nil {
 		// Answers the people who connect their chats. It stops before the
@@ -174,6 +174,16 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 			<-pollDone
 		}()
 	}
+	// Notifications that go beyond the inbox are batched per person and
+	// delivered by a River client with its own queue: one job per batch,
+	// one per channel send.
+	notifyQueue, err := notification.NewClient(pool,
+		&notification.BatchWorker{Service: notifications}, &notification.ChannelWorker{Service: notifications})
+	if err != nil {
+		return err
+	}
+	notifications.SetQueue(notifyQueue)
+	notifications.SetBatch(notifications)
 	liveNotifier := live.NewPublisher(time.Now)
 	notifications.SetLive(liveNotifier)
 	emit := live.FanOut{webhooks, notifications, liveNotifier}
@@ -225,7 +235,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	// processed again), finished events older than seven days are removed.
 	go gits.RunCleanup(ctx, 5*time.Minute, logger)
 	// Email: messages are stored with their job in the transaction that causes
-	// them and sent by a third River client, built only when SMTP is set up.
+	// them and sent by another River client, built only when SMTP is set up.
 	// The sender stays a nil interface when it is not, so the service sees
 	// email as off.
 	var smtpSender mail.Sender
@@ -248,6 +258,8 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		// Hourly: waiting messages whose job is gone are failed, finished
 		// messages older than 30 days are removed.
 		go mailer.RunCleanup(ctx, time.Hour, logger)
+		// Batches send email only when email can be sent.
+		notifications.SetEmail(mailer)
 	} else {
 		// Nothing sends messages left waiting from a run with email on:
 		// they are failed, so invites do not show them as sending forever.
@@ -304,6 +316,11 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		return fmt.Errorf("start git queue: %w", err)
 	}
 	defer stopGit()
+	stopNotify := sync.OnceFunc(func() { stopQueue(notifyQueue, "notifications", queueSoftStop, queueHardStop, logger) })
+	if err := notifyQueue.Start(context.WithoutCancel(ctx)); err != nil {
+		return fmt.Errorf("start notifications queue: %w", err)
+	}
+	defer stopNotify()
 	stopMail := func() {}
 	if mailQueue != nil {
 		stopMail = sync.OnceFunc(func() { stopQueue(mailQueue, "email", queueSoftStop, queueHardStop, logger) })
@@ -346,6 +363,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 			var wg sync.WaitGroup
 			wg.Go(stopDeliveries)
 			wg.Go(stopGit)
+			wg.Go(stopNotify)
 			wg.Go(stopMail)
 			wg.Wait()
 		}()

@@ -54,6 +54,11 @@ func TestSubject(t *testing.T) {
 		{"cut digest counts the hidden issues", notify.Digest{More: 3, Issues: []notify.IssueDigest{
 			issue("YLK-14", assigned), issue("YLK-15", assigned),
 		}}, "2 updates in 5 issues"},
+		{"totals of a capped digest", notify.Digest{More: 30, TotalEvents: 50, TotalIssues: 50, Issues: []notify.IssueDigest{
+			issue("YLK-14", assigned), issue("YLK-15", assigned),
+		}}, "50 updates in 50 issues"},
+		{"totals of one issue", notify.Digest{TotalEvents: 4, TotalIssues: 1, Issues: []notify.IssueDigest{issue("YLK-14", assigned)}},
+			"4 updates in YLK-14"},
 		{"no identifier", notify.Digest{Issues: []notify.IssueDigest{issue("", notify.Event{Kind: "test"})}}, "Test notification from Yalkos"},
 	}
 	for _, c := range cases {

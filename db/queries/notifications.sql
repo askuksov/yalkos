@@ -210,3 +210,45 @@ SELECT update_offset FROM telegram_state WHERE id = 1;
 -- name: SetTelegramOffset :exec
 INSERT INTO telegram_state (id, update_offset) VALUES (1, @update_offset)
 ON CONFLICT (id) DO UPDATE SET update_offset = EXCLUDED.update_offset;
+
+-- name: LockNotificationBatch :exec
+-- Serializes the batches of one person.
+SELECT pg_advisory_xact_lock(hashtextextended('notification_batch:' || @user_id::text, 0));
+
+-- name: UndispatchedNotifications :many
+-- The person's notifications not handed to email and channels yet, oldest
+-- first, with what a message about them shows. Deleted issues are included:
+-- the batch drops their notifications.
+SELECT n.id, n.issue_id, n.kind, n.via, n.data, n.created_at, n.read_at,
+    i.title, i.number, p.key AS project_key, (i.deleted_at IS NOT NULL)::boolean AS issue_deleted,
+    a.name AS actor_name
+FROM notifications n
+JOIN issues i ON i.id = n.issue_id
+JOIN projects p ON p.id = i.project_id
+LEFT JOIN users a ON a.id = n.actor_id
+WHERE n.user_id = @user_id AND n.dispatched_at IS NULL
+ORDER BY n.created_at, n.id;
+
+-- name: NotificationRecipient :one
+SELECT email, name, disabled FROM users WHERE id = $1;
+
+-- name: MarkNotificationsDispatched :exec
+UPDATE notifications SET dispatched_at = @now WHERE id = ANY(@ids::uuid[]) AND dispatched_at IS NULL;
+
+-- name: HasUndispatchedNotifications :one
+SELECT EXISTS (SELECT 1 FROM notifications WHERE user_id = @user_id AND dispatched_at IS NULL);
+
+-- name: ChannelForSend :one
+-- A channel of a disabled person is not sent to.
+SELECT c.kind, c.config FROM notification_channels c
+JOIN users u ON u.id = c.user_id
+WHERE c.id = $1 AND NOT u.disabled;
+
+-- name: ShareNotificationSchedule :exec
+-- Held by a change that asks for a person's batch, until it commits.
+SELECT pg_advisory_xact_lock_shared(@space::int, hashtext(@user_id::text));
+
+-- name: TryLockNotificationSchedule :one
+-- Taken by a batch about to end; false while a change that asked for the
+-- person's batch has not committed yet.
+SELECT pg_try_advisory_xact_lock(@space::int, hashtext(@user_id::text));

@@ -82,6 +82,25 @@ func (q *Queries) ChannelFailed(ctx context.Context, arg ChannelFailedParams) er
 	return err
 }
 
+const channelForSend = `-- name: ChannelForSend :one
+SELECT c.kind, c.config FROM notification_channels c
+JOIN users u ON u.id = c.user_id
+WHERE c.id = $1 AND NOT u.disabled
+`
+
+type ChannelForSendRow struct {
+	Kind   string
+	Config []byte
+}
+
+// A channel of a disabled person is not sent to.
+func (q *Queries) ChannelForSend(ctx context.Context, id uuid.UUID) (ChannelForSendRow, error) {
+	row := q.db.QueryRow(ctx, channelForSend, id)
+	var i ChannelForSendRow
+	err := row.Scan(&i.Kind, &i.Config)
+	return i, err
+}
+
 const channelSucceeded = `-- name: ChannelSucceeded :exec
 UPDATE notification_channels SET last_success_at = $1 WHERE id = $2
 `
@@ -305,6 +324,17 @@ func (q *Queries) GetChannel(ctx context.Context, arg GetChannelParams) (GetChan
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const hasUndispatchedNotifications = `-- name: HasUndispatchedNotifications :one
+SELECT EXISTS (SELECT 1 FROM notifications WHERE user_id = $1 AND dispatched_at IS NULL)
+`
+
+func (q *Queries) HasUndispatchedNotifications(ctx context.Context, userID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasUndispatchedNotifications, userID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const inboxPage = `-- name: InboxPage :many
@@ -580,6 +610,16 @@ func (q *Queries) ListChannels(ctx context.Context, userID uuid.UUID) ([]ListCha
 	return items, nil
 }
 
+const lockNotificationBatch = `-- name: LockNotificationBatch :exec
+SELECT pg_advisory_xact_lock(hashtextextended('notification_batch:' || $1::text, 0))
+`
+
+// Serializes the batches of one person.
+func (q *Queries) LockNotificationBatch(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, lockNotificationBatch, userID)
+	return err
+}
+
 const lockUserChannels = `-- name: LockUserChannels :exec
 SELECT pg_advisory_xact_lock(hashtextextended('notification_channels:' || $1::text, 0))
 `
@@ -657,6 +697,20 @@ func (q *Queries) MarkLatestNotificationUnread(ctx context.Context, arg MarkLate
 	return err
 }
 
+const markNotificationsDispatched = `-- name: MarkNotificationsDispatched :exec
+UPDATE notifications SET dispatched_at = $1 WHERE id = ANY($2::uuid[]) AND dispatched_at IS NULL
+`
+
+type MarkNotificationsDispatchedParams struct {
+	Now *time.Time
+	Ids []uuid.UUID
+}
+
+func (q *Queries) MarkNotificationsDispatched(ctx context.Context, arg MarkNotificationsDispatchedParams) error {
+	_, err := q.db.Exec(ctx, markNotificationsDispatched, arg.Now, arg.Ids)
+	return err
+}
+
 const notificationChannelsOf = `-- name: NotificationChannelsOf :many
 SELECT id, user_id FROM notification_channels WHERE user_id = ANY($1::uuid[]) ORDER BY created_at, id
 `
@@ -713,6 +767,23 @@ func (q *Queries) NotificationPrefsOf(ctx context.Context, userIds []uuid.UUID) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const notificationRecipient = `-- name: NotificationRecipient :one
+SELECT email, name, disabled FROM users WHERE id = $1
+`
+
+type NotificationRecipientRow struct {
+	Email    string
+	Name     string
+	Disabled bool
+}
+
+func (q *Queries) NotificationRecipient(ctx context.Context, id uuid.UUID) (NotificationRecipientRow, error) {
+	row := q.db.QueryRow(ctx, notificationRecipient, id)
+	var i NotificationRecipientRow
+	err := row.Scan(&i.Email, &i.Name, &i.Disabled)
+	return i, err
 }
 
 const notifyComment = `-- name: NotifyComment :one
@@ -806,6 +877,21 @@ func (q *Queries) SetTelegramOffset(ctx context.Context, updateOffset int64) err
 	return err
 }
 
+const shareNotificationSchedule = `-- name: ShareNotificationSchedule :exec
+SELECT pg_advisory_xact_lock_shared($1::int, hashtext($2::text))
+`
+
+type ShareNotificationScheduleParams struct {
+	Space  int32
+	UserID string
+}
+
+// Held by a change that asks for a person's batch, until it commits.
+func (q *Queries) ShareNotificationSchedule(ctx context.Context, arg ShareNotificationScheduleParams) error {
+	_, err := q.db.Exec(ctx, shareNotificationSchedule, arg.Space, arg.UserID)
+	return err
+}
+
 const subscribeToIssue = `-- name: SubscribeToIssue :exec
 INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
 SELECT $1, s.user_id, s.reason, true, $2, $2
@@ -859,6 +945,87 @@ func (q *Queries) TelegramOffset(ctx context.Context) (int64, error) {
 	var update_offset int64
 	err := row.Scan(&update_offset)
 	return update_offset, err
+}
+
+const tryLockNotificationSchedule = `-- name: TryLockNotificationSchedule :one
+SELECT pg_try_advisory_xact_lock($1::int, hashtext($2::text))
+`
+
+type TryLockNotificationScheduleParams struct {
+	Space  int32
+	UserID string
+}
+
+// Taken by a batch about to end; false while a change that asked for the
+// person's batch has not committed yet.
+func (q *Queries) TryLockNotificationSchedule(ctx context.Context, arg TryLockNotificationScheduleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, tryLockNotificationSchedule, arg.Space, arg.UserID)
+	var pg_try_advisory_xact_lock bool
+	err := row.Scan(&pg_try_advisory_xact_lock)
+	return pg_try_advisory_xact_lock, err
+}
+
+const undispatchedNotifications = `-- name: UndispatchedNotifications :many
+SELECT n.id, n.issue_id, n.kind, n.via, n.data, n.created_at, n.read_at,
+    i.title, i.number, p.key AS project_key, (i.deleted_at IS NOT NULL)::boolean AS issue_deleted,
+    a.name AS actor_name
+FROM notifications n
+JOIN issues i ON i.id = n.issue_id
+JOIN projects p ON p.id = i.project_id
+LEFT JOIN users a ON a.id = n.actor_id
+WHERE n.user_id = $1 AND n.dispatched_at IS NULL
+ORDER BY n.created_at, n.id
+`
+
+type UndispatchedNotificationsRow struct {
+	ID           uuid.UUID
+	IssueID      uuid.UUID
+	Kind         string
+	Via          *string
+	Data         []byte
+	CreatedAt    time.Time
+	ReadAt       *time.Time
+	Title        string
+	Number       int32
+	ProjectKey   string
+	IssueDeleted bool
+	ActorName    *string
+}
+
+// The person's notifications not handed to email and channels yet, oldest
+// first, with what a message about them shows. Deleted issues are included:
+// the batch drops their notifications.
+func (q *Queries) UndispatchedNotifications(ctx context.Context, userID uuid.UUID) ([]UndispatchedNotificationsRow, error) {
+	rows, err := q.db.Query(ctx, undispatchedNotifications, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UndispatchedNotificationsRow
+	for rows.Next() {
+		var i UndispatchedNotificationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.IssueID,
+			&i.Kind,
+			&i.Via,
+			&i.Data,
+			&i.CreatedAt,
+			&i.ReadAt,
+			&i.Title,
+			&i.Number,
+			&i.ProjectKey,
+			&i.IssueDeleted,
+			&i.ActorName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const unfollowIssue = `-- name: UnfollowIssue :execrows

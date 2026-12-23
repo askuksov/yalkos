@@ -5,14 +5,15 @@ RETURNING id;
 
 -- name: GetEmailForSend :one
 -- live is false when the link of the message no longer works: its invite is
--- revoked, used or expired, or its password reset is used or expired.
+-- revoked, used or expired, or its password reset is used or expired. A
+-- notification has no such link and is always live.
 SELECT m.id, m.kind, m.recipient, m.subject, m.body_text, m.body_html, m.status,
     (CASE
         WHEN m.invite_id IS NOT NULL THEN COALESCE(
             i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > sqlc.arg(now)::timestamptz, false)
         WHEN m.password_reset_id IS NOT NULL THEN COALESCE(
             r.used_at IS NULL AND r.expires_at > sqlc.arg(now)::timestamptz, false)
-        ELSE true
+        ELSE m.kind = 'notification'
     END)::boolean AS live
 FROM email_messages m
 LEFT JOIN invites i ON i.id = m.invite_id
@@ -56,6 +57,14 @@ UPDATE email_messages m
 SET status = 'canceled', body_text = NULL, body_html = NULL, next_attempt_at = NULL, finished_at = now()
 FROM invites i
 WHERE i.id = m.invite_id AND i.created_by = $1 AND m.status IN ('pending', 'retrying');
+
+-- name: CancelNotificationEmailsTo :exec
+-- Cancels the waiting notification emails to a user's address.
+UPDATE email_messages m
+SET status = 'canceled', body_text = NULL, body_html = NULL, next_attempt_at = NULL, finished_at = now()
+FROM users u
+WHERE u.id = $1 AND m.kind = 'notification' AND lower(m.recipient) = lower(u.email)
+  AND m.status IN ('pending', 'retrying');
 
 -- name: DeleteOldEmails :execrows
 -- Rows of an invite that is still active stay, so the invite list shows how

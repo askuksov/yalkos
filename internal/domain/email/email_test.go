@@ -365,14 +365,16 @@ func TestQueueRejectsMismatchedLink(t *testing.T) {
 	ctx := context.Background()
 	inv, reset := e.invite(t), e.reset(t)
 	for name, o := range map[string]email.Outgoing{
-		"test kind":           {Kind: mail.KindTest},
-		"unknown kind":        {Kind: "digest", InviteID: &inv},
-		"invite without link": {Kind: mail.KindInvite},
-		"invite with reset":   {Kind: mail.KindInvite, PasswordResetID: &reset},
-		"invite with both":    {Kind: mail.KindInvite, InviteID: &inv, PasswordResetID: &reset},
-		"reset without link":  {Kind: mail.KindPasswordReset},
-		"reset with invite":   {Kind: mail.KindPasswordReset, InviteID: &inv},
-		"reset with both":     {Kind: mail.KindPasswordReset, InviteID: &inv, PasswordResetID: &reset},
+		"test kind":                {Kind: mail.KindTest},
+		"unknown kind":             {Kind: "digest", InviteID: &inv},
+		"invite without link":      {Kind: mail.KindInvite},
+		"invite with reset":        {Kind: mail.KindInvite, PasswordResetID: &reset},
+		"invite with both":         {Kind: mail.KindInvite, InviteID: &inv, PasswordResetID: &reset},
+		"reset without link":       {Kind: mail.KindPasswordReset},
+		"reset with invite":        {Kind: mail.KindPasswordReset, InviteID: &inv},
+		"reset with both":          {Kind: mail.KindPasswordReset, InviteID: &inv, PasswordResetID: &reset},
+		"notification with invite": {Kind: mail.KindNotification, InviteID: &inv},
+		"notification with reset":  {Kind: mail.KindNotification, PasswordResetID: &reset},
 	} {
 		o.Message = message("ann@example.com")
 		err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
@@ -402,6 +404,30 @@ func TestQueueRejectsMismatchedLink(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "check constraint") {
 			t.Errorf("%s: insert = %v, want a check violation", name, err)
 		}
+	}
+}
+
+func TestQueueNotificationEmail(t *testing.T) {
+	e := newEnv(t, &fakeSender{})
+	m := message("ann@example.com")
+	id := e.queue(t, email.Outgoing{Kind: mail.KindNotification, Message: m})
+	if n := count(t, e.pool, `SELECT count(*) FROM email_messages WHERE id = $1 AND kind = 'notification'
+		AND invite_id IS NULL AND password_reset_id IS NULL`, id); n != 1 {
+		t.Fatalf("%d notification rows, want 1", n)
+	}
+	// A notification points to no link: it is always live and goes out.
+	live, err := q.New(e.pool).GetEmailForSend(context.Background(), q.GetEmailForSendParams{ID: id, Now: e.clock.now()})
+	if err != nil || !live.Live {
+		t.Fatalf("GetEmailForSend = %+v, %v; want live", live, err)
+	}
+	if err := e.worker.Work(context.Background(), job(id, 1, start)); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if r := e.mustGet(t, id); r.status != "sent" {
+		t.Fatalf("row = %+v", r)
+	}
+	if len(e.sender.sent) != 1 || e.sender.sent[0] != m {
+		t.Fatalf("sent = %+v, want %+v", e.sender.sent, m)
 	}
 }
 
