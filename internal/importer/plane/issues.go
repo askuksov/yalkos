@@ -502,11 +502,15 @@ func (pw *projectWriter) parent(ctx context.Context, tx *q.Queries, is *IssuePla
 }
 
 // insertComments creates the comments of an issue in project projectID with
-// their converted bodies and import map rows, and returns their create
-// events. fallback is the time of a comment Plane gives none.
+// their converted bodies and import map rows, subscribes their authors, and
+// returns their create events. fallback is the time of a comment Plane gives
+// none. The project's subscription backfill runs before a rerun adds comments,
+// so the authors are subscribed here; an existing row, an unfollow included,
+// stays as it is.
 func (pw *projectWriter) insertComments(ctx context.Context, tx *q.Queries, mapTo mapFunc, issueID, projectID uuid.UUID,
 	comments []Comment, bodies []string, fallback time.Time) ([]audit.Event, error) {
 	events := make([]audit.Event, 0, len(comments))
+	var authors []uuid.UUID
 	for i, cm := range comments {
 		at := orTime(cm.CreatedAt, fallback)
 		c, err := tx.ImportCreateComment(ctx, q.ImportCreateCommentParams{
@@ -520,6 +524,20 @@ func (pw *projectWriter) insertComments(ctx context.Context, tx *q.Queries, mapT
 			return nil, err
 		}
 		events = append(events, comment.CreatedEvent(c, projectID, &c.AuthorID))
+		if !slices.Contains(authors, c.AuthorID) {
+			authors = append(authors, c.AuthorID)
+		}
+	}
+	if len(authors) > 0 {
+		reasons := make([]string, len(authors))
+		for i := range reasons {
+			reasons[i] = "comment"
+		}
+		if err := tx.SubscribeToIssue(ctx, q.SubscribeToIssueParams{
+			IssueID: issueID, Now: pw.w.now(), UserIds: authors, Reasons: reasons,
+		}); err != nil {
+			return nil, fmt.Errorf("subscribe comment authors: %w", err)
+		}
 	}
 	return events, nil
 }

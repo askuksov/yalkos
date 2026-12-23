@@ -68,6 +68,8 @@ export function useSetPref() {
   const toast = useToast()
   return useMutation({
     mutationKey: prefMutationKey,
+    // One save at a time, in click order: the server keeps the last value it gets.
+    scope: { id: 'notification-pref' },
     mutationFn: (v: Pref) => request(SetNotificationPrefMutation, v),
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey: settingsKey })

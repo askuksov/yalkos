@@ -1,6 +1,7 @@
 package notification_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -505,6 +506,37 @@ func TestNotifyDispatchByEmail(t *testing.T) {
 	// b by email; c's state change goes nowhere else but the inbox.
 	if !slices.Equal(b.users, []uuid.UUID{e.b.ID}) {
 		t.Errorf("batches scheduled for %v, want b only", b.users)
+	}
+}
+
+// Batches are scheduled in user id order whatever order the comment names
+// people in: two transactions scheduling the same users in opposite orders
+// would deadlock on the batch jobs' rows.
+func TestNotifyBatchesInUserOrder(t *testing.T) {
+	b := &batch{}
+	e := newEnv(t, notification.Options{Batch: b})
+	ctx := context.Background()
+	people := []account.User{e.b, e.c, e.d}
+	for _, u := range people {
+		e.channel(t, u)
+	}
+	byID := func(x, y account.User) int { return bytes.Compare(x.ID[:], y.ID[:]) }
+	slices.SortFunc(people, byID)
+	slices.Reverse(people)
+	is := e.create(ctx, t, e.a, issue.CreateInput{})
+	text := "ping"
+	for _, u := range people {
+		text += " " + mention(u)
+	}
+	if _, err := e.comments.Create(ctx, e.a, is.ID, text, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(b.users) != len(people) {
+		t.Fatalf("batches scheduled for %v, want %d", b.users, len(people))
+	}
+	if !slices.IsSortedFunc(b.users, func(x, y uuid.UUID) int { return bytes.Compare(x[:], y[:]) }) {
+		t.Errorf("batches scheduled for %v, want ascending user ids", b.users)
 	}
 }
 

@@ -135,15 +135,34 @@ func (m markup) render(d notify.Digest) string {
 		return text
 	}
 	cut := m.footer(0, d.InboxURL)
-	for n := len(lines) - 1; n >= 1; n-- {
-		kept := lines[:n]
-		for len(kept) > 0 && kept[len(kept)-1] == "" {
-			kept = kept[:len(kept)-1]
+	// One pass over the lines finds the longest prefix that fits with the
+	// footer. A prefix of n lines, trailing blank ones dropped, is the kept
+	// lines and their separators, then a blank line and the footer; with
+	// nothing kept, a line break and the footer. The size only grows with n.
+	budget := m.limit - m.size(cut)
+	best, sum, kept := 0, 0, 0
+	for n := 1; n < len(lines); n++ {
+		line := lines[n-1]
+		sum += m.size(line)
+		if line != "" {
+			kept = n
 		}
-		if text := join(kept, cut); m.size(text) <= m.limit {
-			return text
+		size := 1
+		if kept > 0 {
+			size = sum + (kept - 1) + 2
 		}
+		if size > budget {
+			break
+		}
+		best = n
 	}
-	// Not even the first line fits with the footer: only the footer is left.
-	return cut
+	if best == 0 {
+		// Not even the first line fits with the footer: only the footer is left.
+		return cut
+	}
+	prefix := lines[:best]
+	for len(prefix) > 0 && prefix[len(prefix)-1] == "" {
+		prefix = prefix[:len(prefix)-1]
+	}
+	return join(prefix, cut)
 }

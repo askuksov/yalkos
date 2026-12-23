@@ -83,6 +83,25 @@ describe('issue timeline', () => {
     expect(localStorage.getItem('yalkos.draft.comment.i1')).toBeNull()
   })
 
+  it('refreshes the Follow toggle after posting a comment', async () => {
+    // The server subscribes the author with the comment.
+    let following = false
+    serve(handlers({
+      IssuePage: () => ({ issue: { ...pageIssue(1), viewerSubscribed: following } }),
+      CreateComment: (v: Vars) => {
+        following = true
+        return { createComment: { id: 'c9', body: v?.body } }
+      },
+    }))
+    const activity = await openIssue()
+    const followButton = await screen.findByRole('button', { name: 'Follow' })
+    expect(followButton).toHaveAttribute('aria-pressed', 'false')
+    const box = within(activity).getByRole('textbox', { name: 'Comment' })
+    await userEvent.type(box, 'Me too')
+    fireEvent.keyDown(box, { key: 'Enter', metaKey: true })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Follow' })).toHaveAttribute('aria-pressed', 'true'))
+  })
+
   it('restores a comment draft after reload', async () => {
     localStorage.setItem('yalkos.draft.comment.i1', 'Half-written thought')
     serve(handlers())

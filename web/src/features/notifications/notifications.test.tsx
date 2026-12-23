@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GraphQLRequestError } from '../../api/client'
 import { member, owner, signedInAs } from '../../test/fixtures'
 import { renderAt } from '../../test/render'
-import { callsOf, mocked, serve } from '../../test/serve'
+import { callsOf, deferred, mocked, serve } from '../../test/serve'
 
 vi.mock('../../api/client', async (orig) => {
   const actual = await orig<typeof import('../../api/client')>()
@@ -268,6 +268,81 @@ describe('notification settings', () => {
     await user.click(screen.getByRole('button', { name: 'Done' }))
     expect(screen.queryByText('whsec_abc123')).not.toBeInTheDocument()
     expect(await screen.findByText('example.com/hook', { exact: false })).toBeInTheDocument()
+  })
+
+  it('keeps Cancel disabled while a channel is being added, so its secret is not lost', async () => {
+    const reply = deferred<unknown>()
+    const state = notificationServer({
+      channels: [],
+      extra: {
+        CreateNotificationChannel: async () => {
+          await reply.promise
+          const created = channel({ id: 'c3', kind: 'WEBHOOK', name: 'Webhook', target: 'example.com/hook' })
+          state.channels = [created]
+          return { createNotificationChannel: { channel: created, secret: 'whsec_late' } }
+        },
+      },
+    })
+    const user = userEvent.setup()
+    await openPage()
+    await user.click(screen.getByRole('button', { name: 'Add channel' }))
+    await user.selectOptions(screen.getByLabelText('Type'), 'WEBHOOK')
+    await user.type(screen.getByLabelText('URL'), 'https://example.com/hook')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    await waitFor(() => expect(callsOf('CreateNotificationChannel')).toHaveLength(1))
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    await act(async () => reply.resolve(undefined))
+    expect(await screen.findByText('whsec_late')).toBeInTheDocument()
+  })
+
+  it('saves quick clicks on one cell in order', async () => {
+    const first = deferred<unknown>()
+    const state = notificationServer({
+      extra: {
+        SetNotificationPref: async (vars) => {
+          if (callsOf('SetNotificationPref').length === 1) await first.promise
+          state.prefs.set(`${String(vars?.category)}|${String(vars?.target)}`, Boolean(vars?.enabled))
+          return { setNotificationPref: { category: vars?.category, target: vars?.target, enabled: vars?.enabled } }
+        },
+      },
+    })
+    const user = userEvent.setup()
+    await openPage()
+    const box = () => screen.getByRole('checkbox', { name: 'Comments: Email' })
+    await user.click(box())
+    await user.click(box())
+    expect(box()).not.toBeChecked()
+    await waitFor(() => expect(callsOf('SetNotificationPref')).toHaveLength(1))
+    // The second save waits for the first one's answer.
+    await new Promise((r) => setTimeout(r, 50))
+    expect(callsOf('SetNotificationPref')).toHaveLength(1)
+    await act(async () => first.resolve(undefined))
+    await waitFor(() =>
+      expect(callsOf('SetNotificationPref')).toEqual([
+        { category: 'COMMENTS', target: 'email', enabled: true },
+        { category: 'COMMENTS', target: 'email', enabled: false },
+      ]),
+    )
+    await waitFor(() => expect(state.prefs.get('COMMENTS|email')).toBe(false))
+    await waitFor(() => expect(callsOf('NotificationSettings').length).toBeGreaterThan(1))
+    expect(box()).not.toBeChecked()
+  })
+
+  it('says that an address must be https', async () => {
+    notificationServer({
+      channels: [],
+      extra: {
+        CreateNotificationChannel: () => {
+          throw new GraphQLRequestError('INVALID_INPUT', 'bad', { field: 'url', reason: 'invalid_format' })
+        },
+      },
+    })
+    const user = userEvent.setup()
+    await openPage()
+    await user.click(screen.getByRole('button', { name: 'Add channel' }))
+    await user.type(screen.getByLabelText('Webhook URL'), 'http://example.com/x')
+    await user.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByText('Use an absolute https URL (http only if the server allows private addresses)')).toBeInTheDocument()
   })
 
   it('test send shows error', async () => {

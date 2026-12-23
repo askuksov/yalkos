@@ -1,9 +1,11 @@
 package notification
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -114,8 +116,14 @@ type stored struct {
 // store inserts the notifications in tx: ones for people who get the category
 // only in the inbox count as handed over at once, the others wait for a batch,
 // which is scheduled; each recipient's open pages are told.
+//
+// Recipients go in user id order: scheduling a batch locks its job row until
+// commit, so two changes scheduling the same people in opposite orders would
+// deadlock.
 func (s *Service) store(ctx context.Context, tx pgx.Tx, db *q.Queries, st stored) error {
-	for _, n := range st.chosen {
+	chosen := slices.Clone(st.chosen)
+	slices.SortStableFunc(chosen, func(a, b candidate) int { return bytes.Compare(a.user[:], b.user[:]) })
+	for _, n := range chosen {
 		elsewhere := st.reaches[n.user].elsewhere(CategoryOf(n.kind))
 		var dispatched *time.Time
 		if !elsewhere {

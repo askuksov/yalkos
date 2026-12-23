@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -344,6 +345,44 @@ func TestSendCutsLinesToTheLimit(t *testing.T) {
 				t.Errorf("a line was cut in the middle: %q", last)
 			}
 		})
+	}
+}
+
+// A digest with thousands of events on one issue is cut in one pass: the
+// message keeps whole lines within the limit, and cutting it does not build
+// every shorter prefix.
+func TestSendCutsManyEventsInOnePass(t *testing.T) {
+	d := oneIssue()
+	for i := 0; i < 5000; i++ {
+		d.Issues[0].Events = append(d.Issues[0].Events, notify.Event{Kind: "comment", Actor: "Bob", Excerpt: strings.Repeat("x", 100)})
+	}
+	r := newReceiver(t)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if err := private().Send(context.Background(), channel.KindDiscord, channel.Config{URL: r.URL}, d); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	// One pass allocates a few megabytes; building each prefix, gigabytes.
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 64<<20 {
+		t.Errorf("cutting allocated %d MiB", alloc>>20)
+	}
+	var body struct{ Content string }
+	if err := json.Unmarshal(r.only(t).Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	if n := utf8.RuneCountInString(body.Content); n > 2000 {
+		t.Errorf("%d characters, limit 2000", n)
+	}
+	if !strings.HasSuffix(body.Content, "[…and more in your inbox](https://app.example.com/inbox)") {
+		t.Errorf("content does not end with the cut notice:\n%s", body.Content)
+	}
+	lines := strings.Split(body.Content, "\n")
+	if last := lines[len(lines)-3]; !strings.HasSuffix(last, strings.Repeat("x", 100)+`"`) {
+		t.Errorf("a line was cut in the middle: %q", last)
+	}
+	if lines[len(lines)-2] != "" {
+		t.Errorf("no blank line before the notice: %q", lines[len(lines)-2])
 	}
 }
 

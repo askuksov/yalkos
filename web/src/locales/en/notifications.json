@@ -138,7 +138,7 @@
   "errors": {
     "url": {
       "required": "Required",
-      "invalid_format": "Use an absolute http or https URL",
+      "invalid_format": "Use an absolute https URL (http only if the server allows private addresses)",
       "too_long": "The address is too long",
       "not_allowed": "This address is not allowed"
     },
