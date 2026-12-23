@@ -16,3 +16,7 @@ func SetAfterLoad(s *Service, f func()) { s.afterLoad = f }
 func SetCompleteJob(s *Service, f func(ctx context.Context, tx pgx.Tx, jobID int64) error) {
 	s.completeJob = func(ctx context.Context, tx pgx.Tx, job *river.Job[BatchArgs]) error { return f(ctx, tx, job.ID) }
 }
+
+// SetAfterDueList makes CheckDue call f after it lists the issues due and
+// before it handles them.
+func SetAfterDueList(s *Service, f func()) { s.afterDueList = f }

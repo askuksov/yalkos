@@ -252,3 +252,41 @@ SELECT pg_advisory_xact_lock_shared(@space::int, hashtext(@user_id::text));
 -- Taken by a batch about to end; false while a change that asked for the
 -- person's batch has not committed yet.
 SELECT pg_try_advisory_xact_lock(@space::int, hashtext(@user_id::text));
+
+-- name: DueIssues :many
+-- The open issues that are due tomorrow or became overdue within the last 7
+-- days and have no notice yet for that, with the kind of notice to give.
+-- Soft-deleted issues and issues in a completed or canceled state are left out.
+SELECT i.id, i.due_date, i.assignee_id,
+    CASE WHEN i.due_date < sqlc.arg(today)::date THEN 'overdue' ELSE 'due_soon' END::text AS kind
+FROM issues i
+JOIN states s ON s.project_id = i.project_id AND s.id = i.state_id
+WHERE i.deleted_at IS NULL AND s.type NOT IN ('completed', 'canceled')
+  AND ((i.due_date < sqlc.arg(today)::date AND i.due_date >= sqlc.arg(today)::date - 7)
+       OR i.due_date = sqlc.arg(today)::date + 1)
+  AND NOT EXISTS (
+    SELECT 1 FROM issue_due_notices d
+    WHERE d.issue_id = i.id AND d.due_date = i.due_date
+      AND d.kind = CASE WHEN i.due_date < sqlc.arg(today)::date THEN 'overdue' ELSE 'due_soon' END)
+ORDER BY i.due_date, i.id;
+
+-- name: LockOpenDueIssue :one
+-- The issue's due date and assignee as they are now, locked until the
+-- transaction ends; no row when it was deleted or finished meanwhile.
+SELECT i.due_date, i.assignee_id
+FROM issues i
+JOIN states s ON s.project_id = i.project_id AND s.id = i.state_id
+WHERE i.id = @id AND i.deleted_at IS NULL AND s.type NOT IN ('completed', 'canceled')
+FOR SHARE OF i;
+
+-- name: InsertDueNotice :execrows
+-- Records that the issue's people were told about its due date; 0 rows when
+-- they already were.
+INSERT INTO issue_due_notices (issue_id, due_date, kind) VALUES (@issue_id, @due_date, @kind)
+ON CONFLICT DO NOTHING;
+
+-- name: DeleteOldReadNotifications :execrows
+DELETE FROM notifications WHERE read_at < @before;
+
+-- name: DeleteExpiredLinkCodes :execrows
+DELETE FROM telegram_link_codes WHERE expires_at <= @now;

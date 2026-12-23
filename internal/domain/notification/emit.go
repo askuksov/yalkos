@@ -91,22 +91,46 @@ func (s *Service) Emit(ctx context.Context, tx pgx.Tx, c event.Change) error {
 	if c.ActorID == uuid.Nil {
 		actor = nil
 	}
-	for _, n := range chosen {
-		elsewhere := reaches[n.user].elsewhere(CategoryOf(n.kind))
+	return s.store(ctx, tx, db, stored{
+		issueID: subj.issueID, commentID: subj.commentID, actor: actor, via: &via, at: now,
+		chosen: chosen, reaches: reaches, data: data,
+	})
+}
+
+// stored is a set of notifications to insert for one issue.
+type stored struct {
+	issueID   uuid.UUID
+	commentID *uuid.UUID
+	// actor and via are nil for events nobody caused, such as due dates.
+	actor *uuid.UUID
+	via   *string
+	at    time.Time
+	// chosen are the recipients; data holds the details of each kind.
+	chosen  []candidate
+	reaches map[uuid.UUID]reach
+	data    map[Kind][]byte
+}
+
+// store inserts the notifications in tx: ones for people who get the category
+// only in the inbox count as handed over at once, the others wait for a batch,
+// which is scheduled; each recipient's open pages are told.
+func (s *Service) store(ctx context.Context, tx pgx.Tx, db *q.Queries, st stored) error {
+	for _, n := range st.chosen {
+		elsewhere := st.reaches[n.user].elsewhere(CategoryOf(n.kind))
 		var dispatched *time.Time
 		if !elsewhere {
-			dispatched = &now
+			dispatched = &st.at
 		}
 		if err := db.InsertNotification(ctx, q.InsertNotificationParams{
-			UserID: n.user, IssueID: subj.issueID, CommentID: subj.commentID, Kind: string(n.kind),
-			ActorID: actor, Via: &via, Data: data[n.kind], CreatedAt: now, DispatchedAt: dispatched,
+			UserID: n.user, IssueID: st.issueID, CommentID: st.commentID, Kind: string(n.kind),
+			ActorID: st.actor, Via: st.via, Data: st.data[n.kind], CreatedAt: st.at, DispatchedAt: dispatched,
 		}); err != nil {
 			return fmt.Errorf("insert notification: %w", err)
 		}
 		if s.opts.Live != nil {
 			recipient := n.user
 			if err := s.opts.Live.Publish(ctx, db, live.Event{
-				Kind: live.KindInbox, Action: "create", IssueID: &subj.issueID, UserID: &recipient,
+				Kind: live.KindInbox, Action: "create", IssueID: &st.issueID, UserID: &recipient,
 			}); err != nil {
 				return fmt.Errorf("publish inbox event: %w", err)
 			}
