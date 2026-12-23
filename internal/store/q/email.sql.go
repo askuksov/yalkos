@@ -154,7 +154,8 @@ SELECT m.id, m.kind, m.recipient, m.subject, m.body_text, m.body_html, m.status,
             i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > $2::timestamptz, false)
         WHEN m.password_reset_id IS NOT NULL THEN COALESCE(
             r.used_at IS NULL AND r.expires_at > $2::timestamptz, false)
-        ELSE m.kind = 'notification'
+        ELSE m.kind = 'notification' AND NOT EXISTS (
+            SELECT 1 FROM users u WHERE u.disabled AND lower(u.email) = lower(m.recipient))
     END)::boolean AS live
 FROM email_messages m
 LEFT JOIN invites i ON i.id = m.invite_id
@@ -180,7 +181,8 @@ type GetEmailForSendRow struct {
 
 // live is false when the link of the message no longer works: its invite is
 // revoked, used or expired, or its password reset is used or expired. A
-// notification has no such link and is always live.
+// notification has no such link: it is live unless its address belongs to a
+// disabled person.
 func (q *Queries) GetEmailForSend(ctx context.Context, arg GetEmailForSendParams) (GetEmailForSendRow, error) {
 	row := q.db.QueryRow(ctx, getEmailForSend, arg.ID, arg.Now)
 	var i GetEmailForSendRow

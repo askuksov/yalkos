@@ -289,6 +289,14 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+/* Follow is a toggle button: pressed while the viewer follows the issue. */
+.follow[aria-pressed='true'] {
+  border-color: var(--border);
+  background: var(--bg-selected);
+}
+.follow[aria-pressed='true'] svg {
+  color: var(--accent);
+}
 /* A comment opened by its link is outlined for a moment. */
 .comment[data-highlight='true'] {
   outline: 2px solid var(--accent);

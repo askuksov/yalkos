@@ -71,11 +71,17 @@ export function IssueHeader({ issue, readOnly, onCreateSubIssue, onMove, onDelet
         size="sm"
         variant="ghost"
         icon={issue.viewerSubscribed ? <BellRing size={14} aria-hidden /> : <Bell size={14} aria-hidden />}
+        className={s.follow}
         title={t(issue.viewerSubscribed ? 'notifications:follow.followingHint' : 'notifications:follow.followHint')}
-        disabled={follow.isPending}
-        onClick={() => follow.mutate(!issue.viewerSubscribed)}
+        // A toggle button: the text stays "Follow" and the state is pressed or
+        // not. While the change is on its way it keeps focus and ignores clicks.
+        aria-pressed={issue.viewerSubscribed}
+        aria-disabled={follow.isPending || undefined}
+        onClick={() => {
+          if (!follow.isPending) follow.mutate(!issue.viewerSubscribed)
+        }}
       >
-        {t(issue.viewerSubscribed ? 'notifications:follow.following' : 'notifications:follow.follow')}
+        {t('notifications:follow.follow')}
       </Button>
       <Button size="sm" variant="ghost" icon={<Copy size={14} aria-hidden />} onClick={() => copy(issue.identifier)}>
         {t('copyId')}

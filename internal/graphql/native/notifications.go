@@ -2,12 +2,15 @@ package native
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/google/uuid"
 
+	"github.com/askuksov/yalkos/internal/domain/issue"
+	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/notification"
 	"github.com/askuksov/yalkos/internal/domain/page"
 	"github.com/askuksov/yalkos/internal/notify/channel"
@@ -52,14 +55,35 @@ func notificationOut(n notification.Notification) *Notification {
 	return out
 }
 
-func inboxConnOut(res page.Result[notification.InboxItem]) *InboxConnection {
+// afterInboxPage, when set, runs between reading an inbox page and loading
+// its issues (tests).
+var afterInboxPage func()
+
+// inboxConnOut builds the page. The issues are loaded first: an item whose
+// issue was deleted after the page was read is left out, instead of failing
+// the whole inbox on its non-null issue. The page info still comes from the
+// page read, so the cursors stay as they were.
+func inboxConnOut(ctx context.Context, res page.Result[notification.InboxItem]) (*InboxConnection, error) {
+	if afterInboxPage != nil {
+		afterInboxPage()
+	}
+	loader := loadersFrom(ctx).issues
+	thunks := make([]func() (issue.Issue, error), len(res.Items))
+	for i, it := range res.Items {
+		thunks[i] = loader.LoadThunk(ctx, it.IssueID)
+	}
 	conn := &InboxConnection{Nodes: make([]InboxItem, 0, len(res.Items)), PageInfo: pageInfoOut(res.Info)}
-	for _, it := range res.Items {
+	for i, it := range res.Items {
+		if _, err := thunks[i](); errors.Is(err, kit.ErrNotFound) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
 		conn.Nodes = append(conn.Nodes, InboxItem{
 			Latest: notificationOut(it.Latest), UnreadCount: it.Unread, Count: it.Count, issueID: it.IssueID,
 		})
 	}
-	return conn
+	return conn, nil
 }
 
 func notificationPrefOut(p notification.Pref) *NotificationPref {

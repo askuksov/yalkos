@@ -216,7 +216,9 @@ func webhookRequest(c Config, d notify.Digest, now time.Time) *request {
 
 func (s *Sender) sendTelegram(ctx context.Context, c Config, d notify.Digest) error {
 	if s.telegram == nil {
-		return &Error{Text: "Telegram is not set up on this server", Permanent: true}
+		// Not permanent: the bot may be off only until the server starts
+		// again, after a failed check of its token.
+		return &Error{Text: "Telegram is not set up on this server"}
 	}
 	if c.ChatID == 0 {
 		return &Error{Text: "the Telegram chat is not set", Permanent: true}

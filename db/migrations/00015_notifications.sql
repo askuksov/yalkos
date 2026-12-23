@@ -30,6 +30,8 @@ CREATE TABLE notifications (
     dispatched_at timestamptz
 );
 CREATE INDEX notifications_user ON notifications (user_id, read_at, created_at DESC);
+-- The notifications the batches have not handed on yet.
+CREATE INDEX notifications_undispatched ON notifications (user_id, created_at) WHERE dispatched_at IS NULL;
 
 -- A person's own places to receive notifications besides the inbox and email.
 CREATE TABLE notification_channels (
@@ -123,5 +125,6 @@ DROP TABLE telegram_link_codes;
 DROP TABLE issue_due_notices;
 DROP TABLE notification_prefs;
 DROP TABLE notification_channels;
+DROP INDEX notifications_undispatched;
 DROP TABLE notifications;
 DROP TABLE issue_subscriptions;

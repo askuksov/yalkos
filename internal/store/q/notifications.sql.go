@@ -748,10 +748,15 @@ func (q *Queries) LockUserChannels(ctx context.Context, userID string) error {
 }
 
 const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :exec
-UPDATE notifications SET read_at = $1
-WHERE user_id = $2 AND read_at IS NULL
-  AND kind <> ALL($3::text[])
-  AND issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL)
+WITH target AS (
+    SELECT n.id FROM notifications n
+    WHERE n.user_id = $2 AND n.read_at IS NULL
+      AND n.kind <> ALL($3::text[])
+      AND n.issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL)
+    ORDER BY n.id
+    FOR UPDATE OF n
+)
+UPDATE notifications SET read_at = $1 WHERE id IN (SELECT id FROM target)
 `
 
 type MarkAllNotificationsReadParams struct {
@@ -760,17 +765,23 @@ type MarkAllNotificationsReadParams struct {
 	HiddenKinds []string
 }
 
-// Reads what the inbox shows, like MarkIssueNotificationsRead.
+// Reads what the inbox shows, like MarkIssueNotificationsRead, and locks the
+// rows in the same order.
 func (q *Queries) MarkAllNotificationsRead(ctx context.Context, arg MarkAllNotificationsReadParams) error {
 	_, err := q.db.Exec(ctx, markAllNotificationsRead, arg.Now, arg.UserID, arg.HiddenKinds)
 	return err
 }
 
 const markIssueNotificationsRead = `-- name: MarkIssueNotificationsRead :exec
-UPDATE notifications SET read_at = $1
-WHERE user_id = $2 AND issue_id = $3 AND read_at IS NULL
-  AND kind <> ALL($4::text[])
-  AND issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL)
+WITH target AS (
+    SELECT n.id FROM notifications n
+    WHERE n.user_id = $2 AND n.issue_id = $3 AND n.read_at IS NULL
+      AND n.kind <> ALL($4::text[])
+      AND n.issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL)
+    ORDER BY n.id
+    FOR UPDATE OF n
+)
+UPDATE notifications SET read_at = $1 WHERE id IN (SELECT id FROM target)
 `
 
 type MarkIssueNotificationsReadParams struct {
@@ -782,6 +793,8 @@ type MarkIssueNotificationsReadParams struct {
 
 // Reads what the inbox shows: rows of categories whose inbox is off (they go
 // by email or to a channel only) and of deleted issues stay unread.
+// The rows are locked in id order, as every update of several notifications
+// does, so that two of them never wait on each other.
 func (q *Queries) MarkIssueNotificationsRead(ctx context.Context, arg MarkIssueNotificationsReadParams) error {
 	_, err := q.db.Exec(ctx, markIssueNotificationsRead,
 		arg.Now,
@@ -815,7 +828,13 @@ func (q *Queries) MarkLatestNotificationUnread(ctx context.Context, arg MarkLate
 }
 
 const markNotificationsDispatched = `-- name: MarkNotificationsDispatched :exec
-UPDATE notifications SET dispatched_at = $1 WHERE id = ANY($2::uuid[]) AND dispatched_at IS NULL
+WITH target AS (
+    SELECT id FROM notifications
+    WHERE id = ANY($2::uuid[]) AND dispatched_at IS NULL
+    ORDER BY id
+    FOR UPDATE
+)
+UPDATE notifications SET dispatched_at = $1 WHERE id IN (SELECT id FROM target)
 `
 
 type MarkNotificationsDispatchedParams struct {
@@ -823,6 +842,7 @@ type MarkNotificationsDispatchedParams struct {
 	Ids []uuid.UUID
 }
 
+// Locks the rows in id order, like the reads of the inbox.
 func (q *Queries) MarkNotificationsDispatched(ctx context.Context, arg MarkNotificationsDispatchedParams) error {
 	_, err := q.db.Exec(ctx, markNotificationsDispatched, arg.Now, arg.Ids)
 	return err
@@ -887,7 +907,7 @@ func (q *Queries) NotificationPrefsOf(ctx context.Context, userIds []uuid.UUID) 
 }
 
 const notificationRecipient = `-- name: NotificationRecipient :one
-SELECT email, name, disabled FROM users WHERE id = $1
+SELECT email, name, disabled FROM users WHERE id = $1 FOR SHARE
 `
 
 type NotificationRecipientRow struct {
@@ -896,6 +916,8 @@ type NotificationRecipientRow struct {
 	Disabled bool
 }
 
+// Held until the batch commits: disabling the person waits for the batch,
+// and the cancel of the person's unsent email that follows sees its message.
 func (q *Queries) NotificationRecipient(ctx context.Context, id uuid.UUID) (NotificationRecipientRow, error) {
 	row := q.db.QueryRow(ctx, notificationRecipient, id)
 	var i NotificationRecipientRow
@@ -986,7 +1008,7 @@ func (q *Queries) RenameChannel(ctx context.Context, arg RenameChannelParams) (R
 
 const setTelegramOffset = `-- name: SetTelegramOffset :exec
 INSERT INTO telegram_state (id, update_offset) VALUES (1, $1)
-ON CONFLICT (id) DO UPDATE SET update_offset = EXCLUDED.update_offset
+ON CONFLICT (id) DO UPDATE SET update_offset = GREATEST(telegram_state.update_offset, EXCLUDED.update_offset)
 `
 
 func (q *Queries) SetTelegramOffset(ctx context.Context, updateOffset int64) error {

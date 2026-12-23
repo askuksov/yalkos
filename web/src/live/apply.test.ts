@@ -271,6 +271,22 @@ describe('createApplier', () => {
     a.dispose()
   })
 
+  it('a deleted issue refreshes the inbox and its badge, an edited one does not', async () => {
+    const inbox = watch(['inbox', false])
+    const count = watch(['inboxCount'])
+    await vi.advanceTimersByTimeAsync(0)
+    const a = createApplier(qc)
+    a.push(ev({ kind: 'issue', action: 'update', id: 'i1', projectIds: ['p1'] }))
+    await vi.advanceTimersByTimeAsync(150)
+    expect(inbox).toHaveBeenCalledTimes(1)
+    expect(count).toHaveBeenCalledTimes(1)
+    a.push(ev({ kind: 'issue', action: 'remove', id: 'i1', projectIds: ['p1'] }, 'e:2'))
+    await vi.advanceTimersByTimeAsync(150)
+    expect(inbox).toHaveBeenCalledTimes(2)
+    expect(count).toHaveBeenCalledTimes(2)
+    a.dispose()
+  })
+
   it('dispose drops what is pending', async () => {
     const labels = watch(['labels'])
     await vi.advanceTimersByTimeAsync(0)

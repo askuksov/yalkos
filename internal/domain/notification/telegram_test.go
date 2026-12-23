@@ -16,10 +16,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/notification"
 	chn "github.com/askuksov/yalkos/internal/notify/channel"
 	"github.com/askuksov/yalkos/internal/notify/telegram"
+	"github.com/askuksov/yalkos/internal/store/q"
 )
 
 const (
@@ -47,6 +50,10 @@ type fakeAPI struct {
 	failures []int
 	// sendStatus, when set, is the status answered to sendMessage.
 	sendStatus int
+	// hold, when set, makes sendMessage answer nothing until the caller gives
+	// up; held is told when such a call arrives.
+	hold bool
+	held chan struct{}
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -106,6 +113,16 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(b)
 	case "sendMessage":
 		f.mu.Lock()
+		if f.hold {
+			held := f.held
+			f.mu.Unlock()
+			select {
+			case held <- struct{}{}:
+			default:
+			}
+			<-r.Context().Done()
+			return
+		}
 		f.sent = append(f.sent, sentMessage{token, body.ChatID, body.Text})
 		status := f.sendStatus
 		f.mu.Unlock()
@@ -571,6 +588,59 @@ func TestTelegramOffsetPersisted(t *testing.T) {
 	x.api.replyTo(t, 42, 3)
 	if n := len(x.api.messages()) - before; n != 1 {
 		t.Errorf("%d replies after the restart, want 1", n)
+	}
+}
+
+// telegramOffsetRow is the saved offset; zero when there is none.
+func (x *tgEnv) telegramOffsetRow(t *testing.T) int64 {
+	t.Helper()
+	var off int64
+	err := x.pool.QueryRow(context.Background(), `SELECT update_offset FROM telegram_state WHERE id = 1`).Scan(&off)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal(err)
+	}
+	return off
+}
+
+func TestTelegramStoppedWhileHandlingAsksAgain(t *testing.T) {
+	x := newTG(t)
+	x.api.mu.Lock()
+	x.api.hold, x.api.held = true, make(chan struct{}, 1)
+	held := x.api.held
+	x.api.mu.Unlock()
+	stop := x.run(t, x.svc, botToken)
+	id := x.api.push(42, "private", "anna", "hello")
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the reply was not tried")
+	}
+	// A deploy stops the poller while it replies.
+	stop()
+	if off := x.telegramOffsetRow(t); off > id {
+		t.Fatalf("offset %d saved past the update %d that got no reply", off, id)
+	}
+
+	x.api.mu.Lock()
+	x.api.hold = false
+	x.api.mu.Unlock()
+	x.run(t, x.service(), botToken)
+	if got := x.api.replyTo(t, 42, 1); got != msgHelp {
+		t.Errorf("reply after the restart = %q, want %q", got, msgHelp)
+	}
+}
+
+func TestTelegramOffsetNeverGoesBack(t *testing.T) {
+	x := newTG(t)
+	ctx := context.Background()
+	db := q.New(x.pool)
+	for _, off := range []int64{100, 50, 120, 7} {
+		if err := db.SetTelegramOffset(ctx, off); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if off := x.telegramOffsetRow(t); off != 120 {
+		t.Errorf("offset = %d, want 120", off)
 	}
 }
 

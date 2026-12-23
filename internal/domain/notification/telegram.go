@@ -217,6 +217,11 @@ func (s *Service) pollTelegram(ctx context.Context, conn *pgx.Conn, bot *telegra
 				break
 			}
 			s.handleTelegram(ctx, bot, botName, u, logger)
+			if ctx.Err() != nil {
+				// Stopped while handling it: the update may have got no
+				// reply, so it is asked for again after the restart.
+				break
+			}
 			next = max(next, u.ID+1)
 		}
 		if next > 0 {

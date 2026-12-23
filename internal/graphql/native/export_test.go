@@ -11,3 +11,10 @@ func SetLoaderWait(t testing.TB, d time.Duration) {
 	loaderWait = d
 	t.Cleanup(func() { loaderWait = old })
 }
+
+// SetAfterInboxPage makes the inbox call f between reading a page and loading
+// its issues, until t ends.
+func SetAfterInboxPage(t testing.TB, f func()) {
+	afterInboxPage = f
+	t.Cleanup(func() { afterInboxPage = nil })
+}

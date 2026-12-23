@@ -82,7 +82,13 @@ func Line(e Event) string {
 		"excerpt": strings.Join(strings.Fields(e.Excerpt), " "),
 	}
 	switch e.Kind {
-	case "assigned", "unassigned", "mentioned", "comment", "state", "test":
+	case "comment":
+		// A comment of only an image or code has no text to quote.
+		if vars["excerpt"] == "" {
+			return tr("notification.comment.noexcerpt", vars)
+		}
+		return tr("notification.comment", vars)
+	case "assigned", "unassigned", "mentioned", "state", "test":
 		return tr("notification."+e.Kind, vars)
 	case "due_soon", "overdue":
 		key := "notification." + e.Kind

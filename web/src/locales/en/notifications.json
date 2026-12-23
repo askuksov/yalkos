@@ -24,7 +24,6 @@
   },
   "follow": {
     "follow": "Follow",
-    "following": "Following",
     "followHint": "Get notified about changes to this issue",
     "followingHint": "You get notified about changes to this issue. Click to unfollow.",
     "unfollowed": "You no longer follow {{identifier}}"
@@ -40,6 +39,7 @@
     "unassigned": "{{actor}} unassigned you",
     "mentioned": "{{actor}} mentioned you",
     "comment": "{{actor}} commented: \"{{excerpt}}\"",
+    "commentNoExcerpt": "{{actor}} commented",
     "state": "{{actor}} changed state {{from}} → {{to}}",
     "dueSoon": "Due tomorrow ({{date}})",
     "dueSoonNoDate": "Due tomorrow",

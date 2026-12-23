@@ -19,6 +19,8 @@ func TestLines(t *testing.T) {
 		{"state via CLI", notify.Event{Kind: "state", Actor: "Bob", Via: "cli", From: "Todo", To: "Done"}, "Bob via CLI changed state Todo → Done"},
 		{"comment", notify.Event{Kind: "comment", Actor: "Bob", Excerpt: "looks good"}, `Bob commented: "looks good"`},
 		{"comment spans lines", notify.Event{Kind: "comment", Actor: "Bob", Excerpt: "one\n\ntwo   three"}, `Bob commented: "one two three"`},
+		{"comment without text", notify.Event{Kind: "comment", Actor: "Bob"}, "Bob commented"},
+		{"comment of spaces", notify.Event{Kind: "comment", Actor: "Bob", Via: "mcp", Excerpt: " \n\t "}, "Bob via MCP commented"},
 		{"due soon", notify.Event{Kind: "due_soon", DueDate: "2026-12-23"}, "Due tomorrow (2026-12-23)"},
 		{"overdue", notify.Event{Kind: "overdue", DueDate: "2026-12-22"}, "Overdue since 2026-12-22"},
 		{"no actor", notify.Event{Kind: "assigned"}, "Someone assigned you"},
