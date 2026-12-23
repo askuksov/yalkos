@@ -62,6 +62,14 @@ func TestSubject(t *testing.T) {
 		{"totals of one issue", notify.Digest{TotalEvents: 4, TotalIssues: 1, Issues: []notify.IssueDigest{issue("YLK-14", assigned)}},
 			"4 updates in YLK-14"},
 		{"no identifier", notify.Digest{Issues: []notify.IssueDigest{issue("", notify.Event{Kind: "test"})}}, "Test notification from Yalkos"},
+		// A subject is one header line: line breaks in names become spaces.
+		{"actor name with a line break", notify.Digest{Issues: []notify.IssueDigest{
+			issue("YLK-14", notify.Event{Kind: "assigned", Actor: "Anna\nSmith"}),
+		}}, "YLK-14: Anna Smith assigned you"},
+		{"state name with a line break", notify.Digest{Issues: []notify.IssueDigest{
+			issue("YLK-14", notify.Event{Kind: "state", Actor: "Bob", From: "To\r\ndo", To: "In\nReview"}),
+		}}, "YLK-14: Bob changed state To do → In Review"},
+		{"identifier with a line break", notify.Digest{Issues: []notify.IssueDigest{issue("YLK-\n14", assigned, state)}}, "2 updates in YLK- 14"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

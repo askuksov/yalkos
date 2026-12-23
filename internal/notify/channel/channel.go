@@ -73,6 +73,7 @@ const (
 	msgBadURL    = "use an absolute https URL"
 	msgBadURLAny = "use an absolute http or https URL"
 	msgNoAddress = "this address is not allowed"
+	msgNoQuery   = "use an address without a query"
 	msgBadChar   = "contains an invalid character"
 	msgTooLong   = "is too long"
 )
@@ -87,8 +88,13 @@ func Validate(k Kind, c Config, allowPrivate bool) error {
 		_, err := validURL("url", c.URL, allowPrivate)
 		return err
 	case KindNtfy:
-		if _, err := validURL("server", ntfyServer(c), allowPrivate); err != nil {
+		u, err := validURL("server", ntfyServer(c), allowPrivate)
+		if err != nil {
 			return err
+		}
+		// The topic is added to the server address as a path.
+		if u.RawQuery != "" || u.ForceQuery {
+			return kit.Input("server", kit.ReasonInvalidFormat, msgNoQuery)
 		}
 		if !topicPattern.MatchString(c.Topic) {
 			return kit.Input("topic", kit.ReasonInvalidFormat, "use 1 to 64 letters, digits, - or _")

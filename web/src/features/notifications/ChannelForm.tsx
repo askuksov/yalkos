@@ -158,7 +158,9 @@ export function ChannelForm({ onClose }: { onClose: () => void }) {
       </div>
       {err('form')}
       <div className={st.actions}>
+        {/* Closing while the channel is created would lose a webhook's one-time secret. */}
         <Button
+          disabled={create.isPending}
           onClick={() => {
             create.reset()
             onClose()

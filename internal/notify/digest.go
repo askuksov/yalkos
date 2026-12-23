@@ -103,8 +103,11 @@ func Line(e Event) string {
 // Subject titles a digest: "YLK-14: Anna assigned you" for one event, "3
 // updates in YLK-14" for one issue, "7 updates in 4 issues" otherwise. Issues
 // left out of the digest count as issues; their events count only through
-// TotalEvents.
-func Subject(d Digest) string {
+// TotalEvents. A subject is one line: runs of white space, line breaks in
+// names included, become one space.
+func Subject(d Digest) string { return strings.Join(strings.Fields(subject(d)), " ") }
+
+func subject(d Digest) string {
 	events := 0
 	for _, is := range d.Issues {
 		events += len(is.Events)

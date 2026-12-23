@@ -216,13 +216,18 @@ func (s *Service) pollTelegram(ctx context.Context, conn *pgx.Conn, bot *telegra
 			if ctx.Err() != nil {
 				break
 			}
-			s.handleTelegram(ctx, bot, botName, u, logger)
-			if ctx.Err() != nil {
-				// Stopped while handling it: the update may have got no
-				// reply, so it is asked for again after the restart.
+			done := s.handleTelegram(ctx, bot, botName, u, logger)
+			if ctx.Err() != nil && !done {
+				// Stopped before its work was stored: the update may have
+				// got no reply, so it is asked for again after the restart.
 				break
 			}
+			// A link or unlink that was stored is not handled again: its
+			// reply may be lost, but a replay would find the code spent.
 			next = max(next, u.ID+1)
+			if ctx.Err() != nil {
+				break
+			}
 		}
 		if next > 0 {
 			// Saved even when the poller is being stopped: what was handled is not handled again.
@@ -256,10 +261,12 @@ func sleep(ctx context.Context, d time.Duration) {
 
 // handleTelegram acts on one message to the bot. Only private chats count:
 // the bot ignores groups. The text of a message may be a link code, so it is
-// never logged.
-func (s *Service) handleTelegram(ctx context.Context, bot *telegram.Client, botName string, u telegram.Update, logger *slog.Logger) {
+// never logged. done tells that a /start or /stop finished its transaction,
+// whether or not the reply went out; other messages change nothing, and
+// answering them twice does no harm.
+func (s *Service) handleTelegram(ctx context.Context, bot *telegram.Client, botName string, u telegram.Update, logger *slog.Logger) (done bool) {
 	if u.ChatType != "private" || u.ChatID == 0 {
-		return
+		return false
 	}
 	cmd, arg := parseCommand(u.Text, botName)
 	var reply string
@@ -267,8 +274,10 @@ func (s *Service) handleTelegram(ctx context.Context, bot *telegram.Client, botN
 	switch {
 	case cmd == "/start" && arg != "":
 		reply, err = s.connectTelegram(ctx, u.ChatID, u.Username, arg)
+		done = err == nil
 	case cmd == "/stop":
 		reply, err = s.disconnectTelegram(ctx, u.ChatID)
+		done = err == nil
 	default:
 		reply = replyHelp
 	}
@@ -276,11 +285,12 @@ func (s *Service) handleTelegram(ctx context.Context, bot *telegram.Client, botN
 		if ctx.Err() == nil {
 			logger.Warn("telegram bot: could not handle a message", slog.String("error", err.Error()))
 		}
-		return
+		return done
 	}
 	if err := bot.SendMessage(ctx, u.ChatID, reply); err != nil && ctx.Err() == nil {
 		logger.Warn("telegram bot: could not reply", slog.String("error", ChannelErrorText(err)))
 	}
+	return done
 }
 
 // parseCommand splits "/start@bot code" into the command and its first

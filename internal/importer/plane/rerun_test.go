@@ -254,6 +254,54 @@ func TestRerunAddsNewComment(t *testing.T) {
 	}
 }
 
+// A rerun subscribes the authors of the comments it adds, which the
+// project's backfill before them does not see; an unfollow stays.
+func TestRerunSubscribesNewCommentAuthors(t *testing.T) {
+	ctx := context.Background()
+	e := newIssueEnv(t)
+	e.mustRunAll(t)
+
+	alp2 := e.issue(t, "ALP-2")
+	ann, bob := e.userID(t, "ann@example.invalid"), e.userID(t, "bob@example.invalid")
+	if _, err := e.pool.Exec(ctx, `DELETE FROM issue_subscriptions WHERE issue_id = $1 AND user_id = $2`, alp2.ID, bob); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
+		VALUES ($1, $2, 'manual', false, now(), now())
+		ON CONFLICT (issue_id, user_id) DO UPDATE SET subscribed = false`, alp2.ID, ann); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.setPaged("projects/p-alp/work-items/i-alp-2/comments/",
+		map[string]any{
+			"id": "c-alp-2-bob", "comment_html": "<p>Seen it too.</p>", "actor": "u-bob", "parent": nil,
+			"created_at": "2025-07-01T10:00:00Z", "updated_at": "2025-07-01T10:00:00Z", "edited_at": nil, "deleted_at": nil,
+		},
+		map[string]any{
+			"id": "c-alp-2-ann", "comment_html": "<p>Still here.</p>", "actor": "u-ann", "parent": nil,
+			"created_at": "2025-07-01T10:05:00Z", "updated_at": "2025-07-01T10:05:00Z", "edited_at": nil, "deleted_at": nil,
+		})
+	e.editItem(t, "p-alp", "i-alp-2", func(it map[string]any) { it["updated_at"] = "2025-07-01T10:05:00Z" })
+
+	e.mustRunAll(t)
+	if n := len(e.comments(t, alp2.ID)); n != 2 {
+		t.Fatalf("ALP-2 comments = %d, want 2", n)
+	}
+	sub := func(user uuid.UUID) (reason string, subscribed bool) {
+		t.Helper()
+		if err := e.pool.QueryRow(ctx, `SELECT reason, subscribed FROM issue_subscriptions WHERE issue_id = $1 AND user_id = $2`,
+			alp2.ID, user).Scan(&reason, &subscribed); err != nil {
+			t.Fatalf("subscription of %v: %v", user, err)
+		}
+		return reason, subscribed
+	}
+	if reason, ok := sub(bob); reason != "comment" || !ok {
+		t.Errorf("Bob's subscription = %q %v, want comment, subscribed", reason, ok)
+	}
+	if _, ok := sub(ann); ok {
+		t.Error("the rerun subscribed Ann again after she unfollowed")
+	}
+}
+
 // projectRows holds every column of the issues numbered up to upTo in a
 // project, with their comments and attachments, and the project's states
 // and milestones.

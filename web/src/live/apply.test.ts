@@ -182,6 +182,24 @@ describe('createApplier', () => {
     a.dispose()
   })
 
+  it('comment and attachment events refresh the open page of their issue', async () => {
+    // The page shows whether the viewer follows the issue, which commenting changes.
+    for (const kind of ['comment', 'attachment'] as const) {
+      const open = watch(['issue', 'YLK-1'], { issue: { id: 'i1', project: { id: 'p1' } } })
+      const other = watch(['issue', 'YLK-2'], { issue: { id: 'i2', project: { id: 'p1' } } })
+      await vi.advanceTimersByTimeAsync(0)
+      const a = createApplier(qc)
+      a.push(ev({ kind, action: 'create', id: 'c1', issueId: 'i1' }))
+      await vi.advanceTimersByTimeAsync(150)
+      expect(open, kind).toHaveBeenCalledTimes(2)
+      expect(other, kind).toHaveBeenCalledTimes(1)
+      a.dispose()
+      unsubscribe.forEach((u) => u())
+      unsubscribe = []
+      qc.clear()
+    }
+  })
+
   it('comment without issue id refreshes every history and attachment list', async () => {
     const h1 = watch(['history', 'i1'])
     const at = watch(['attachments', 'i2'])

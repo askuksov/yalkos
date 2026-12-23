@@ -57,6 +57,11 @@ export function CommentComposer({ issueId }: { issueId: string }) {
       setAttachmentIds([])
       setRound((r) => r + 1)
       void Promise.all(['history', 'attachments', 'issues', 'children'].map((k) => qc.invalidateQueries({ queryKey: k === 'history' || k === 'attachments' ? [k, issueId] : [k] })))
+      // The author now follows the issue: its page (keyed by identifier) shows that.
+      void qc.invalidateQueries({
+        queryKey: ['issue'],
+        predicate: (q) => (q.state.data as { issue?: { id?: string } } | undefined)?.issue?.id === issueId,
+      })
     },
     onError: (err) => toast.show(errorMessage(err), { kind: 'error' }),
   })

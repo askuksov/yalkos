@@ -59,6 +59,9 @@ function staleBy(
     case 'attachment':
       // Without an issue id (a removed row) any open issue may show it.
       if (e.issueId) {
+        // The page shows whether the viewer follows the issue: commenting
+        // or being mentioned subscribes them.
+        issue(e.issueId)
         key('history', e.issueId)
         key('attachments', e.issueId)
       } else {

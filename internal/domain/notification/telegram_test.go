@@ -630,6 +630,41 @@ func TestTelegramStoppedWhileHandlingAsksAgain(t *testing.T) {
 	}
 }
 
+// A link stored before the poller stopped is not handled again: the reply
+// may be lost, but a replay would find the code spent and say it expired.
+func TestTelegramStoppedAfterLinkingIsNotReplayed(t *testing.T) {
+	x := newTG(t)
+	x.api.mu.Lock()
+	x.api.hold, x.api.held = true, make(chan struct{}, 1)
+	held := x.api.held
+	x.api.mu.Unlock()
+	stop := x.run(t, x.svc, botToken)
+	code := x.link(t, x.a)
+	id := x.api.push(42, "private", "anna", "/start "+code)
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the reply was not tried")
+	}
+	// A deploy stops the poller while it confirms the link.
+	stop()
+	if off := x.telegramOffsetRow(t); off <= id {
+		t.Fatalf("offset %d not saved past the linked update %d", off, id)
+	}
+	if list := x.telegramChannels(t, x.a); len(list) != 1 {
+		t.Fatalf("channels = %+v, want the one for chat 42", list)
+	}
+
+	x.api.mu.Lock()
+	x.api.hold = false
+	x.api.mu.Unlock()
+	x.run(t, x.service(), botToken)
+	x.api.push(42, "private", "anna", "hello")
+	if got := x.api.replyTo(t, 42, 1); got != msgHelp {
+		t.Errorf("first reply after the restart = %q, want %q", got, msgHelp)
+	}
+}
+
 func TestTelegramOffsetNeverGoesBack(t *testing.T) {
 	x := newTG(t)
 	ctx := context.Background()
