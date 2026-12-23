@@ -46,6 +46,13 @@ type Documents = {
     "\n  mutation DeleteWebhook($id: ID!) {\n    deleteWebhook(id: $id)\n  }\n": typeof types.DeleteWebhookDocument,
     "\n  mutation RotateWebhookSecret($id: ID!) {\n    rotateWebhookSecret(id: $id) { id secret }\n  }\n": typeof types.RotateWebhookSecretDocument,
     "\n  mutation TestWebhook($id: ID!) {\n    testWebhook(id: $id) { ...WebhookDeliveryFields }\n  }\n": typeof types.TestWebhookDocument,
+    "\n  query Inbox($first: Int, $after: String, $unreadOnly: Boolean) {\n    inbox(first: $first, after: $after, unreadOnly: $unreadOnly) {\n      nodes {\n        unreadCount\n        count\n        issue { id identifier title }\n        latest { id kind via fromState toState excerpt dueDate createdAt readAt actor { id name } }\n      }\n      pageInfo { hasNextPage endCursor }\n    }\n  }\n": typeof types.InboxDocument,
+    "\n  query InboxUnreadCount {\n    inboxUnreadCount\n  }\n": typeof types.InboxUnreadCountDocument,
+    "\n  mutation MarkInboxRead($issueId: ID!) {\n    markInboxRead(issueId: $issueId)\n  }\n": typeof types.MarkInboxReadDocument,
+    "\n  mutation MarkInboxUnread($issueId: ID!) {\n    markInboxUnread(issueId: $issueId)\n  }\n": typeof types.MarkInboxUnreadDocument,
+    "\n  mutation MarkAllInboxRead {\n    markAllInboxRead\n  }\n": typeof types.MarkAllInboxReadDocument,
+    "\n  mutation SubscribeToIssue($issueId: ID!) {\n    subscribeToIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n": typeof types.SubscribeToIssueDocument,
+    "\n  mutation UnsubscribeFromIssue($issueId: ID!) {\n    unsubscribeFromIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n": typeof types.UnsubscribeFromIssueDocument,
     "\n  query PaletteIssue($id: String!) {\n    issue(id: $id) { id identifier title project { id key } }\n  }\n": typeof types.PaletteIssueDocument,
     "\n  query PaletteSearch($filter: IssueFilter, $first: Int) {\n    issues(filter: $filter, first: $first, orderBy: { field: UPDATED_AT, direction: DESC }) {\n      nodes { id identifier title project { id key } state { name type color } }\n    }\n  }\n": typeof types.PaletteSearchDocument,
     "\n  query PaletteChildCount($id: String!) {\n    issue(id: $id) { id children(first: 1) { totalCount } milestone { id } }\n  }\n": typeof types.PaletteChildCountDocument,
@@ -58,7 +65,7 @@ type Documents = {
     "\n  mutation RotateGitConnectionSecret($id: ID!) {\n    rotateGitConnectionSecret(id: $id)\n  }\n": typeof types.RotateGitConnectionSecretDocument,
     "\n  mutation DeleteGitConnection($id: ID!) {\n    deleteGitConnection(id: $id)\n  }\n": typeof types.DeleteGitConnectionDocument,
     "\n  mutation ReprocessGitEvent($id: ID!) {\n    reprocessGitEvent(id: $id) {\n      id\n      status\n    }\n  }\n": typeof types.ReprocessGitEventDocument,
-    "\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n      development { ...GitItemFields }\n    }\n  }\n": typeof types.IssuePageDocument,
+    "\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt viewerSubscribed\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n      development { ...GitItemFields }\n    }\n  }\n": typeof types.IssuePageDocument,
     "\n  mutation MoveIssue($id: ID!, $projectId: ID!) {\n    moveIssue(id: $id, projectId: $projectId) { id identifier }\n  }\n": typeof types.MoveIssueDocument,
     "\n  query IssueTimeline($id: String!, $before: String) {\n    issue(id: $id) {\n      id\n      timeline(last: 50, before: $before) {\n        nodes {\n          __typename\n          ... on Comment { id body createdAt editedAt url author { id name } development { id kind number sha branch url } }\n          ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }\n        }\n        pageInfo { hasPreviousPage startCursor }\n      }\n    }\n  }\n": typeof types.IssueTimelineDocument,
     "\n  query IssueAttachments($id: String!) {\n    issue(id: $id) {\n      id\n      attachments { id name size contentType url inline usedInText createdAt uploader { id name } }\n    }\n  }\n": typeof types.IssueAttachmentsDocument,
@@ -138,6 +145,13 @@ const documents: Documents = {
     "\n  mutation DeleteWebhook($id: ID!) {\n    deleteWebhook(id: $id)\n  }\n": types.DeleteWebhookDocument,
     "\n  mutation RotateWebhookSecret($id: ID!) {\n    rotateWebhookSecret(id: $id) { id secret }\n  }\n": types.RotateWebhookSecretDocument,
     "\n  mutation TestWebhook($id: ID!) {\n    testWebhook(id: $id) { ...WebhookDeliveryFields }\n  }\n": types.TestWebhookDocument,
+    "\n  query Inbox($first: Int, $after: String, $unreadOnly: Boolean) {\n    inbox(first: $first, after: $after, unreadOnly: $unreadOnly) {\n      nodes {\n        unreadCount\n        count\n        issue { id identifier title }\n        latest { id kind via fromState toState excerpt dueDate createdAt readAt actor { id name } }\n      }\n      pageInfo { hasNextPage endCursor }\n    }\n  }\n": types.InboxDocument,
+    "\n  query InboxUnreadCount {\n    inboxUnreadCount\n  }\n": types.InboxUnreadCountDocument,
+    "\n  mutation MarkInboxRead($issueId: ID!) {\n    markInboxRead(issueId: $issueId)\n  }\n": types.MarkInboxReadDocument,
+    "\n  mutation MarkInboxUnread($issueId: ID!) {\n    markInboxUnread(issueId: $issueId)\n  }\n": types.MarkInboxUnreadDocument,
+    "\n  mutation MarkAllInboxRead {\n    markAllInboxRead\n  }\n": types.MarkAllInboxReadDocument,
+    "\n  mutation SubscribeToIssue($issueId: ID!) {\n    subscribeToIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n": types.SubscribeToIssueDocument,
+    "\n  mutation UnsubscribeFromIssue($issueId: ID!) {\n    unsubscribeFromIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n": types.UnsubscribeFromIssueDocument,
     "\n  query PaletteIssue($id: String!) {\n    issue(id: $id) { id identifier title project { id key } }\n  }\n": types.PaletteIssueDocument,
     "\n  query PaletteSearch($filter: IssueFilter, $first: Int) {\n    issues(filter: $filter, first: $first, orderBy: { field: UPDATED_AT, direction: DESC }) {\n      nodes { id identifier title project { id key } state { name type color } }\n    }\n  }\n": types.PaletteSearchDocument,
     "\n  query PaletteChildCount($id: String!) {\n    issue(id: $id) { id children(first: 1) { totalCount } milestone { id } }\n  }\n": types.PaletteChildCountDocument,
@@ -150,7 +164,7 @@ const documents: Documents = {
     "\n  mutation RotateGitConnectionSecret($id: ID!) {\n    rotateGitConnectionSecret(id: $id)\n  }\n": types.RotateGitConnectionSecretDocument,
     "\n  mutation DeleteGitConnection($id: ID!) {\n    deleteGitConnection(id: $id)\n  }\n": types.DeleteGitConnectionDocument,
     "\n  mutation ReprocessGitEvent($id: ID!) {\n    reprocessGitEvent(id: $id) {\n      id\n      status\n    }\n  }\n": types.ReprocessGitEventDocument,
-    "\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n      development { ...GitItemFields }\n    }\n  }\n": types.IssuePageDocument,
+    "\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt viewerSubscribed\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n      development { ...GitItemFields }\n    }\n  }\n": types.IssuePageDocument,
     "\n  mutation MoveIssue($id: ID!, $projectId: ID!) {\n    moveIssue(id: $id, projectId: $projectId) { id identifier }\n  }\n": types.MoveIssueDocument,
     "\n  query IssueTimeline($id: String!, $before: String) {\n    issue(id: $id) {\n      id\n      timeline(last: 50, before: $before) {\n        nodes {\n          __typename\n          ... on Comment { id body createdAt editedAt url author { id name } development { id kind number sha branch url } }\n          ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }\n        }\n        pageInfo { hasPreviousPage startCursor }\n      }\n    }\n  }\n": types.IssueTimelineDocument,
     "\n  query IssueAttachments($id: String!) {\n    issue(id: $id) {\n      id\n      attachments { id name size contentType url inline usedInText createdAt uploader { id name } }\n    }\n  }\n": types.IssueAttachmentsDocument,
@@ -343,6 +357,34 @@ export function graphql(source: "\n  mutation TestWebhook($id: ID!) {\n    testW
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
+export function graphql(source: "\n  query Inbox($first: Int, $after: String, $unreadOnly: Boolean) {\n    inbox(first: $first, after: $after, unreadOnly: $unreadOnly) {\n      nodes {\n        unreadCount\n        count\n        issue { id identifier title }\n        latest { id kind via fromState toState excerpt dueDate createdAt readAt actor { id name } }\n      }\n      pageInfo { hasNextPage endCursor }\n    }\n  }\n"): (typeof documents)["\n  query Inbox($first: Int, $after: String, $unreadOnly: Boolean) {\n    inbox(first: $first, after: $after, unreadOnly: $unreadOnly) {\n      nodes {\n        unreadCount\n        count\n        issue { id identifier title }\n        latest { id kind via fromState toState excerpt dueDate createdAt readAt actor { id name } }\n      }\n      pageInfo { hasNextPage endCursor }\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query InboxUnreadCount {\n    inboxUnreadCount\n  }\n"): (typeof documents)["\n  query InboxUnreadCount {\n    inboxUnreadCount\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation MarkInboxRead($issueId: ID!) {\n    markInboxRead(issueId: $issueId)\n  }\n"): (typeof documents)["\n  mutation MarkInboxRead($issueId: ID!) {\n    markInboxRead(issueId: $issueId)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation MarkInboxUnread($issueId: ID!) {\n    markInboxUnread(issueId: $issueId)\n  }\n"): (typeof documents)["\n  mutation MarkInboxUnread($issueId: ID!) {\n    markInboxUnread(issueId: $issueId)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation MarkAllInboxRead {\n    markAllInboxRead\n  }\n"): (typeof documents)["\n  mutation MarkAllInboxRead {\n    markAllInboxRead\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SubscribeToIssue($issueId: ID!) {\n    subscribeToIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n"): (typeof documents)["\n  mutation SubscribeToIssue($issueId: ID!) {\n    subscribeToIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation UnsubscribeFromIssue($issueId: ID!) {\n    unsubscribeFromIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n"): (typeof documents)["\n  mutation UnsubscribeFromIssue($issueId: ID!) {\n    unsubscribeFromIssue(issueId: $issueId) { id viewerSubscribed }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
 export function graphql(source: "\n  query PaletteIssue($id: String!) {\n    issue(id: $id) { id identifier title project { id key } }\n  }\n"): (typeof documents)["\n  query PaletteIssue($id: String!) {\n    issue(id: $id) { id identifier title project { id key } }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -391,7 +433,7 @@ export function graphql(source: "\n  mutation ReprocessGitEvent($id: ID!) {\n   
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n      development { ...GitItemFields }\n    }\n  }\n"): (typeof documents)["\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n      development { ...GitItemFields }\n    }\n  }\n"];
+export function graphql(source: "\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt viewerSubscribed\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n      development { ...GitItemFields }\n    }\n  }\n"): (typeof documents)["\n  query IssuePage($id: String!) {\n    issue(id: $id) {\n      ...IssueRowFields\n      number description createdAt updatedAt viewerSubscribed\n      creator { id name }\n      project { id key name archivedAt states { id name type color position isDefault } }\n      children(first: 1) { totalCount }\n      development { ...GitItemFields }\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

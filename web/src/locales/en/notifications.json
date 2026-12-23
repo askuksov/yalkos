@@ -1,0 +1,54 @@
+{
+  "title": "Inbox",
+  "nav": {
+    "inbox": "Inbox",
+    "inboxUnread": "Inbox, {{count}} unread"
+  },
+  "filter": {
+    "label": "Show",
+    "unread": "Unread",
+    "all": "All"
+  },
+  "markAllRead": "Mark all read",
+  "empty": {
+    "unread": "You're all caught up",
+    "all": "No notifications yet"
+  },
+  "unread": "Unread",
+  "more": "+{{count}} more",
+  "rowMenu": "Actions for {{identifier}}",
+  "menu": {
+    "markUnread": "Mark unread",
+    "unfollow": "Unfollow issue"
+  },
+  "follow": {
+    "follow": "Follow",
+    "following": "Following",
+    "followHint": "Get notified about changes to this issue",
+    "followingHint": "You get notified about changes to this issue. Click to unfollow.",
+    "unfollowed": "You no longer follow {{identifier}}"
+  },
+  "line": {
+    "someone": "Someone",
+    "via": {
+      "mcp": "{{actor}} via MCP",
+      "api": "{{actor}} via API",
+      "cli": "{{actor}} via CLI"
+    },
+    "assigned": "{{actor}} assigned you",
+    "unassigned": "{{actor}} unassigned you",
+    "mentioned": "{{actor}} mentioned you",
+    "comment": "{{actor}} commented: \"{{excerpt}}\"",
+    "state": "{{actor}} changed state {{from}} → {{to}}",
+    "dueSoon": "Due tomorrow ({{date}})",
+    "dueSoonNoDate": "Due tomorrow",
+    "overdue": "Overdue since {{date}}",
+    "overdueNoDate": "Overdue"
+  },
+  "when": {
+    "now": "just now",
+    "minutes": "{{count}} min ago",
+    "hours": "{{count}} h ago",
+    "days": "{{count}} d ago"
+  }
+}

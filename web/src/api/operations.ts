@@ -208,3 +208,53 @@ export const TestWebhookMutation = graphql(`
     testWebhook(id: $id) { ...WebhookDeliveryFields }
   }
 `)
+
+export const InboxQuery = graphql(`
+  query Inbox($first: Int, $after: String, $unreadOnly: Boolean) {
+    inbox(first: $first, after: $after, unreadOnly: $unreadOnly) {
+      nodes {
+        unreadCount
+        count
+        issue { id identifier title }
+        latest { id kind via fromState toState excerpt dueDate createdAt readAt actor { id name } }
+      }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+`)
+
+export const InboxUnreadCountQuery = graphql(`
+  query InboxUnreadCount {
+    inboxUnreadCount
+  }
+`)
+
+export const MarkInboxReadMutation = graphql(`
+  mutation MarkInboxRead($issueId: ID!) {
+    markInboxRead(issueId: $issueId)
+  }
+`)
+
+export const MarkInboxUnreadMutation = graphql(`
+  mutation MarkInboxUnread($issueId: ID!) {
+    markInboxUnread(issueId: $issueId)
+  }
+`)
+
+export const MarkAllInboxReadMutation = graphql(`
+  mutation MarkAllInboxRead {
+    markAllInboxRead
+  }
+`)
+
+export const SubscribeToIssueMutation = graphql(`
+  mutation SubscribeToIssue($issueId: ID!) {
+    subscribeToIssue(issueId: $issueId) { id viewerSubscribed }
+  }
+`)
+
+export const UnsubscribeFromIssueMutation = graphql(`
+  mutation UnsubscribeFromIssue($issueId: ID!) {
+    unsubscribeFromIssue(issueId: $issueId) { id viewerSubscribed }
+  }
+`)

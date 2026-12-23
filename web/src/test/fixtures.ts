@@ -28,6 +28,7 @@ export function signedInAs(viewer: typeof owner, projects: ReturnType<typeof pro
   return {
     SetupStatus: () => ({ setupStatus: { needed: false } }),
     Viewer: () => ({ viewer }),
+    InboxUnreadCount: () => ({ inboxUnreadCount: 0 }),
     Members: () => ({ members: [owner, member].map((u) => ({ ...u, disabled: false })) }),
     Projects: (vars: Record<string, unknown> | undefined) => ({
       projects: { nodes: projects.filter((p) => vars?.includeArchived || !p.archivedAt) },
@@ -93,6 +94,7 @@ export function pageIssue(n: number, over: Record<string, unknown> = {}) {
     project: { id: 'p1', key: 'YLK', name: 'Yalkos', archivedAt: null as string | null, states },
     children: { totalCount: 0 },
     development: [] as unknown[],
+    viewerSubscribed: false,
     ...over,
   }
 }
