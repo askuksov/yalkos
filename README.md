@@ -319,6 +319,7 @@ Bumping the pin, when a new version appears:
 - Each project has **Milestones** (drag to reorder) with progress, target date and lead; a milestone's page lists its issues. Labels, groups and the default type are under **Settings → Labels**.
 - `Cmd+K` (`Ctrl+K` on Windows and Linux) opens the command palette: search issues by text, type an identifier such as `YLK-12` to open it, jump to a project, or change the open issue.
 - **Browse projects** lists every project; join or leave them there. Owners and Admins create projects and manage states, members and archiving under the project's **Settings**.
+- **Notifications**: an inbox with a live unread count, and email or Telegram, Discord, ntfy, Slack-compatible and signed webhook messages for assignments, mentions, comments, state changes and due dates, batched per person; see [docs/notifications.md](docs/notifications.md).
 - Theme: System, Light or Dark from the user menu at the bottom of the sidebar.
 
 Keyboard shortcuts (shortcuts follow the physical key, so they work with any keyboard layout; `?` shows them in the app):

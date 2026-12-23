@@ -337,7 +337,7 @@ The app reads these from its environment. In the compose setup `DATABASE_URL` an
 | `MAX_UPLOAD_MB` | `25` | Largest file to upload, 1 to 1024 |
 | `API_RATE_LIMIT` | `5000` | API key requests per hour and user on every endpoint, 0 to 1000000; `0` turns the limit off |
 | `WEBHOOK_ALLOW_PRIVATE` | `true` | `false` blocks webhook destinations on loopback and private networks; link-local and cloud metadata addresses are always blocked |
-| `NOTIFICATION_ALLOW_PRIVATE` | `false` | `true` lets people's notification channels (Discord, ntfy, Slack-compatible and generic webhooks) point at loopback and private networks, for example a self-hosted ntfy on the LAN; link-local and cloud metadata addresses are always blocked |
+| `NOTIFICATION_ALLOW_PRIVATE` | `false` | `true` lets people's notification channels (Discord, ntfy, Slack-compatible and generic webhooks) point at loopback and private networks, and use `http`; set it only to reach a self-hosted ntfy, Mattermost or webhook receiver on your own network. Link-local and cloud metadata addresses are always blocked. Separate from `WEBHOOK_ALLOW_PRIVATE`, which governs the workspace's own webhooks; see [Notifications](notifications.md#channels) |
 | `TRUSTED_PROXIES` | empty | Comma-separated IP addresses and CIDR ranges (IPv4 or IPv6) of the reverse proxy; the app reads `X-Forwarded-For` only from these peers and takes its rightmost entry as the client address. Empty ignores the header. An invalid item stops the start with `TRUSTED_PROXIES: "<item>" is not an IP address or CIDR range`. See [Domain and HTTPS](#domain-and-https) |
 | `SMTP_HOST` | empty | Mail server name. Empty turns email off; see [Email](#email) |
 | `SMTP_PORT` | `587` (`465` with `SMTP_TLS=tls`, `25` with `none`) | Mail server port, 1 to 65535 |
@@ -375,21 +375,21 @@ YALKOS_SMTP_FROM=Yalkos <yalkos@example.com>
 
 To mount the file, add a compose `secrets:` entry (`smtp_password` with `file: ./smtp_password.txt`) and list `smtp_password` under the `app` service; Compose then provides it at `/run/secrets/smtp_password`.
 
-Links in emails use `YALKOS_BASE_URL`; set it to the address people open.
+Links in emails use `YALKOS_BASE_URL`; set it to the address people open. The same outbox sends notification emails (one message per person after a burst of changes; see [Notifications](notifications.md)); without a mail server, notifications still reach the inbox and the channels.
 
 ### Telegram bot
 
 An instance has one Telegram bot. People connect their own chat to it from their notification settings and then receive notifications there. To set it up:
 
 1. Open [@BotFather](https://t.me/BotFather) in Telegram, send `/newbot` and follow the steps. It answers with a token such as `123456:ABC-DEF...`.
-2. Put the token into `.env` as `YALKOS_TELEGRAM_BOT_TOKEN`, or keep it in a file and set `YALKOS_TELEGRAM_BOT_TOKEN_FILE`, as for the SMTP password above. Setting both stops the start.
+2. Put the token into `.env` as `YALKOS_TELEGRAM_BOT_TOKEN`, or keep it in a file and set `YALKOS_TELEGRAM_BOT_TOKEN_FILE`, as for the SMTP password above. Setting both stops the start. Treat the token like a password.
 3. Restart the app: `docker compose up -d`.
 
 The app asks Telegram who the bot is at start. If that fails (a wrong token, or no route to `api.telegram.org`), it logs a warning, starts without the bot, and Telegram cannot be connected until the next start. The token is never written to the log.
 
-The bot receives messages by polling, so the server needs only outgoing access to `api.telegram.org`, no public address. A bot can be polled from one place only: use a separate bot for a development or test instance, and do not set a webhook for the bot. Messages in group chats are ignored.
+The bot receives messages by polling, so the server needs only outgoing HTTPS access to `api.telegram.org`, no public address. An instance has one bot, and a bot can be polled from one place only: do not run the same token on two instances (Telegram allows one poller, and the second one fails). Create a separate bot for a development or test instance, and do not set a webhook for the bot. Messages in group chats are ignored.
 
-To disconnect, a person sends `/stop` to the bot or removes the channel in settings.
+To connect, a person opens **Settings → Notifications** and presses **Connect Telegram**; the button is hidden while the bot is off. To disconnect, they send `/stop` to the bot or remove the channel in settings. More in [Notifications](notifications.md#telegram).
 
 ## Operations
 
