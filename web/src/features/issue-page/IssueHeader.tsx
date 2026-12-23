@@ -1,8 +1,9 @@
-import { Copy, Link2, MoreHorizontal } from 'lucide-react'
+import { Bell, BellRing, Copy, Link2, MoreHorizontal } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
+import { useFollow } from '../inbox/inbox'
 import { useLastForeignChange } from '../../live/changes'
 import { liveLabel, whenLabel } from '../../live/label'
 import { Button } from '../../ui/Button'
@@ -36,8 +37,9 @@ function useTick(active: boolean): number {
 
 /** Breadcrumb (project › parent › issue), copy buttons and the ⋯ menu. */
 export function IssueHeader({ issue, readOnly, onCreateSubIssue, onMove, onDelete }: Props) {
-  const { t } = useTranslation(['issue', 'common'])
+  const { t } = useTranslation(['issue', 'common', 'notifications'])
   const toast = useToast()
+  const follow = useFollow(issue)
   const change = useLastForeignChange(issue.id)
   const tick = useTick(change !== undefined)
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
@@ -65,6 +67,16 @@ export function IssueHeader({ issue, readOnly, onCreateSubIssue, onMove, onDelet
         </span>
       )}
       <span className={s.grow} />
+      <Button
+        size="sm"
+        variant="ghost"
+        icon={issue.viewerSubscribed ? <BellRing size={14} aria-hidden /> : <Bell size={14} aria-hidden />}
+        title={t(issue.viewerSubscribed ? 'notifications:follow.followingHint' : 'notifications:follow.followHint')}
+        disabled={follow.isPending}
+        onClick={() => follow.mutate(!issue.viewerSubscribed)}
+      >
+        {t(issue.viewerSubscribed ? 'notifications:follow.following' : 'notifications:follow.follow')}
+      </Button>
       <Button size="sm" variant="ghost" icon={<Copy size={14} aria-hidden />} onClick={() => copy(issue.identifier)}>
         {t('copyId')}
       </Button>

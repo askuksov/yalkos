@@ -58,6 +58,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.badge {
+  flex: none;
+  min-inline-size: 18px;
+  padding-inline: 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: var(--font-size-small);
+  line-height: 18px;
+  text-align: center;
+}
 .section {
   margin-block-start: var(--space-3);
   padding-inline: var(--space-2);

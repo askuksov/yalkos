@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Cable, ChevronDown, ChevronRight, CircleUser, Compass, KeyRound, LogOut, Mail, Plus, Search, Tags, Users, Webhook } from 'lucide-react'
+import { Cable, ChevronDown, ChevronRight, CircleUser, Compass, Inbox, KeyRound, LogOut, Mail, Plus, Search, Tags, Users, Webhook } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { NavLink, useLocation, useNavigate } from 'react-router'
@@ -9,6 +9,7 @@ import { useIsAdmin, useProjects, useViewer } from '../api/hooks'
 import { LogoutMutation } from '../api/operations'
 import { startSession } from '../auth/session'
 import { usePalette } from '../features/command/palette'
+import { useInboxCount } from '../features/inbox/inbox'
 import { useCreateIssue } from '../features/issues/createIssue'
 import { ProjectIcon } from '../features/projects/ProjectIcon'
 import { compareNames } from '../i18n'
@@ -21,7 +22,7 @@ import s from './app.module.css'
 import { ThemeSwitch } from './ThemeSwitch'
 
 export function Sidebar() {
-  const { t } = useTranslation(['common', 'issues', 'command'])
+  const { t } = useTranslation(['common', 'issues', 'command', 'notifications'])
   const projects = useProjects()
   const isAdmin = useIsAdmin()
   const { pathname } = useLocation()
@@ -29,6 +30,7 @@ export function Sidebar() {
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const { openForPage } = useCreateIssue()
   const palette = usePalette()
+  const unread = useInboxCount().data ?? 0
 
   return (
     <aside className={s.sidebar}>
@@ -44,6 +46,11 @@ export function Sidebar() {
         <Kbd>C</Kbd>
       </button>
       <nav aria-label={t('nav.main')} className={s.nav}>
+        <NavLink to="/inbox" className={s.navLink} aria-label={unread > 0 ? t('notifications:nav.inboxUnread', { count: unread }) : undefined}>
+          <Inbox size={15} aria-hidden />
+          <span className={s.navLabel}>{t('notifications:nav.inbox')}</span>
+          {unread > 0 && <span className={s.badge} aria-hidden>{unread > 99 ? '99+' : unread}</span>}
+        </NavLink>
         <NavLink to="/my-issues" className={s.navLink}>
           <CircleUser size={15} aria-hidden />
           <span className={s.navLabel}>{t('nav.myIssues')}</span>

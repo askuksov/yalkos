@@ -1,6 +1,7 @@
 import { Navigate, type RouteObject } from 'react-router'
 
 import { RequireAuth } from '../auth/RequireAuth'
+import { InboxPage } from '../features/inbox/InboxPage'
 import { LabelsSettingsPage } from '../features/labels/LabelsSettingsPage'
 import { MilestonePage } from '../features/milestones/MilestonePage'
 import { MilestonesPage } from '../features/milestones/MilestonesPage'
@@ -45,6 +46,7 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <Navigate to="/my-issues" replace /> },
           { path: 'my-issues', element: <MyIssuesPage /> },
+          { path: 'inbox', element: <InboxPage /> },
           {
             path: 'p/:key',
             element: <ProjectRoute />,
