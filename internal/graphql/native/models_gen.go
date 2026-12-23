@@ -416,6 +416,14 @@ type StateTypeComparator struct {
 	Nin graphql.Omittable[[]StateType] `json:"nin,omitempty"`
 }
 
+// The instance's Telegram bot.
+type TelegramInfo struct {
+	// False when the instance has no bot; then Telegram cannot be connected.
+	Configured bool `json:"configured"`
+	// The bot's username, without @.
+	BotUsername *string `json:"botUsername,omitempty"`
+}
+
 type TestEmailResult struct {
 	Ok bool `json:"ok"`
 	// The address the test email went to: the current user's.

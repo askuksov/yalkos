@@ -6,6 +6,7 @@
     "INVITE_INVALID": "This invite link is invalid or has expired.",
     "RESET_LINK_INVALID": "This password reset link is invalid or has expired.",
     "EMAIL_NOT_CONFIGURED": "Email is not configured on this server.",
+    "TELEGRAM_NOT_CONFIGURED": "Telegram is not configured on this server.",
     "FORBIDDEN": "You do not have permission to do this.",
     "NOT_FOUND": "Not found.",
     "NETWORK_ERROR": "Could not reach the server. Check your connection.",

@@ -41,6 +41,9 @@ services:
       SMTP_PASSWORD: ""
       SMTP_PASSWORD_FILE: ""
       SMTP_FROM: Yalkos <yalkos@localhost>
+      # A bot polls from one place only: use a bot of your own here, not the production one.
+      TELEGRAM_BOT_TOKEN: ${YALKOS_TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_TOKEN_FILE: ${YALKOS_TELEGRAM_BOT_TOKEN_FILE:-}
     volumes:
       - type: bind
         source: ..

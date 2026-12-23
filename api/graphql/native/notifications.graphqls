@@ -123,3 +123,20 @@ extend type Mutation {
   "Sends a test message and waits for the answer."
   testNotificationChannel(id: ID!): ChannelTestResult!
 }
+
+"The instance's Telegram bot."
+type TelegramInfo {
+  "False when the instance has no bot; then Telegram cannot be connected."
+  configured: Boolean!
+  "The bot's username, without @."
+  botUsername: String
+}
+
+extend type Query {
+  telegram: TelegramInfo!
+}
+
+extend type Mutation {
+  "An address that opens the bot and connects the chat to the viewer: valid for 15 minutes, once. Needs a signed-in session. Fails with TELEGRAM_NOT_CONFIGURED when the instance has no bot."
+  createTelegramLink: String!
+}

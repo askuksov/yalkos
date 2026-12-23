@@ -343,6 +343,7 @@ type ComplexityRoot struct {
 		CreateNotificationChannel func(childComplexity int, input CreateNotificationChannelInput) int
 		CreateProject             func(childComplexity int, input CreateProjectInput) int
 		CreateState               func(childComplexity int, projectID string, input CreateStateInput) int
+		CreateTelegramLink        func(childComplexity int) int
 		CreateWebhook             func(childComplexity int, input CreateWebhookInput) int
 		DeleteAttachment          func(childComplexity int, id string) int
 		DeleteComment             func(childComplexity int, id string) int
@@ -488,6 +489,7 @@ type ComplexityRoot struct {
 		Project              func(childComplexity int, id string) int
 		Projects             func(childComplexity int, includeArchived *bool, first *int, after *string, last *int, before *string) int
 		SetupStatus          func(childComplexity int) int
+		Telegram             func(childComplexity int) int
 		Viewer               func(childComplexity int) int
 		Webhook              func(childComplexity int, id string) int
 		Webhooks             func(childComplexity int) int
@@ -506,6 +508,11 @@ type ComplexityRoot struct {
 		Position  func(childComplexity int) int
 		Project   func(childComplexity int) int
 		Type      func(childComplexity int) int
+	}
+
+	TelegramInfo struct {
+		BotUsername func(childComplexity int) int
+		Configured  func(childComplexity int) int
 	}
 
 	TestEmailResult struct {
@@ -682,6 +689,7 @@ type MutationResolver interface {
 	RenameNotificationChannel(ctx context.Context, id string, name string) (*NotificationChannel, error)
 	DeleteNotificationChannel(ctx context.Context, id string) (bool, error)
 	TestNotificationChannel(ctx context.Context, id string) (*ChannelTestResult, error)
+	CreateTelegramLink(ctx context.Context) (string, error)
 	CreateProject(ctx context.Context, input CreateProjectInput) (*Project, error)
 	UpdateProject(ctx context.Context, id string, input UpdateProjectInput) (*Project, error)
 	ArchiveProject(ctx context.Context, id string) (*Project, error)
@@ -729,6 +737,7 @@ type QueryResolver interface {
 	InboxUnreadCount(ctx context.Context) (int, error)
 	NotificationSettings(ctx context.Context) (*NotificationSettings, error)
 	NotificationChannels(ctx context.Context) ([]NotificationChannel, error)
+	Telegram(ctx context.Context) (*TelegramInfo, error)
 	Projects(ctx context.Context, includeArchived *bool, first *int, after *string, last *int, before *string) (*ProjectConnection, error)
 	Project(ctx context.Context, id string) (*Project, error)
 	Webhooks(ctx context.Context) ([]Webhook, error)
@@ -2054,6 +2063,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateState(childComplexity, args["projectId"].(string), args["input"].(CreateStateInput)), true
+	case "Mutation.createTelegramLink":
+		if e.ComplexityRoot.Mutation.CreateTelegramLink == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mutation.CreateTelegramLink(childComplexity), true
 	case "Mutation.createWebhook":
 		if e.ComplexityRoot.Mutation.CreateWebhook == nil {
 			break
@@ -3025,6 +3040,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.SetupStatus(childComplexity), true
+	case "Query.telegram":
+		if e.ComplexityRoot.Query.Telegram == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.Telegram(childComplexity), true
 	case "Query.viewer":
 		if e.ComplexityRoot.Query.Viewer == nil {
 			break
@@ -3104,6 +3125,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.State.Type(childComplexity), true
+
+	case "TelegramInfo.botUsername":
+		if e.ComplexityRoot.TelegramInfo.BotUsername == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TelegramInfo.BotUsername(childComplexity), true
+	case "TelegramInfo.configured":
+		if e.ComplexityRoot.TelegramInfo.Configured == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TelegramInfo.Configured(childComplexity), true
 
 	case "TestEmailResult.error":
 		if e.ComplexityRoot.TestEmailResult.Error == nil {
@@ -4181,6 +4215,23 @@ extend type Mutation {
   deleteNotificationChannel(id: ID!): Boolean!
   "Sends a test message and waits for the answer."
   testNotificationChannel(id: ID!): ChannelTestResult!
+}
+
+"The instance's Telegram bot."
+type TelegramInfo {
+  "False when the instance has no bot; then Telegram cannot be connected."
+  configured: Boolean!
+  "The bot's username, without @."
+  botUsername: String
+}
+
+extend type Query {
+  telegram: TelegramInfo!
+}
+
+extend type Mutation {
+  "An address that opens the bot and connects the chat to the viewer: valid for 15 minutes, once. Needs a signed-in session. Fails with TELEGRAM_NOT_CONFIGURED when the instance has no bot."
+  createTelegramLink: String!
 }
 `, BuiltIn: false},
 	{Name: "../../../api/graphql/native/pagination.graphqls", Input: `# Relay pagination shared by all connections.
@@ -5270,6 +5321,16 @@ func (ec *executionContext) childFields_State(ctx context.Context, field graphql
 		return ec.fieldContext_State_project(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type State", field.Name)
+}
+
+func (ec *executionContext) childFields_TelegramInfo(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "configured":
+		return ec.fieldContext_TelegramInfo_configured(ctx, field)
+	case "botUsername":
+		return ec.fieldContext_TelegramInfo_botUsername(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TelegramInfo", field.Name)
 }
 
 func (ec *executionContext) childFields_TestEmailResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -13745,6 +13806,29 @@ func (ec *executionContext) fieldContext_Mutation_testNotificationChannel(ctx co
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_createTelegramLink(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_createTelegramLink(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Mutation().CreateTelegramLink(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_createTelegramLink(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Mutation", field, true, true, "String")
+}
+
 func (ec *executionContext) _Mutation_createProject(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -16338,6 +16422,38 @@ func (ec *executionContext) fieldContext_Query_notificationChannels(_ context.Co
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_telegram(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_telegram(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().Telegram(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *TelegramInfo) graphql.Marshaler {
+			return ec.marshalNTelegramInfo2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐTelegramInfo(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_telegram(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TelegramInfo(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_projects(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -16792,6 +16908,52 @@ func (ec *executionContext) fieldContext_State_project(_ context.Context, field 
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _TelegramInfo_configured(ctx context.Context, field graphql.CollectedField, obj *TelegramInfo) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TelegramInfo_configured(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Configured, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TelegramInfo_configured(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TelegramInfo", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _TelegramInfo_botUsername(ctx context.Context, field graphql.CollectedField, obj *TelegramInfo) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TelegramInfo_botUsername(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.BotUsername, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TelegramInfo_botUsername(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TelegramInfo", field, false, false, "String")
 }
 
 func (ec *executionContext) _TestEmailResult_ok(ctx context.Context, field graphql.CollectedField, obj *TestEmailResult) (ret graphql.Marshaler) {
@@ -22961,6 +23123,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "createTelegramLink":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createTelegramLink(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "createProject":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_createProject(ctx, field)
@@ -23721,6 +23890,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_notificationChannels(ctx, field)
 				})
+		case "telegram":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_telegram(ctx, field)
+				})
 		case "projects":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -23861,6 +24036,44 @@ func (ec *executionContext) _State(ctx context.Context, sel ast.SelectionSet, ob
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._State_project(ctx, field, obj)
 				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var telegramInfoImplementors = []string{"TelegramInfo"}
+
+func (ec *executionContext) _TelegramInfo(ctx context.Context, sel ast.SelectionSet, obj *TelegramInfo) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, telegramInfoImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TelegramInfo")
+		case "configured":
+			out.Values[i] = ec._TelegramInfo_configured(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "botUsername":
+			out.Values[i] = ec._TelegramInfo_botUsername(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -25591,6 +25804,14 @@ func (ec *executionContext) marshalNString2string(ctx context.Context, sel ast.S
 		graphql.AddInvalidNullFromMarshaler(ctx, "String!")
 	}
 	return res
+}
+
+func (ec *executionContext) marshalNTelegramInfo2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐTelegramInfo(ctx context.Context, sel ast.SelectionSet, v *TelegramInfo) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "TelegramInfo!")
+		return graphql.Null
+	}
+	return ec._TelegramInfo(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNTestEmailResult2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐTestEmailResult(ctx context.Context, sel ast.SelectionSet, v *TestEmailResult) graphql.Marshaler {

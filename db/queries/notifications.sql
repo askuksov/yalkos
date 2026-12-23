@@ -183,3 +183,30 @@ UPDATE notification_channels SET last_success_at = @now WHERE id = @id;
 
 -- name: ChannelFailed :exec
 UPDATE notification_channels SET last_error_at = @now, last_error = @error WHERE id = @id;
+
+-- name: DeleteTelegramLinkCodes :exec
+-- Drops the person's earlier codes, and every code that has expired.
+DELETE FROM telegram_link_codes WHERE user_id = @user_id OR expires_at <= @now;
+
+-- name: InsertTelegramLinkCode :exec
+INSERT INTO telegram_link_codes (code_hash, user_id, expires_at) VALUES (@code_hash, @user_id, @expires_at);
+
+-- name: ConsumeTelegramLinkCode :one
+-- A code works once, until it expires.
+DELETE FROM telegram_link_codes WHERE code_hash = @code_hash AND expires_at > @now RETURNING user_id;
+
+-- name: TelegramChannelOfChat :one
+SELECT id FROM notification_channels
+WHERE user_id = @user_id AND kind = 'telegram' AND config->>'chat_id' = @chat_id::text;
+
+-- name: DeleteTelegramChannelsOfChat :many
+DELETE FROM notification_channels
+WHERE kind = 'telegram' AND config->>'chat_id' = @chat_id::text
+RETURNING id, user_id;
+
+-- name: TelegramOffset :one
+SELECT update_offset FROM telegram_state WHERE id = 1;
+
+-- name: SetTelegramOffset :exec
+INSERT INTO telegram_state (id, update_offset) VALUES (1, @update_offset)
+ON CONFLICT (id) DO UPDATE SET update_offset = EXCLUDED.update_offset;

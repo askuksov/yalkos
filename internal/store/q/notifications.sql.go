@@ -96,6 +96,23 @@ func (q *Queries) ChannelSucceeded(ctx context.Context, arg ChannelSucceededPara
 	return err
 }
 
+const consumeTelegramLinkCode = `-- name: ConsumeTelegramLinkCode :one
+DELETE FROM telegram_link_codes WHERE code_hash = $1 AND expires_at > $2 RETURNING user_id
+`
+
+type ConsumeTelegramLinkCodeParams struct {
+	CodeHash []byte
+	Now      time.Time
+}
+
+// A code works once, until it expires.
+func (q *Queries) ConsumeTelegramLinkCode(ctx context.Context, arg ConsumeTelegramLinkCodeParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, consumeTelegramLinkCode, arg.CodeHash, arg.Now)
+	var user_id uuid.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
 const countChannels = `-- name: CountChannels :one
 SELECT count(*) FROM notification_channels WHERE user_id = $1
 `
@@ -150,6 +167,52 @@ type DeleteNotificationPrefParams struct {
 
 func (q *Queries) DeleteNotificationPref(ctx context.Context, arg DeleteNotificationPrefParams) error {
 	_, err := q.db.Exec(ctx, deleteNotificationPref, arg.UserID, arg.Category, arg.Target)
+	return err
+}
+
+const deleteTelegramChannelsOfChat = `-- name: DeleteTelegramChannelsOfChat :many
+DELETE FROM notification_channels
+WHERE kind = 'telegram' AND config->>'chat_id' = $1::text
+RETURNING id, user_id
+`
+
+type DeleteTelegramChannelsOfChatRow struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) DeleteTelegramChannelsOfChat(ctx context.Context, chatID string) ([]DeleteTelegramChannelsOfChatRow, error) {
+	rows, err := q.db.Query(ctx, deleteTelegramChannelsOfChat, chatID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteTelegramChannelsOfChatRow
+	for rows.Next() {
+		var i DeleteTelegramChannelsOfChatRow
+		if err := rows.Scan(&i.ID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteTelegramLinkCodes = `-- name: DeleteTelegramLinkCodes :exec
+DELETE FROM telegram_link_codes WHERE user_id = $1 OR expires_at <= $2
+`
+
+type DeleteTelegramLinkCodesParams struct {
+	UserID uuid.UUID
+	Now    time.Time
+}
+
+// Drops the person's earlier codes, and every code that has expired.
+func (q *Queries) DeleteTelegramLinkCodes(ctx context.Context, arg DeleteTelegramLinkCodesParams) error {
+	_, err := q.db.Exec(ctx, deleteTelegramLinkCodes, arg.UserID, arg.Now)
 	return err
 }
 
@@ -429,6 +492,21 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.CreatedAt,
 		arg.DispatchedAt,
 	)
+	return err
+}
+
+const insertTelegramLinkCode = `-- name: InsertTelegramLinkCode :exec
+INSERT INTO telegram_link_codes (code_hash, user_id, expires_at) VALUES ($1, $2, $3)
+`
+
+type InsertTelegramLinkCodeParams struct {
+	CodeHash  []byte
+	UserID    uuid.UUID
+	ExpiresAt time.Time
+}
+
+func (q *Queries) InsertTelegramLinkCode(ctx context.Context, arg InsertTelegramLinkCodeParams) error {
+	_, err := q.db.Exec(ctx, insertTelegramLinkCode, arg.CodeHash, arg.UserID, arg.ExpiresAt)
 	return err
 }
 
@@ -718,6 +796,16 @@ func (q *Queries) RenameChannel(ctx context.Context, arg RenameChannelParams) (R
 	return i, err
 }
 
+const setTelegramOffset = `-- name: SetTelegramOffset :exec
+INSERT INTO telegram_state (id, update_offset) VALUES (1, $1)
+ON CONFLICT (id) DO UPDATE SET update_offset = EXCLUDED.update_offset
+`
+
+func (q *Queries) SetTelegramOffset(ctx context.Context, updateOffset int64) error {
+	_, err := q.db.Exec(ctx, setTelegramOffset, updateOffset)
+	return err
+}
+
 const subscribeToIssue = `-- name: SubscribeToIssue :exec
 INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
 SELECT $1, s.user_id, s.reason, true, $2, $2
@@ -743,6 +831,34 @@ func (q *Queries) SubscribeToIssue(ctx context.Context, arg SubscribeToIssuePara
 		arg.Reasons,
 	)
 	return err
+}
+
+const telegramChannelOfChat = `-- name: TelegramChannelOfChat :one
+SELECT id FROM notification_channels
+WHERE user_id = $1 AND kind = 'telegram' AND config->>'chat_id' = $2::text
+`
+
+type TelegramChannelOfChatParams struct {
+	UserID uuid.UUID
+	ChatID string
+}
+
+func (q *Queries) TelegramChannelOfChat(ctx context.Context, arg TelegramChannelOfChatParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, telegramChannelOfChat, arg.UserID, arg.ChatID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const telegramOffset = `-- name: TelegramOffset :one
+SELECT update_offset FROM telegram_state WHERE id = 1
+`
+
+func (q *Queries) TelegramOffset(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, telegramOffset)
+	var update_offset int64
+	err := row.Scan(&update_offset)
+	return update_offset, err
 }
 
 const unfollowIssue = `-- name: UnfollowIssue :execrows

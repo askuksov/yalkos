@@ -4,12 +4,17 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/askuksov/yalkos/internal/authn"
+	"github.com/askuksov/yalkos/internal/domain/notification"
+	"github.com/askuksov/yalkos/internal/graphql/native"
 )
 
 type gqlInboxItem struct {
@@ -518,5 +523,84 @@ func TestNativeNotificationChannelsNeedASession(t *testing.T) {
 	list := listChannels(t, api)
 	if len(list) != 1 || list[0].ID != id || list[0].Name != "Discord" {
 		t.Errorf("channels after the attempts = %+v", list)
+	}
+}
+
+// serverWithBot is a server whose notification service knows a bot of that
+// name; none when it is empty.
+func serverWithBot(t *testing.T, bot string) server {
+	t.Helper()
+	s := newServer(t)
+	deps := s.deps
+	deps.Notifications = notification.New(s.pool, notification.Options{Now: time.Now, BaseURL: "http://yalkos.test", TelegramBot: bot})
+	base, _ := url.Parse("http://yalkos.test")
+	srv := httptest.NewServer(authn.Middleware(s.svc, base, quiet)(native.NewHandler(deps)))
+	t.Cleanup(srv.Close)
+	s.url = srv.URL
+	return s
+}
+
+func TestNativeTelegramInfo(t *testing.T) {
+	const query = `{ telegram { configured botUsername } }`
+	type info struct {
+		Configured  bool    `json:"configured"`
+		BotUsername *string `json:"botUsername"`
+	}
+	var got info
+
+	off := serverWithBot(t, "")
+	ownerBrowser(t, off).do(query, nil).decode(t, "telegram", &got)
+	if got.Configured || got.BotUsername != nil {
+		t.Errorf("without a bot: %+v", got)
+	}
+
+	on := serverWithBot(t, "yalkos_bot")
+	owner := ownerBrowser(t, on)
+	owner.do(query, nil).decode(t, "telegram", &got)
+	if !got.Configured || got.BotUsername == nil || *got.BotUsername != "yalkos_bot" {
+		t.Errorf("with a bot: %+v", got)
+	}
+	// An API key may ask whether the bot is there.
+	key := owner.do(`mutation { createApiKey(name: "bot") { key } }`, nil).str(t, "createApiKey", "key")
+	on.apiClient(t, key).do(query, nil).decode(t, "telegram", &got)
+	if !got.Configured {
+		t.Errorf("with an API key: %+v", got)
+	}
+	if r := on.browser(t).do(query, nil); r.code() != "AUTHENTICATION_ERROR" {
+		t.Errorf("anonymous: %s", r.raw)
+	}
+}
+
+func TestNativeCreateTelegramLink(t *testing.T) {
+	s := serverWithBot(t, "yalkos_bot")
+	owner := ownerBrowser(t, s)
+	viewer := userBrowser(t, s, owner, "MEMBER")
+
+	var link string
+	viewer.do(`mutation { createTelegramLink }`, nil).decode(t, "createTelegramLink", &link)
+	code, ok := strings.CutPrefix(link, "https://t.me/yalkos_bot?start=")
+	if !ok || len(code) < 20 {
+		t.Fatalf("link = %q", link)
+	}
+	var n int
+	if err := s.pool.QueryRow(context.Background(), `SELECT count(*) FROM telegram_link_codes WHERE user_id = $1 AND expires_at > now()`, viewerID(t, viewer)).Scan(&n); err != nil || n != 1 {
+		t.Errorf("%d codes stored, err %v", n, err)
+	}
+
+	// A leaked API key does not link a chat.
+	key := viewer.do(`mutation { createApiKey(name: "bot") { key } }`, nil).str(t, "createApiKey", "key")
+	if r := s.apiClient(t, key).do(`mutation { createTelegramLink }`, nil); r.code() != "FORBIDDEN" || !strings.Contains(r.Errors[0].Message, "signed-in session") {
+		t.Errorf("with an API key: %s", r.raw)
+	}
+	if err := s.pool.QueryRow(context.Background(), `SELECT count(*) FROM telegram_link_codes`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("%d codes stored after the attempt, want 1", n)
+	}
+}
+
+func TestNativeCreateTelegramLinkWithoutBot(t *testing.T) {
+	s := serverWithBot(t, "")
+	r := ownerBrowser(t, s).do(`mutation { createTelegramLink }`, nil)
+	if r.code() != "TELEGRAM_NOT_CONFIGURED" || r.Errors[0].Message != "Telegram is not configured on this server." {
+		t.Errorf("%s", r.raw)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/email"
 	"github.com/askuksov/yalkos/internal/domain/kit"
+	"github.com/askuksov/yalkos/internal/domain/notification"
 )
 
 // CodeInternal marks errors whose details must stay in server logs.
@@ -78,6 +79,8 @@ func From(ctx context.Context, err error) *gqlerror.Error {
 		return newErr(ctx, "This invite link is invalid or has expired.", "INVITE_INVALID", "invalid input", true)
 	case errors.Is(err, account.ErrResetInvalid):
 		return newErr(ctx, "This password reset link is invalid or has expired.", "RESET_LINK_INVALID", "invalid input", true)
+	case errors.Is(err, notification.ErrTelegramOff):
+		return newErr(ctx, "Telegram is not configured on this server.", "TELEGRAM_NOT_CONFIGURED", "invalid input", true)
 	case errors.Is(err, account.ErrEmailOff), errors.Is(err, email.ErrOff):
 		return newErr(ctx, "Email is not configured on this server.", "EMAIL_NOT_CONFIGURED", "invalid input", true)
 	default:

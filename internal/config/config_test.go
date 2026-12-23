@@ -377,3 +377,67 @@ func TestLoadSMTP(t *testing.T) {
 		})
 	}
 }
+
+func TestTelegramToken(t *testing.T) {
+	cfg, err := Load(env(map[string]string{"DATABASE_URL": "postgres://x"}))
+	if err != nil || cfg.TelegramBotToken != "" {
+		t.Fatalf("token = %q, err %v, want the bot off", cfg.TelegramBotToken, err)
+	}
+	cfg, err = Load(env(map[string]string{"DATABASE_URL": "postgres://x", "TELEGRAM_BOT_TOKEN": "123:abc"}))
+	if err != nil || cfg.TelegramBotToken != "123:abc" {
+		t.Fatalf("token = %q, err %v", cfg.TelegramBotToken, err)
+	}
+}
+
+func TestTelegramTokenFile(t *testing.T) {
+	prev := readFile
+	t.Cleanup(func() { readFile = prev })
+	readFile = func(name string) ([]byte, error) {
+		switch name {
+		case "/run/secrets/token":
+			return []byte("123:abc\n"), nil
+		case "/run/secrets/crlf":
+			return []byte("123:abc\r\n"), nil
+		case "/run/secrets/two":
+			return []byte("123:abc\n\n"), nil
+		case "/run/secrets/empty":
+			return []byte("\n"), nil
+		}
+		return nil, errors.New("open " + name + ": no such file or directory")
+	}
+	for _, tc := range []struct{ file, want, err string }{
+		{file: "/run/secrets/token", want: "123:abc"},
+		{file: "/run/secrets/crlf", want: "123:abc"},
+		{file: "/run/secrets/two", want: "123:abc\n"},
+		{file: "/run/secrets/empty", err: "TELEGRAM_BOT_TOKEN_FILE: the file is empty"},
+		{file: "/run/secrets/missing", err: "TELEGRAM_BOT_TOKEN_FILE: open /run/secrets/missing"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			cfg, err := Load(env(map[string]string{"DATABASE_URL": "postgres://x", "TELEGRAM_BOT_TOKEN_FILE": tc.file}))
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("err = %v, want containing %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil || cfg.TelegramBotToken != tc.want {
+				t.Errorf("token = %q, err %v, want %q", cfg.TelegramBotToken, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestTelegramTokenAndFileConflict(t *testing.T) {
+	prev := readFile
+	t.Cleanup(func() { readFile = prev })
+	readFile = func(string) ([]byte, error) { return []byte("123:abc"), nil }
+	_, err := Load(env(map[string]string{
+		"DATABASE_URL": "postgres://x", "TELEGRAM_BOT_TOKEN": "123:abc", "TELEGRAM_BOT_TOKEN_FILE": "/run/secrets/token",
+	}))
+	if err == nil || err.Error() != "set TELEGRAM_BOT_TOKEN or TELEGRAM_BOT_TOKEN_FILE, not both" {
+		t.Fatalf("err = %v", err)
+	}
+	if err != nil && strings.Contains(err.Error(), "123:abc") {
+		t.Errorf("the error shows the token: %v", err)
+	}
+}

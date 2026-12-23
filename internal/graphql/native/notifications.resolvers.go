@@ -150,6 +150,17 @@ func (r *mutationResolver) TestNotificationChannel(ctx context.Context, id strin
 	return out, nil
 }
 
+// CreateTelegramLink is the resolver for the createTelegramLink field.
+func (r *mutationResolver) CreateTelegramLink(ctx context.Context) (string, error) {
+	// A link connects a chat that will receive the viewer's notifications, so
+	// an API key, which may have leaked, does not make one.
+	a, err := sessionActor(ctx)
+	if err != nil {
+		return "", err
+	}
+	return r.Notifications.CreateTelegramLink(ctx, a.User.ID)
+}
+
 // Actor is the resolver for the actor field.
 func (r *notificationResolver) Actor(ctx context.Context, obj *Notification) (*User, error) {
 	return r.user(ctx, obj.actorID)
@@ -209,6 +220,18 @@ func (r *queryResolver) NotificationChannels(ctx context.Context) ([]Notificatio
 		out[i] = *channelOut(ch)
 	}
 	return out, nil
+}
+
+// Telegram is the resolver for the telegram field.
+func (r *queryResolver) Telegram(ctx context.Context) (*TelegramInfo, error) {
+	if _, err := actor(ctx); err != nil {
+		return nil, err
+	}
+	bot := r.Notifications.TelegramBot()
+	if bot == "" {
+		return &TelegramInfo{}, nil
+	}
+	return &TelegramInfo{Configured: true, BotUsername: &bot}, nil
 }
 
 // InboxItem returns InboxItemResolver implementation.
