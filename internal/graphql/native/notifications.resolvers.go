@@ -74,6 +74,82 @@ func (r *mutationResolver) SetNotificationPref(ctx context.Context, category Not
 	return notificationPrefOut(p), nil
 }
 
+// CreateNotificationChannel is the resolver for the createNotificationChannel field.
+// Channels are managed from a signed-in session only: a leaked API key must not
+// be able to plant a channel that outlives it.
+func (r *mutationResolver) CreateNotificationChannel(ctx context.Context, input CreateNotificationChannelInput) (*CreatedNotificationChannel, error) {
+	a, err := sessionActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ch, secret, err := r.Notifications.CreateChannel(ctx, a.User.ID, notification.ChannelInput{
+		Kind: channelKindIn(input.Kind), Name: stringOf(input.Name), URL: stringOf(input.URL),
+		Server: stringOf(input.Server), Topic: stringOf(input.Topic), Token: stringOf(input.Token),
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := &CreatedNotificationChannel{Channel: channelOut(ch)}
+	if secret != "" {
+		out.Secret = &secret
+	}
+	return out, nil
+}
+
+// RenameNotificationChannel is the resolver for the renameNotificationChannel field.
+func (r *mutationResolver) RenameNotificationChannel(ctx context.Context, id string, name string) (*NotificationChannel, error) {
+	a, err := sessionActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cid, err := parseID("id", id)
+	if err != nil {
+		return nil, err
+	}
+	ch, err := r.Notifications.RenameChannel(ctx, a.User.ID, cid, name)
+	if err != nil {
+		return nil, err
+	}
+	return channelOut(ch), nil
+}
+
+// DeleteNotificationChannel is the resolver for the deleteNotificationChannel field.
+func (r *mutationResolver) DeleteNotificationChannel(ctx context.Context, id string) (bool, error) {
+	a, err := sessionActor(ctx)
+	if err != nil {
+		return false, err
+	}
+	cid, err := parseID("id", id)
+	if err != nil {
+		return false, err
+	}
+	if err := r.Notifications.DeleteChannel(ctx, a.User.ID, cid); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// TestNotificationChannel is the resolver for the testNotificationChannel field.
+func (r *mutationResolver) TestNotificationChannel(ctx context.Context, id string) (*ChannelTestResult, error) {
+	a, err := sessionActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cid, err := parseID("id", id)
+	if err != nil {
+		return nil, err
+	}
+	res, err := r.Notifications.TestChannel(ctx, a.User.ID, cid)
+	if err != nil {
+		return nil, err
+	}
+	out := &ChannelTestResult{Ok: res.OK}
+	if res.Error != "" {
+		out.Error = &res.Error
+	}
+	return out, nil
+}
+
 // Actor is the resolver for the actor field.
 func (r *notificationResolver) Actor(ctx context.Context, obj *Notification) (*User, error) {
 	return r.user(ctx, obj.actorID)
@@ -114,6 +190,23 @@ func (r *queryResolver) NotificationSettings(ctx context.Context) (*Notification
 	out := &NotificationSettings{EmailAvailable: st.EmailAvailable, Prefs: make([]NotificationPref, 0, len(st.Prefs))}
 	for _, p := range st.Prefs {
 		out.Prefs = append(out.Prefs, *notificationPrefOut(p))
+	}
+	return out, nil
+}
+
+// NotificationChannels is the resolver for the notificationChannels field.
+func (r *queryResolver) NotificationChannels(ctx context.Context) ([]NotificationChannel, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := r.Notifications.Channels(ctx, a.User.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]NotificationChannel, len(list))
+	for i, ch := range list {
+		out[i] = *channelOut(ch)
 	}
 	return out, nil
 }

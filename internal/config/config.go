@@ -76,6 +76,11 @@ type Config struct {
 	// (WEBHOOK_ALLOW_PRIVATE: true|false, default true). Link-local and
 	// metadata addresses are blocked either way.
 	WebhookAllowPrivate bool
+	// NotificationAllowPrivate lets people's notification channels (Discord,
+	// ntfy, Slack-compatible and generic webhooks) target loopback and private
+	// networks (NOTIFICATION_ALLOW_PRIVATE: true|false, default false). Unlike
+	// webhooks, channels are set up by every member, so the default is closed.
+	NotificationAllowPrivate bool
 	// TrustedProxies lists the addresses and CIDR ranges of reverse proxies whose
 	// X-Forwarded-For header is believed (TRUSTED_PROXIES, comma-separated, default
 	// empty: the header is ignored). A bare address means a single host; host bits
@@ -135,6 +140,13 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.WebhookAllowPrivate = false
 	default:
 		return Config{}, errors.New("WEBHOOK_ALLOW_PRIVATE must be true or false")
+	}
+	switch v := getenv("NOTIFICATION_ALLOW_PRIVATE"); v {
+	case "", "false":
+	case "true":
+		cfg.NotificationAllowPrivate = true
+	default:
+		return Config{}, errors.New("NOTIFICATION_ALLOW_PRIVATE must be true or false")
 	}
 	if v := getenv("TRUSTED_PROXIES"); v != "" {
 		cfg.TrustedProxies, err = parseTrustedProxies(v)

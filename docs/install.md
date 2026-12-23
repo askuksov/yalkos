@@ -311,6 +311,7 @@ Settings go into `.env`, next to the compose file. The compose file passes them 
 | `YALKOS_MAX_UPLOAD_MB` | empty (app default) | Passed as `MAX_UPLOAD_MB` |
 | `YALKOS_API_RATE_LIMIT` | empty (app default) | Passed as `API_RATE_LIMIT` |
 | `YALKOS_WEBHOOK_ALLOW_PRIVATE` | empty (app default) | Passed as `WEBHOOK_ALLOW_PRIVATE` |
+| `YALKOS_NOTIFICATION_ALLOW_PRIVATE` | `false` | Passed as `NOTIFICATION_ALLOW_PRIVATE` |
 | `YALKOS_TRUSTED_PROXIES` | empty (app default) | Passed as `TRUSTED_PROXIES` |
 | `YALKOS_SMTP_HOST` | empty (email off) | Passed as `SMTP_HOST` |
 | `YALKOS_SMTP_PORT` | empty (app default) | Passed as `SMTP_PORT` |
@@ -334,6 +335,7 @@ The app reads these from its environment. In the compose setup `DATABASE_URL` an
 | `MAX_UPLOAD_MB` | `25` | Largest file to upload, 1 to 1024 |
 | `API_RATE_LIMIT` | `5000` | API key requests per hour and user on every endpoint, 0 to 1000000; `0` turns the limit off |
 | `WEBHOOK_ALLOW_PRIVATE` | `true` | `false` blocks webhook destinations on loopback and private networks; link-local and cloud metadata addresses are always blocked |
+| `NOTIFICATION_ALLOW_PRIVATE` | `false` | `true` lets people's notification channels (Discord, ntfy, Slack-compatible and generic webhooks) point at loopback and private networks, for example a self-hosted ntfy on the LAN; link-local and cloud metadata addresses are always blocked |
 | `TRUSTED_PROXIES` | empty | Comma-separated IP addresses and CIDR ranges (IPv4 or IPv6) of the reverse proxy; the app reads `X-Forwarded-For` only from these peers and takes its rightmost entry as the client address. Empty ignores the header. An invalid item stops the start with `TRUSTED_PROXIES: "<item>" is not an IP address or CIDR range`. See [Domain and HTTPS](#domain-and-https) |
 | `SMTP_HOST` | empty | Mail server name. Empty turns email off; see [Email](#email) |
 | `SMTP_PORT` | `587` (`465` with `SMTP_TLS=tls`, `25` with `none`) | Mail server port, 1 to 65535 |

@@ -160,6 +160,40 @@ func TestLoadWebhookAllowPrivate(t *testing.T) {
 	}
 }
 
+func TestLoadNotificationAllowPrivate(t *testing.T) {
+	load := func(v string, set bool) (Config, error) {
+		m := map[string]string{"DATABASE_URL": "postgres://x"}
+		if set {
+			m["NOTIFICATION_ALLOW_PRIVATE"] = v
+		}
+		return Load(env(m))
+	}
+	for _, tc := range []struct {
+		name string
+		val  string
+		set  bool
+		want bool
+	}{
+		{"unset", "", false, false},
+		{"empty", "", true, false},
+		{"true", "true", true, true},
+		{"false", "false", true, false},
+	} {
+		cfg, err := load(tc.val, tc.set)
+		if err != nil {
+			t.Fatalf("%s: Load: %v", tc.name, err)
+		}
+		if cfg.NotificationAllowPrivate != tc.want {
+			t.Errorf("%s: NotificationAllowPrivate = %v, want %v", tc.name, cfg.NotificationAllowPrivate, tc.want)
+		}
+	}
+	for _, bad := range []string{"yes", "1", "TRUE"} {
+		if _, err := load(bad, true); err == nil || !strings.Contains(err.Error(), "NOTIFICATION_ALLOW_PRIVATE must be true or false") {
+			t.Errorf("%q: err = %v, want NOTIFICATION_ALLOW_PRIVATE must be true or false", bad, err)
+		}
+	}
+}
+
 func TestTrustedProxies(t *testing.T) {
 	load := func(v string) (Config, error) {
 		return Load(env(map[string]string{"DATABASE_URL": "postgres://x", "TRUSTED_PROXIES": v}))

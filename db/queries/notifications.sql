@@ -146,3 +146,40 @@ ON CONFLICT (user_id, category, target) DO UPDATE SET enabled = EXCLUDED.enabled
 
 -- name: DeleteNotificationPref :exec
 DELETE FROM notification_prefs WHERE user_id = @user_id AND category = @category AND target = @target;
+
+-- name: LockUserChannels :exec
+-- Serializes the changes of one person's channel list, so that the limit holds.
+SELECT pg_advisory_xact_lock(hashtextextended('notification_channels:' || @user_id::text, 0));
+
+-- name: ListChannels :many
+SELECT id, kind, name, config, last_success_at, last_error_at, last_error, created_at
+FROM notification_channels WHERE user_id = @user_id ORDER BY created_at, id;
+
+-- name: GetChannel :one
+SELECT id, kind, name, config, last_success_at, last_error_at, last_error, created_at
+FROM notification_channels WHERE id = @id AND user_id = @user_id;
+
+-- name: CountChannels :one
+SELECT count(*) FROM notification_channels WHERE user_id = @user_id;
+
+-- name: InsertChannel :one
+INSERT INTO notification_channels (user_id, kind, name, config, created_at, updated_at)
+VALUES (@user_id, @kind, @name, @config, @now, @now)
+RETURNING id, kind, name, config, last_success_at, last_error_at, last_error, created_at;
+
+-- name: RenameChannel :one
+UPDATE notification_channels SET name = @name, updated_at = @now
+WHERE id = @id AND user_id = @user_id
+RETURNING id, kind, name, config, last_success_at, last_error_at, last_error, created_at;
+
+-- name: DeleteChannel :execrows
+DELETE FROM notification_channels WHERE id = @id AND user_id = @user_id;
+
+-- name: DeleteChannelPrefs :exec
+DELETE FROM notification_prefs WHERE user_id = @user_id AND target = @target;
+
+-- name: ChannelSucceeded :exec
+UPDATE notification_channels SET last_success_at = @now WHERE id = @id;
+
+-- name: ChannelFailed :exec
+UPDATE notification_channels SET last_error_at = @now, last_error = @error WHERE id = @id;

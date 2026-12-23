@@ -67,6 +67,77 @@ func (q *Queries) BackfillIssueSubscriptions(ctx context.Context, projectID uuid
 	return err
 }
 
+const channelFailed = `-- name: ChannelFailed :exec
+UPDATE notification_channels SET last_error_at = $1, last_error = $2 WHERE id = $3
+`
+
+type ChannelFailedParams struct {
+	Now   *time.Time
+	Error *string
+	ID    uuid.UUID
+}
+
+func (q *Queries) ChannelFailed(ctx context.Context, arg ChannelFailedParams) error {
+	_, err := q.db.Exec(ctx, channelFailed, arg.Now, arg.Error, arg.ID)
+	return err
+}
+
+const channelSucceeded = `-- name: ChannelSucceeded :exec
+UPDATE notification_channels SET last_success_at = $1 WHERE id = $2
+`
+
+type ChannelSucceededParams struct {
+	Now *time.Time
+	ID  uuid.UUID
+}
+
+func (q *Queries) ChannelSucceeded(ctx context.Context, arg ChannelSucceededParams) error {
+	_, err := q.db.Exec(ctx, channelSucceeded, arg.Now, arg.ID)
+	return err
+}
+
+const countChannels = `-- name: CountChannels :one
+SELECT count(*) FROM notification_channels WHERE user_id = $1
+`
+
+func (q *Queries) CountChannels(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countChannels, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteChannel = `-- name: DeleteChannel :execrows
+DELETE FROM notification_channels WHERE id = $1 AND user_id = $2
+`
+
+type DeleteChannelParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) DeleteChannel(ctx context.Context, arg DeleteChannelParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteChannel, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteChannelPrefs = `-- name: DeleteChannelPrefs :exec
+DELETE FROM notification_prefs WHERE user_id = $1 AND target = $2
+`
+
+type DeleteChannelPrefsParams struct {
+	UserID uuid.UUID
+	Target string
+}
+
+func (q *Queries) DeleteChannelPrefs(ctx context.Context, arg DeleteChannelPrefsParams) error {
+	_, err := q.db.Exec(ctx, deleteChannelPrefs, arg.UserID, arg.Target)
+	return err
+}
+
 const deleteNotificationPref = `-- name: DeleteNotificationPref :exec
 DELETE FROM notification_prefs WHERE user_id = $1 AND category = $2 AND target = $3
 `
@@ -134,6 +205,43 @@ func (q *Queries) FollowedIssues(ctx context.Context, arg FollowedIssuesParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const getChannel = `-- name: GetChannel :one
+SELECT id, kind, name, config, last_success_at, last_error_at, last_error, created_at
+FROM notification_channels WHERE id = $1 AND user_id = $2
+`
+
+type GetChannelParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+type GetChannelRow struct {
+	ID            uuid.UUID
+	Kind          string
+	Name          string
+	Config        []byte
+	LastSuccessAt *time.Time
+	LastErrorAt   *time.Time
+	LastError     *string
+	CreatedAt     time.Time
+}
+
+func (q *Queries) GetChannel(ctx context.Context, arg GetChannelParams) (GetChannelRow, error) {
+	row := q.db.QueryRow(ctx, getChannel, arg.ID, arg.UserID)
+	var i GetChannelRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Name,
+		&i.Config,
+		&i.LastSuccessAt,
+		&i.LastErrorAt,
+		&i.LastError,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const inboxPage = `-- name: InboxPage :many
@@ -245,6 +353,53 @@ func (q *Queries) InboxUnreadCount(ctx context.Context, arg InboxUnreadCountPara
 	return count, err
 }
 
+const insertChannel = `-- name: InsertChannel :one
+INSERT INTO notification_channels (user_id, kind, name, config, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $5)
+RETURNING id, kind, name, config, last_success_at, last_error_at, last_error, created_at
+`
+
+type InsertChannelParams struct {
+	UserID uuid.UUID
+	Kind   string
+	Name   string
+	Config []byte
+	Now    time.Time
+}
+
+type InsertChannelRow struct {
+	ID            uuid.UUID
+	Kind          string
+	Name          string
+	Config        []byte
+	LastSuccessAt *time.Time
+	LastErrorAt   *time.Time
+	LastError     *string
+	CreatedAt     time.Time
+}
+
+func (q *Queries) InsertChannel(ctx context.Context, arg InsertChannelParams) (InsertChannelRow, error) {
+	row := q.db.QueryRow(ctx, insertChannel,
+		arg.UserID,
+		arg.Kind,
+		arg.Name,
+		arg.Config,
+		arg.Now,
+	)
+	var i InsertChannelRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Name,
+		&i.Config,
+		&i.LastSuccessAt,
+		&i.LastErrorAt,
+		&i.LastError,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertNotification = `-- name: InsertNotification :exec
 INSERT INTO notifications (user_id, issue_id, comment_id, kind, actor_id, via, data, created_at, dispatched_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
@@ -300,6 +455,61 @@ func (q *Queries) IssueFollowers(ctx context.Context, issueID uuid.UUID) ([]uuid
 		return nil, err
 	}
 	return items, nil
+}
+
+const listChannels = `-- name: ListChannels :many
+SELECT id, kind, name, config, last_success_at, last_error_at, last_error, created_at
+FROM notification_channels WHERE user_id = $1 ORDER BY created_at, id
+`
+
+type ListChannelsRow struct {
+	ID            uuid.UUID
+	Kind          string
+	Name          string
+	Config        []byte
+	LastSuccessAt *time.Time
+	LastErrorAt   *time.Time
+	LastError     *string
+	CreatedAt     time.Time
+}
+
+func (q *Queries) ListChannels(ctx context.Context, userID uuid.UUID) ([]ListChannelsRow, error) {
+	rows, err := q.db.Query(ctx, listChannels, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChannelsRow
+	for rows.Next() {
+		var i ListChannelsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Name,
+			&i.Config,
+			&i.LastSuccessAt,
+			&i.LastErrorAt,
+			&i.LastError,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockUserChannels = `-- name: LockUserChannels :exec
+SELECT pg_advisory_xact_lock(hashtextextended('notification_channels:' || $1::text, 0))
+`
+
+// Serializes the changes of one person's channel list, so that the limit holds.
+func (q *Queries) LockUserChannels(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, lockUserChannels, userID)
+	return err
 }
 
 const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :exec
@@ -460,6 +670,51 @@ func (q *Queries) NotifyIssue(ctx context.Context, id uuid.UUID) (NotifyIssueRow
 	row := q.db.QueryRow(ctx, notifyIssue, id)
 	var i NotifyIssueRow
 	err := row.Scan(&i.CreatorID, &i.AssigneeID, &i.Description)
+	return i, err
+}
+
+const renameChannel = `-- name: RenameChannel :one
+UPDATE notification_channels SET name = $1, updated_at = $2
+WHERE id = $3 AND user_id = $4
+RETURNING id, kind, name, config, last_success_at, last_error_at, last_error, created_at
+`
+
+type RenameChannelParams struct {
+	Name   string
+	Now    time.Time
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+type RenameChannelRow struct {
+	ID            uuid.UUID
+	Kind          string
+	Name          string
+	Config        []byte
+	LastSuccessAt *time.Time
+	LastErrorAt   *time.Time
+	LastError     *string
+	CreatedAt     time.Time
+}
+
+func (q *Queries) RenameChannel(ctx context.Context, arg RenameChannelParams) (RenameChannelRow, error) {
+	row := q.db.QueryRow(ctx, renameChannel,
+		arg.Name,
+		arg.Now,
+		arg.ID,
+		arg.UserID,
+	)
+	var i RenameChannelRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Name,
+		&i.Config,
+		&i.LastSuccessAt,
+		&i.LastErrorAt,
+		&i.LastError,
+		&i.CreatedAt,
+	)
 	return i, err
 }
 

@@ -31,6 +31,11 @@ type APIKey struct {
 	LastUsedAt    *time.Time `json:"lastUsedAt,omitempty"`
 }
 
+type ChannelTestResult struct {
+	Ok    bool    `json:"ok"`
+	Error *string `json:"error,omitempty"`
+}
+
 type CommentConnection struct {
 	Nodes    []Comment     `json:"nodes"`
 	Edges    []CommentEdge `json:"edges"`
@@ -83,6 +88,20 @@ type CreateMilestoneInput struct {
 	LeadID      graphql.Omittable[*string] `json:"leadId,omitempty"`
 }
 
+// What a channel needs depends on its kind. Telegram channels are made by the bot, not here.
+type CreateNotificationChannelInput struct {
+	Kind NotificationChannelKind `json:"kind"`
+	// Shown in settings; the kind's name when left out.
+	Name graphql.Omittable[*string] `json:"name,omitempty"`
+	// The webhook address of Discord, Slack-compatible and generic webhook channels.
+	URL graphql.Omittable[*string] `json:"url,omitempty"`
+	// The ntfy server; https://ntfy.sh when left out.
+	Server graphql.Omittable[*string] `json:"server,omitempty"`
+	Topic  graphql.Omittable[*string] `json:"topic,omitempty"`
+	// The ntfy access token, if the topic needs one.
+	Token graphql.Omittable[*string] `json:"token,omitempty"`
+}
+
 type CreateProjectInput struct {
 	Key         string                     `json:"key"`
 	Name        string                     `json:"name"`
@@ -118,6 +137,12 @@ type CreatedInvite struct {
 	URL    string  `json:"url"`
 	// True when an email with the link was queued to the invite address.
 	EmailQueued bool `json:"emailQueued"`
+}
+
+type CreatedNotificationChannel struct {
+	Channel *NotificationChannel `json:"channel"`
+	// The signing secret of a webhook channel. Shown once.
+	Secret *string `json:"secret,omitempty"`
 }
 
 type DateComparator struct {
@@ -316,6 +341,19 @@ type Limits struct {
 }
 
 type Mutation struct {
+}
+
+// One of the viewer's own places to receive notifications. Addresses and secrets are never shown.
+type NotificationChannel struct {
+	ID   string                  `json:"id"`
+	Kind NotificationChannelKind `json:"kind"`
+	Name string                  `json:"name"`
+	// Where it points, without anything secret: discord.com/api/webhooks/…, ntfy.sh/topic, @username.
+	Target        string     `json:"target"`
+	LastSuccessAt *time.Time `json:"lastSuccessAt,omitempty"`
+	LastErrorAt   *time.Time `json:"lastErrorAt,omitempty"`
+	LastError     *string    `json:"lastError,omitempty"`
+	CreatedAt     time.Time  `json:"createdAt"`
 }
 
 type NotificationPref struct {
@@ -1026,6 +1064,67 @@ func (e *NotificationCategory) UnmarshalJSON(b []byte) error {
 }
 
 func (e NotificationCategory) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+type NotificationChannelKind string
+
+const (
+	NotificationChannelKindTelegram NotificationChannelKind = "TELEGRAM"
+	NotificationChannelKindDiscord  NotificationChannelKind = "DISCORD"
+	NotificationChannelKindNtfy     NotificationChannelKind = "NTFY"
+	NotificationChannelKindSLACk    NotificationChannelKind = "SLACK"
+	NotificationChannelKindWebhook  NotificationChannelKind = "WEBHOOK"
+)
+
+var AllNotificationChannelKind = []NotificationChannelKind{
+	NotificationChannelKindTelegram,
+	NotificationChannelKindDiscord,
+	NotificationChannelKindNtfy,
+	NotificationChannelKindSLACk,
+	NotificationChannelKindWebhook,
+}
+
+func (e NotificationChannelKind) IsValid() bool {
+	switch e {
+	case NotificationChannelKindTelegram, NotificationChannelKindDiscord, NotificationChannelKindNtfy, NotificationChannelKindSLACk, NotificationChannelKindWebhook:
+		return true
+	}
+	return false
+}
+
+func (e NotificationChannelKind) String() string {
+	return string(e)
+}
+
+func (e *NotificationChannelKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = NotificationChannelKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid NotificationChannelKind", str)
+	}
+	return nil
+}
+
+func (e NotificationChannelKind) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *NotificationChannelKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e NotificationChannelKind) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil
