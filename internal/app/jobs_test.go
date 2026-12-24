@@ -32,9 +32,11 @@ func TestJobClientRescuesEveryKind(t *testing.T) {
 		email.KindSend:             email.QueueEmail,
 		"kind_without_worker_test": "nobody",
 	}
-	// Attempt 10 of 25: River's next retry is hours away, so no worker runs
-	// a rescued job (the workers have no services here). An hour since the
-	// attempt is past every worker's timeout and the rescue threshold.
+	// The next retry of a rescued job is hours away, so no worker runs it
+	// (the workers have no services here): River's default retry policy puts
+	// attempt 10 hours ahead, and the delivery and email workers, which pick
+	// their own retry time, wait a day. An hour since the attempt is past
+	// every worker's timeout and the rescue threshold.
 	for kind, queue := range kinds {
 		if _, err := pool.Exec(ctx, `INSERT INTO river_job (args, attempt, attempted_at, attempted_by, kind,
 			max_attempts, queue, state) VALUES ('{}', 10, now() - interval '1 hour', ARRAY['killed-client'], $1, 25, $2, 'running')`,
@@ -44,8 +46,11 @@ func TestJobClientRescuesEveryKind(t *testing.T) {
 	}
 	// Email is off: its jobs must still be rescued.
 	c, err := newJobClient(pool, jobWorkers{
-		delivery: &delivery.Worker{}, batch: &notification.BatchWorker{}, channel: &notification.ChannelWorker{},
-		git: &gitlink.Worker{}, email: &email.Worker{},
+		delivery: &delivery.Worker{Delays: []time.Duration{24 * time.Hour}},
+		batch:    &notification.BatchWorker{},
+		channel:  &notification.ChannelWorker{},
+		git:      &gitlink.Worker{},
+		email:    &email.Worker{Delays: []time.Duration{24 * time.Hour}},
 	}, false, true)
 	if err != nil {
 		t.Fatal(err)
