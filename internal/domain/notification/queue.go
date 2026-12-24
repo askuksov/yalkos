@@ -7,11 +7,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/askuksov/yalkos/internal/jobs"
 	"github.com/askuksov/yalkos/internal/notify"
 	"github.com/askuksov/yalkos/internal/notify/channel"
 )
@@ -35,9 +34,6 @@ const (
 	// channelTimeout leaves room past the send's own limit for recording
 	// the outcome.
 	channelTimeout = channel.Timeout + 20*time.Second
-	// rescueAfter is how long a job may stay running before River's rescuer
-	// takes it back; River requires it above the job timeouts.
-	rescueAfter = 5 * time.Minute
 )
 
 // liveStates are the job states in which a batch still runs or will run: a
@@ -113,22 +109,15 @@ func (w *ChannelWorker) Work(ctx context.Context, job *river.Job[ChannelArgs]) e
 	return w.Service.sendToChannel(ctx, job.Args.ChannelID, job.Args.Digest)
 }
 
-// NewClient builds the River client that works the notifications queue.
-func NewClient(pool *pgxpool.Pool, b *BatchWorker, c *ChannelWorker) (*river.Client[pgx.Tx], error) {
-	ws := river.NewWorkers()
-	if err := river.AddWorkerSafely(ws, b); err != nil {
-		return nil, fmt.Errorf("add batch worker: %w", err)
+// Register adds the batch and channel workers and the notifications queue to
+// the shared job client.
+func Register(s *jobs.Set, b *BatchWorker, c *ChannelWorker) error {
+	if err := jobs.Add(s, b); err != nil {
+		return fmt.Errorf("add batch worker: %w", err)
 	}
-	if err := river.AddWorkerSafely(ws, c); err != nil {
-		return nil, fmt.Errorf("add channel worker: %w", err)
+	if err := jobs.Add(s, c); err != nil {
+		return fmt.Errorf("add channel worker: %w", err)
 	}
-	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Queues:               map[string]river.QueueConfig{QueueNotifications: {MaxWorkers: workers}},
-		Workers:              ws,
-		RescueStuckJobsAfter: rescueAfter,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("river client: %w", err)
-	}
-	return client, nil
+	s.Work(QueueNotifications, workers)
+	return nil
 }

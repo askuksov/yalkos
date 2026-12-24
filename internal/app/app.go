@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/riverqueue/river"
 
 	"github.com/askuksov/yalkos/db"
 	"github.com/askuksov/yalkos/internal/authn"
@@ -58,7 +57,7 @@ const (
 	// liveListenApp names the database connection that listens for live
 	// events, so that it can be told apart from the pool's.
 	liveListenApp = "yalkos-live-listen"
-	// queueSoftStop is how long running deliveries get to finish at shutdown;
+	// queueSoftStop is how long running jobs get to finish at shutdown;
 	// a hard stop follows, which cancels them for up to queueHardStop.
 	// Recording an attempt's outcome may take up to 3 s more, and the pool
 	// waits for it on close. The total stays inside the container's stop
@@ -127,11 +126,19 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	labels := label.New(pool, time.Now)
 	comments := comment.New(pool, issues, attachments, time.Now)
 
-	// Webhook deliveries: changes are queued in the transaction that makes
-	// them and worked by the River client below.
+	// Background work (webhook deliveries, notifications, git events,
+	// email) is queued in the transaction that causes it and worked by one
+	// River client (see newJobClient). The workers get their services as
+	// those are built below; the client starts after.
 	sender := delivery.NewSender(delivery.SenderOptions{AllowPrivate: cfg.WebhookAllowPrivate})
-	worker := &delivery.Worker{Sender: sender}
-	queue, err := delivery.NewClient(pool, worker, false)
+	workers := jobWorkers{
+		delivery: &delivery.Worker{Sender: sender},
+		batch:    &notification.BatchWorker{},
+		channel:  &notification.ChannelWorker{},
+		git:      &gitlink.Worker{},
+		email:    &email.Worker{},
+	}
+	queue, err := newJobClient(pool, workers, cfg.SMTP.Enabled(), false)
 	if err != nil {
 		return err
 	}
@@ -139,7 +146,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		AllowPrivate: cfg.WebhookAllowPrivate, BaseURL: baseURL.String(),
 		Builder: linearpayload.New(baseURL.String()), Queue: queue,
 	})
-	worker.Service = webhooks
+	workers.delivery.Service = webhooks
 	webhooks.SetSender(sender)
 	// Every change also notifies the people it concerns and goes out as a
 	// live event, in the same transaction.
@@ -175,14 +182,10 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		}()
 	}
 	// Notifications that go beyond the inbox are batched per person and
-	// delivered by a River client with its own queue: one job per batch,
-	// one per channel send.
-	notifyQueue, err := notification.NewClient(pool,
-		&notification.BatchWorker{Service: notifications}, &notification.ChannelWorker{Service: notifications})
-	if err != nil {
-		return err
-	}
-	notifications.SetQueue(notifyQueue)
+	// delivered from their own queue: one job per batch, one per channel
+	// send.
+	workers.batch.Service, workers.channel.Service = notifications, notifications
+	notifications.SetQueue(queue)
 	notifications.SetBatch(notifications)
 	liveNotifier := live.NewPublisher(time.Now)
 	notifications.SetLive(liveNotifier)
@@ -226,36 +229,29 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	// failed too.
 	go webhooks.RunCleanup(ctx, time.Hour, logger)
 	go webhooks.RunRecovery(ctx, time.Minute, logger)
-	// Git hostings: received events are queued and applied one by one by a
-	// second River client with its own queue.
+	// Git hostings: received events are queued and applied one by one from
+	// their own queue.
 	gits := gitlink.New(pool, gitlink.Options{BaseURL: baseURL.String()})
 	gits.SetLive(liveNotifier)
-	gitQueue, err := gitlink.NewClient(pool, &gitlink.Worker{Service: gits})
-	if err != nil {
-		return err
-	}
-	gits.SetQueue(gitQueue)
+	workers.git.Service = gits
+	gits.SetQueue(queue)
 	// Every few minutes: events whose job is gone are failed (they can be
 	// processed again), finished events older than seven days are removed.
 	go gits.RunCleanup(ctx, 5*time.Minute, logger)
 	// Email: messages are stored with their job in the transaction that causes
-	// them and sent by another River client, built only when SMTP is set up.
+	// them and sent from their own queue, worked only when SMTP is set up.
 	// The sender stays a nil interface when it is not, so the service sees
 	// email as off.
 	var smtpSender mail.Sender
-	var mailQueue *river.Client[pgx.Tx]
 	if cfg.SMTP.Enabled() {
 		smtpSender = mail.NewSMTPSender(cfg.SMTP, baseURL.Hostname())
 	}
 	mailer := email.New(pool, email.Options{
 		Sender: smtpSender, SMTP: cfg.SMTP, BaseURL: baseURL.String(), Now: time.Now, Logger: logger,
 	})
+	workers.email.Service = mailer
 	if mailer.Enabled() {
-		mailQueue, err = email.NewClient(pool, &email.Worker{Service: mailer})
-		if err != nil {
-			return err
-		}
-		mailer.SetQueue(mailQueue)
+		mailer.SetQueue(queue)
 		if mailer.Settings().BaseURLLocal {
 			logger.Warn("links in emails point to a local address; set BASE_URL", slog.String("base_url", baseURL.String()))
 		}
@@ -308,31 +304,13 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	})
 
 	// The queue runs on a context that a shutdown signal does not cancel:
-	// running deliveries get their time to finish (see stopQueue). Whatever
-	// path leaves Run, the queue is stopped before the pool closes.
-	stopDeliveries := sync.OnceFunc(func() { stopQueue(queue, "delivery", queueSoftStop, queueHardStop, logger) })
+	// running jobs get their time to finish (see stopQueue). Whatever path
+	// leaves Run, the queue is stopped before the pool closes.
+	stopJobs := sync.OnceFunc(func() { stopQueue(queue, "jobs", queueSoftStop, queueHardStop, logger) })
 	if err := queue.Start(context.WithoutCancel(ctx)); err != nil {
-		return fmt.Errorf("start delivery queue: %w", err)
+		return fmt.Errorf("start job queue: %w", err)
 	}
-	defer stopDeliveries()
-	stopGit := sync.OnceFunc(func() { stopQueue(gitQueue, "git", queueSoftStop, queueHardStop, logger) })
-	if err := gitQueue.Start(context.WithoutCancel(ctx)); err != nil {
-		return fmt.Errorf("start git queue: %w", err)
-	}
-	defer stopGit()
-	stopNotify := sync.OnceFunc(func() { stopQueue(notifyQueue, "notifications", queueSoftStop, queueHardStop, logger) })
-	if err := notifyQueue.Start(context.WithoutCancel(ctx)); err != nil {
-		return fmt.Errorf("start notifications queue: %w", err)
-	}
-	defer stopNotify()
-	stopMail := func() {}
-	if mailQueue != nil {
-		stopMail = sync.OnceFunc(func() { stopQueue(mailQueue, "email", queueSoftStop, queueHardStop, logger) })
-		if err := mailQueue.Start(context.WithoutCancel(ctx)); err != nil {
-			return fmt.Errorf("start email queue: %w", err)
-		}
-		defer stopMail()
-	}
+	defer stopJobs()
 
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil {
@@ -364,12 +342,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		queueDone := make(chan struct{})
 		go func() {
 			defer close(queueDone)
-			var wg sync.WaitGroup
-			wg.Go(stopDeliveries)
-			wg.Go(stopGit)
-			wg.Go(stopNotify)
-			wg.Go(stopMail)
-			wg.Wait()
+			stopJobs()
 		}()
 		err := srv.Shutdown(shutdownCtx)
 		<-queueDone

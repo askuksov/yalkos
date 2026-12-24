@@ -361,7 +361,7 @@ func (s *Service) RunCleanup(ctx context.Context, every time.Duration, logger *s
 // RunRecovery fails deliveries whose job is gone (see recoverInterrupted)
 // every interval until ctx is done, logging how many. It runs much more often
 // than RunCleanup: River rescues a job stranded by a crash within minutes
-// (delivery.RescueAfter), and its delivery should end soon after, not at the
+// (jobs.RescueAfter), and its delivery should end soon after, not at the
 // next hourly cleanup. Both may recover at the same time; a delivery is
 // failed once.
 func (s *Service) RunRecovery(ctx context.Context, every time.Duration, logger *slog.Logger) {
