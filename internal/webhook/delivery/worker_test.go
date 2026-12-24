@@ -22,6 +22,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/domain/event"
 	"github.com/askuksov/yalkos/internal/domain/webhook"
+	"github.com/askuksov/yalkos/internal/jobs"
 	"github.com/askuksov/yalkos/internal/store/q"
 	"github.com/askuksov/yalkos/internal/testfx"
 	"github.com/askuksov/yalkos/internal/webhook/delivery"
@@ -133,7 +134,7 @@ func newWorkerEnv(t *testing.T) workerEnv {
 		run: func(t *testing.T, delays []time.Duration) {
 			t.Helper()
 			w := &delivery.Worker{Service: svc, Sender: delivery.NewSender(delivery.SenderOptions{AllowPrivate: true}), Delays: delays}
-			c, err := delivery.NewClient(pool, w, true)
+			c, err := newClient(pool, w)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -554,10 +555,20 @@ func retryingDelivery(t *testing.T, failed int) finalAttempt {
 	return finalAttempt{workerEnv: e, id: id, hookID: hook.ID}
 }
 
+// newClient builds a job client that works only deliveries, without
+// start-up delays.
+func newClient(pool *pgxpool.Pool, w *delivery.Worker) (*river.Client[pgx.Tx], error) {
+	s := jobs.New()
+	if err := delivery.Register(s, w); err != nil {
+		return nil, err
+	}
+	return s.Client(pool, true)
+}
+
 // start starts a client that sends with snd and stops it with the test.
 func (f *finalAttempt) start(t *testing.T, snd webhook.Sender, delays []time.Duration) {
 	t.Helper()
-	c, err := delivery.NewClient(f.pool, &delivery.Worker{Service: f.svc, Sender: snd, Delays: delays}, true)
+	c, err := newClient(f.pool, &delivery.Worker{Service: f.svc, Sender: snd, Delays: delays})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -669,16 +680,16 @@ func (f finalAttempt) crashAgo(t *testing.T, attempt int, ago time.Duration) {
 }
 
 // TestStrandedFinalAttemptEndsWithinMinutes: River rescues a job left running
-// by a killed process once it is RescueAfter old, not after its default hour,
+// by a killed process once it is jobs.RescueAfter old, not after its default hour,
 // and RunRecovery then fails the delivery without waiting for the hourly
 // cleanup.
 func TestStrandedFinalAttemptEndsWithinMinutes(t *testing.T) {
-	if delivery.RescueAfter <= delivery.LongestAttempt || delivery.RescueAfter > 5*time.Minute {
-		t.Fatalf("RescueAfter = %v, want above the longest attempt (%v) and at most 5 min", delivery.RescueAfter, delivery.LongestAttempt)
+	if jobs.RescueAfter <= delivery.LongestAttempt || jobs.RescueAfter > 5*time.Minute {
+		t.Fatalf("RescueAfter = %v, want above the longest attempt (%v) and at most 5 min", jobs.RescueAfter, delivery.LongestAttempt)
 	}
 	f := retryingDelivery(t, 3)
 	// Older than RescueAfter, far younger than River's default hour.
-	f.crashAgo(t, 4, delivery.RescueAfter+30*time.Second)
+	f.crashAgo(t, 4, jobs.RescueAfter+30*time.Second)
 	f.start(t, failingSender{t}, nil)
 	waitFor(t, "the job to leave running", func() bool {
 		s, _ := f.job(t)

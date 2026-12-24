@@ -9,6 +9,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/notification"
+	"github.com/askuksov/yalkos/internal/jobs"
 	chn "github.com/askuksov/yalkos/internal/notify/channel"
 )
 
@@ -27,7 +28,11 @@ func TestBatchCompletesInRealRiver(t *testing.T) {
 	svc := notification.New(e.pool, notification.Options{
 		Now: clock, Channels: chn.NewSender(chn.Options{AllowPrivate: true}), AllowPrivate: true, BaseURL: batchBase,
 	})
-	client, err := notification.NewClient(e.pool, &notification.BatchWorker{Service: svc}, &notification.ChannelWorker{Service: svc})
+	set := jobs.New()
+	if err := notification.Register(set, &notification.BatchWorker{Service: svc}, &notification.ChannelWorker{Service: svc}); err != nil {
+		t.Fatal(err)
+	}
+	client, err := set.Client(e.pool, false)
 	if err != nil {
 		t.Fatal(err)
 	}

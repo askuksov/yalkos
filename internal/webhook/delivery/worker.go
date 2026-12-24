@@ -6,12 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"github.com/askuksov/yalkos/internal/domain/webhook"
+	"github.com/askuksov/yalkos/internal/jobs"
 )
 
 // DefaultDelays are the waits after the first, second and third failed attempt.
@@ -25,13 +23,6 @@ const (
 	// attempt's deadline.
 	recordTimeout = 3 * time.Second
 )
-
-// RescueAfter is how long a job may stay running before River's rescuer
-// takes it back: an attempt never runs longer than jobTimeout plus
-// recordTimeout, so a job running longer was stranded by a killed process.
-// River's default (1 h) would leave its delivery retrying for hours; River
-// also requires a value above the client's job timeout (1 min by default).
-const RescueAfter = 2 * time.Minute
 
 // Worker works delivery jobs: one send per job run.
 type Worker struct {
@@ -105,21 +96,11 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[webhook.DeliveryArgs])
 	return errors.New(webhook.CleanText(res.Err, webhook.MaxErrorChars))
 }
 
-// NewClient builds the River client that works delivery jobs. With testOnly
-// the client skips start-up delays that tests do not want.
-func NewClient(pool *pgxpool.Pool, w *Worker, testOnly bool) (*river.Client[pgx.Tx], error) {
-	ws := river.NewWorkers()
-	if err := river.AddWorkerSafely(ws, w); err != nil {
-		return nil, fmt.Errorf("add delivery worker: %w", err)
+// Register adds the delivery worker and queue to the shared job client.
+func Register(s *jobs.Set, w *Worker) error {
+	if err := jobs.Add(s, w); err != nil {
+		return fmt.Errorf("add delivery worker: %w", err)
 	}
-	c, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Queues:               map[string]river.QueueConfig{webhook.QueueDeliveries: {MaxWorkers: workers}},
-		Workers:              ws,
-		RescueStuckJobsAfter: RescueAfter,
-		TestOnly:             testOnly,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("river client: %w", err)
-	}
-	return c, nil
+	s.Work(webhook.QueueDeliveries, workers)
+	return nil
 }

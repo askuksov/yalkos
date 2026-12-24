@@ -20,6 +20,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/email"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/notification"
+	"github.com/askuksov/yalkos/internal/jobs"
 	"github.com/askuksov/yalkos/internal/mail"
 	"github.com/askuksov/yalkos/internal/notify"
 	chn "github.com/askuksov/yalkos/internal/notify/channel"
@@ -359,11 +360,14 @@ func TestBatchArgs(t *testing.T) {
 	}
 }
 
-func TestNewClient(t *testing.T) {
+func TestRegister(t *testing.T) {
 	e := newBatchEnv(t, true)
-	c, err := notification.NewClient(e.pool, e.worker, &notification.ChannelWorker{Service: e.batch})
-	if err != nil || c == nil {
-		t.Fatalf("NewClient = %v, %v", c, err)
+	s := jobs.New()
+	if err := notification.Register(s, e.worker, &notification.ChannelWorker{Service: e.batch}); err != nil {
+		t.Fatalf("Register = %v", err)
+	}
+	if c, err := s.Client(e.pool, true); err != nil || c == nil {
+		t.Fatalf("Client = %v, %v", c, err)
 	}
 }
 

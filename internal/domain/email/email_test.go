@@ -23,6 +23,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/config"
 	"github.com/askuksov/yalkos/internal/domain/email"
+	"github.com/askuksov/yalkos/internal/jobs"
 	"github.com/askuksov/yalkos/internal/mail"
 	"github.com/askuksov/yalkos/internal/store/q"
 	"github.com/askuksov/yalkos/internal/testfx"
@@ -283,11 +284,16 @@ func TestArgsAndSchedule(t *testing.T) {
 	}
 }
 
-func TestNewClient(t *testing.T) {
+func TestRegister(t *testing.T) {
 	e := newEnv(t, &fakeSender{})
-	c, err := email.NewClient(e.pool, e.worker)
-	if err != nil || c == nil {
-		t.Fatalf("NewClient = %v, %v", c, err)
+	for _, work := range []bool{true, false} {
+		s := jobs.New()
+		if err := email.Register(s, e.worker, work); err != nil {
+			t.Fatalf("Register(work %v) = %v", work, err)
+		}
+		if c, err := s.Client(e.pool, true); err != nil || c == nil {
+			t.Fatalf("Client(work %v) = %v, %v", work, c, err)
+		}
 	}
 }
 

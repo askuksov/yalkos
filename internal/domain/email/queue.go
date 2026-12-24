@@ -8,10 +8,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
+	"github.com/askuksov/yalkos/internal/jobs"
 	"github.com/askuksov/yalkos/internal/mail"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
@@ -30,9 +29,6 @@ const (
 	// recordTimeout bounds recording an outcome; it runs detached from the
 	// attempt's deadline.
 	recordTimeout = 3 * time.Second
-	// rescueAfter is how long a job may stay running before River's rescuer
-	// takes it back; River requires it above the job timeout.
-	rescueAfter = 2 * time.Minute
 )
 
 // Message statuses.
@@ -197,19 +193,17 @@ func deref(s *string) string {
 	return *s
 }
 
-// NewClient builds the River client that works the email queue.
-func NewClient(pool *pgxpool.Pool, w *Worker) (*river.Client[pgx.Tx], error) {
-	ws := river.NewWorkers()
-	if err := river.AddWorkerSafely(ws, w); err != nil {
-		return nil, fmt.Errorf("add email worker: %w", err)
+// Register adds the email worker to the shared job client, and the email
+// queue when work is set (email is on). The worker is added either way, so
+// that River retries a stranded send instead of discarding it; with email off
+// the job waits in the queue, and when email is on again it finds its message
+// failed and ends without sending.
+func Register(s *jobs.Set, w *Worker, work bool) error {
+	if err := jobs.Add(s, w); err != nil {
+		return fmt.Errorf("add email worker: %w", err)
 	}
-	c, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Queues:               map[string]river.QueueConfig{QueueEmail: {MaxWorkers: workers}},
-		Workers:              ws,
-		RescueStuckJobsAfter: rescueAfter,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("river client: %w", err)
+	if work {
+		s.Work(QueueEmail, workers)
 	}
-	return c, nil
+	return nil
 }

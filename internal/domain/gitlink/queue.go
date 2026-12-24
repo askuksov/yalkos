@@ -6,10 +6,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+
+	"github.com/askuksov/yalkos/internal/jobs"
 )
 
 const (
@@ -20,8 +19,6 @@ const (
 	QueueGit = "git"
 
 	applyTimeout = 30 * time.Second
-	// rescueAfter must be above the job timeout (River requires it).
-	rescueAfter = 2 * time.Minute
 )
 
 // ApplyArgs are the arguments of a processing job.
@@ -53,19 +50,12 @@ func (w *Worker) Work(ctx context.Context, job *river.Job[ApplyArgs]) error {
 	return w.Service.process(ctx, job.Args.EventID)
 }
 
-// NewClient builds the River client that works the git queue.
-func NewClient(pool *pgxpool.Pool, w *Worker) (*river.Client[pgx.Tx], error) {
-	ws := river.NewWorkers()
-	if err := river.AddWorkerSafely(ws, w); err != nil {
-		return nil, fmt.Errorf("add git worker: %w", err)
+// Register adds the git worker and queue to the shared job client. One
+// worker keeps the events of a repository in the order they arrived.
+func Register(s *jobs.Set, w *Worker) error {
+	if err := jobs.Add(s, w); err != nil {
+		return fmt.Errorf("add git worker: %w", err)
 	}
-	c, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Queues:               map[string]river.QueueConfig{QueueGit: {MaxWorkers: 1}},
-		Workers:              ws,
-		RescueStuckJobsAfter: rescueAfter,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("river client: %w", err)
-	}
-	return c, nil
+	s.Work(QueueGit, 1)
+	return nil
 }
