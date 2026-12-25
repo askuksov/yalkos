@@ -103,6 +103,8 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	}
 
 	projects := project.New(pool, time.Now)
+	// A demoted Admin is unassigned from the private projects they no longer see.
+	accounts.SetDemotionHook(projects.UnassignDemoted)
 	issues := issue.New(pool, projects, time.Now)
 
 	if cfg.DataDir == "" {

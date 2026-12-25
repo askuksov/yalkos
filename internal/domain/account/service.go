@@ -84,6 +84,10 @@ type Service struct {
 	bg         sync.WaitGroup
 	resetJobs  chan struct{}
 	logger     *slog.Logger
+
+	// Set once at wiring, see SetDemotionHook and SetAccessNotifier.
+	demoted        DemotionHook
+	accessNotifier func(ctx context.Context, tx *q.Queries) error
 }
 
 // New builds the service; now is the clock (time.Now in production),

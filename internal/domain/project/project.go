@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -274,7 +273,8 @@ type UpdateInput struct {
 }
 
 // Update edits a project; a key change keeps the former key resolving. Making
-// a project private adds the actor to its members, so they keep it in view.
+// a project private adds the actor to its members, so they keep it in view,
+// and unassigns those who no longer see it from its issues.
 func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, in UpdateInput) (Project, error) {
 	if !actor.IsAdmin() {
 		return Project{}, kit.ErrForbidden
@@ -313,7 +313,7 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 		}
 	}
 	var out q.Project
-	err = s.inTx(ctx, func(tx *q.Queries) error {
+	err = s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
 		p, err := s.LockWritable(ctx, tx, access.Of(actor), id)
 		if err != nil {
 			return err
@@ -364,7 +364,8 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 				return err
 			}
 		}
-		if p.Visibility != string(access.Private) && next.Visibility == string(access.Private) {
+		madePrivate := p.Visibility != string(access.Private) && next.Visibility == string(access.Private)
+		if madePrivate {
 			if err := s.keepActorMember(ctx, tx, actor, p.ID, now, changes); err != nil {
 				return err
 			}
@@ -374,6 +375,11 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 			Changes: changes, At: now,
 		}); err != nil {
 			return err
+		}
+		if madePrivate {
+			if err := s.unassignHidden(ctx, ptx, tx, []uuid.UUID{p.ID}, nil, actor.ID, now); err != nil {
+				return err
+			}
 		}
 		return s.publishProject(ctx, tx, actor.ID, "update", p.ID)
 	})
@@ -386,22 +392,16 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 // keepActorMember adds actor to project id's members, recording the member
 // list change in changes when they were not one.
 func (s *Service) keepActorMember(ctx context.Context, tx *q.Queries, actor account.User, id uuid.UUID, now time.Time, changes map[string]audit.Change) error {
-	before, err := tx.ListProjectMemberIDs(ctx, id)
-	if err != nil {
-		return fmt.Errorf("project members: %w", err)
-	}
-	if slices.Contains(before, actor.ID) {
+	c, changed, err := memberChange(ctx, tx, id, func() error {
+		if err := tx.AddProjectMember(ctx, q.AddProjectMemberParams{ProjectID: id, UserID: actor.ID, Now: now}); err != nil {
+			return fmt.Errorf("add actor: %w", err)
+		}
 		return nil
+	})
+	if changed {
+		changes["members"] = c
 	}
-	if err := tx.AddProjectMember(ctx, q.AddProjectMemberParams{ProjectID: id, UserID: actor.ID, Now: now}); err != nil {
-		return fmt.Errorf("add actor: %w", err)
-	}
-	after, err := tx.ListProjectMemberIDs(ctx, id)
-	if err != nil {
-		return fmt.Errorf("project members: %w", err)
-	}
-	changes["members"] = audit.Change{From: nonNil(before), To: nonNil(after)}
-	return nil
+	return err
 }
 
 // SetArchived archives (read-only, hidden from lists) or unarchives a project.

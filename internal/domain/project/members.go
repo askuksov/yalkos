@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -12,6 +13,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/audit"
+	"github.com/askuksov/yalkos/internal/domain/event"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
@@ -25,10 +27,12 @@ func (s *Service) MemberIDs(ctx context.Context, projectID uuid.UUID) ([]uuid.UU
 	return ids, nil
 }
 
-// AddMember adds an active user to the project (idempotent). Admins add
-// anyone; every user may add themselves (join).
+// AddMember adds an active user to the project (idempotent). In a workspace
+// project admins add anyone and every user may add themselves (join); in a
+// private project everyone who can see it adds anyone, and the others cannot
+// join a project they do not see (not found).
 func (s *Service) AddMember(ctx context.Context, actor account.User, projectID, userID uuid.UUID) error {
-	return s.changeMembers(ctx, actor, projectID, userID, func(tx *q.Queries) error {
+	return s.changeMembers(ctx, actor, projectID, userID, true, func(tx *q.Queries) error {
 		u, err := tx.GetUserByID(ctx, userID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return kit.Input("userId", kit.ReasonNotFound, "no such user")
@@ -44,44 +48,115 @@ func (s *Service) AddMember(ctx context.Context, actor account.User, projectID, 
 }
 
 // RemoveMember removes a user from the project (idempotent). Admins remove
-// anyone; every user may remove themselves (leave).
+// anyone; every user may remove themselves (leave), the last member too.
+// Removed users who no longer see a private project are unassigned from its
+// issues.
 func (s *Service) RemoveMember(ctx context.Context, actor account.User, projectID, userID uuid.UUID) error {
-	return s.changeMembers(ctx, actor, projectID, userID, func(tx *q.Queries) error {
+	return s.changeMembers(ctx, actor, projectID, userID, false, func(tx *q.Queries) error {
 		return tx.RemoveProjectMember(ctx, q.RemoveProjectMemberParams{ProjectID: projectID, UserID: userID})
 	})
 }
 
-// changeMembers runs change under the project lock and audits the member list.
-func (s *Service) changeMembers(ctx context.Context, actor account.User, projectID, userID uuid.UUID, change func(*q.Queries) error) error {
-	if !actor.IsAdmin() && userID != actor.ID {
-		return kit.ErrForbidden
-	}
-	return s.inTx(ctx, func(tx *q.Queries) error {
-		if _, err := s.LockWritable(ctx, tx, access.Of(actor), projectID); err != nil {
+// changeMembers runs change under the project lock and audits the member
+// list. A project the actor cannot see is not found before any rule applies.
+func (s *Service) changeMembers(ctx context.Context, actor account.User, projectID, userID uuid.UUID, adding bool, change func(*q.Queries) error) error {
+	return s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
+		p, err := s.LockWritable(ctx, tx, access.Of(actor), projectID)
+		if err != nil {
 			return err
 		}
-		before, err := tx.ListProjectMemberIDs(ctx, projectID)
-		if err != nil {
-			return fmt.Errorf("project members: %w", err)
+		private := p.Visibility == string(access.Private)
+		if userID != actor.ID && !actor.IsAdmin() && (!adding || !private) {
+			return kit.ErrForbidden
 		}
-		if err := change(tx); err != nil {
+		c, changed, err := memberChange(ctx, tx, projectID, func() error { return change(tx) })
+		if err != nil || !changed {
 			return err
 		}
-		after, err := tx.ListProjectMemberIDs(ctx, projectID)
-		if err != nil {
-			return fmt.Errorf("project members: %w", err)
-		}
-		if slices.Equal(before, after) {
-			return nil
-		}
+		now := s.now()
 		if err := audit.Record(ctx, tx, audit.Event{
 			EntityType: "project", Action: "update", EntityID: projectID, ProjectID: &projectID, ActorID: &actor.ID,
-			Changes: map[string]audit.Change{"members": {From: nonNil(before), To: nonNil(after)}}, At: s.now(),
+			Changes: map[string]audit.Change{"members": c}, At: now,
 		}); err != nil {
 			return err
 		}
+		if !adding && private {
+			if err := s.unassignHidden(ctx, ptx, tx, []uuid.UUID{projectID}, nil, actor.ID, now); err != nil {
+				return err
+			}
+		}
 		return s.publishProject(ctx, tx, actor.ID, "update", projectID)
 	})
+}
+
+// memberChange runs change and returns the change of the project's member
+// list, with changed false when the list stayed the same.
+func memberChange(ctx context.Context, tx *q.Queries, projectID uuid.UUID, change func() error) (audit.Change, bool, error) {
+	before, err := tx.ListProjectMemberIDs(ctx, projectID)
+	if err != nil {
+		return audit.Change{}, false, fmt.Errorf("project members: %w", err)
+	}
+	if err := change(); err != nil {
+		return audit.Change{}, false, err
+	}
+	after, err := tx.ListProjectMemberIDs(ctx, projectID)
+	if err != nil {
+		return audit.Change{}, false, fmt.Errorf("project members: %w", err)
+	}
+	if slices.Equal(before, after) {
+		return audit.Change{}, false, nil
+	}
+	return audit.Change{From: nonNil(before), To: nonNil(after)}, true, nil
+}
+
+// unassignHidden unassigns, by actor, the issues of projectIDs whose assignee
+// no longer sees the issue's project, and reports each as an ordinary issue
+// update; issueIDs narrows it to those issues (nil for all). The caller
+// holds the projects' locks.
+func (s *Service) unassignHidden(ctx context.Context, ptx pgx.Tx, tx *q.Queries, projectIDs, issueIDs []uuid.UUID, actor uuid.UUID, now time.Time) error {
+	rows, err := access.UnassignHidden(ctx, tx, projectIDs, issueIDs, &actor, now)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if err := s.emit(ctx, ptx, event.Change{
+			Resource: event.Issue, Action: event.Update, EntityID: r.IssueID, ProjectIDs: []uuid.UUID{r.ProjectID},
+			ActorID: actor, At: now, Diff: map[string]audit.Change{"assigneeId": {From: r.UserID, To: nil}},
+			PrevUpdatedAt: r.PrevUpdatedAt,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// UnassignDemoted unassigns userID, who has just lost the Owner or Admin
+// role, from the issues of the private projects they no longer see, by
+// actor, in the role change's transaction. Every project is locked first,
+// in id order (the order of every writer that holds several projects), and
+// only then are the user's issues read: an assignment, a member removal or a
+// visibility change runs under its project's lock, so it either commits
+// before this and is seen here, or waits and then sees the new role.
+func (s *Service) UnassignDemoted(ctx context.Context, ptx pgx.Tx, tx *q.Queries, userID, actor uuid.UUID) error {
+	if _, err := tx.LockAllProjects(ctx); err != nil {
+		return fmt.Errorf("lock projects: %w", err)
+	}
+	assigned, err := tx.ListAssignedIssues(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("assigned issues: %w", err)
+	}
+	if len(assigned) == 0 {
+		return nil
+	}
+	issueIDs := make([]uuid.UUID, len(assigned))
+	var projectIDs []uuid.UUID
+	for i, a := range assigned {
+		issueIDs[i] = a.ID
+		if !slices.Contains(projectIDs, a.ProjectID) {
+			projectIDs = append(projectIDs, a.ProjectID)
+		}
+	}
+	return s.unassignHidden(ctx, ptx, tx, projectIDs, issueIDs, actor, s.now())
 }
 
 func nonNil(ids []uuid.UUID) []uuid.UUID {

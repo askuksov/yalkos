@@ -36,7 +36,25 @@ func (s *Service) target(ctx context.Context, id uuid.UUID) (q.User, error) {
 	return u, nil
 }
 
-// UpdateMemberRole switches a user between admin and member. Owner only, not on self.
+// DemotionHook runs in the transaction of a role change that makes userID a
+// member, by actor; it takes away what the user no longer has the right to,
+// such as assignments in projects they no longer see.
+type DemotionHook func(ctx context.Context, tx pgx.Tx, db *q.Queries, userID, actor uuid.UUID) error
+
+// SetDemotionHook sets the hook a demotion to member runs; nil (the default)
+// runs nothing. The account package cannot know the projects: the app wires
+// the project service in.
+func (s *Service) SetDemotionHook(f DemotionHook) { s.demoted = f }
+
+// SetAccessNotifier sets f, called in the transaction of every role change
+// to report that what the user can see has changed; nil (the default)
+// reports nothing.
+func (s *Service) SetAccessNotifier(f func(ctx context.Context, tx *q.Queries) error) {
+	s.accessNotifier = f
+}
+
+// UpdateMemberRole switches a user between admin and member. Owner only, not
+// on self. A demotion to member also runs the demotion hook.
 func (s *Service) UpdateMemberRole(ctx context.Context, actor User, userID uuid.UUID, role Role) error {
 	if actor.Role != RoleOwner || userID == actor.ID {
 		return ErrForbidden
@@ -51,14 +69,25 @@ func (s *Service) UpdateMemberRole(ctx context.Context, actor User, userID uuid.
 	if Role(t.Role) == RoleOwner {
 		return ErrForbidden
 	}
-	return s.inTx(ctx, func(tx *q.Queries) error {
+	return pgx.BeginFunc(ctx, s.pool, func(ptx pgx.Tx) error {
+		tx := s.q.WithTx(ptx)
 		if _, err := tx.UpdateUserRole(ctx, q.UpdateUserRoleParams{ID: userID, Role: string(role)}); err != nil {
 			return err
 		}
 		if role == RoleMember {
 			// A member cannot invite: their pending invites and the emails
 			// still waiting for them go away.
-			return revokeInvitesOf(ctx, tx, userID)
+			if err := revokeInvitesOf(ctx, tx, userID); err != nil {
+				return err
+			}
+			if s.demoted != nil {
+				if err := s.demoted(ctx, ptx, tx, userID, actor.ID); err != nil {
+					return err
+				}
+			}
+		}
+		if s.accessNotifier != nil {
+			return s.accessNotifier(ctx, tx)
 		}
 		return nil
 	})

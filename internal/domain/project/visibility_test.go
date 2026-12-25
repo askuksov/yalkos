@@ -161,7 +161,22 @@ func TestMakePrivateAddsActor(t *testing.T) {
 			t.Errorf("visibility change = %s → %s", c.From, c.To)
 		}
 	}
+	from, to := memberChange(t, last)
+	if !slices.Equal(from, []uuid.UUID{e.users.Owner.ID}) || !slices.Equal(to, members) {
+		t.Errorf("members change = %v → %v, want [Owner] → %v", from, to, members)
+	}
 	wantEvents(t, l.Take(t), w.ID, e.users.Admin, "project update "+w.ID.String())
+
+	// Only admins change visibility, members of the project included.
+	if err := e.svc.AddMember(ctx, e.users.Admin, w.ID, e.users.Member.ID); err != nil {
+		t.Fatal(err)
+	}
+	l.Take(t)
+	_, err = e.svc.Update(ctx, e.users.Member, w.ID, project.UpdateInput{Visibility: ptr("workspace")})
+	if !errors.Is(err, kit.ErrForbidden) {
+		t.Fatalf("member Update(visibility) = %v, want forbidden", err)
+	}
+	members = append(members, e.users.Member.ID)
 
 	// Back to workspace: members stay, the actor is not added again.
 	if _, err := e.svc.Update(ctx, e.users.Admin, w.ID, project.UpdateInput{Visibility: ptr("workspace")}); err != nil {
@@ -175,6 +190,19 @@ func TestMakePrivateAddsActor(t *testing.T) {
 		t.Fatalf("members = %v, want %v", after, members)
 	}
 	wantEvents(t, l.Take(t), w.ID, e.users.Admin, "project update "+w.ID.String())
+
+	// An actor who is a member already: only the visibility changes.
+	if _, err := e.svc.Update(ctx, e.users.Owner, w.ID, project.UpdateInput{Visibility: ptr("private")}); err != nil {
+		t.Fatal(err)
+	}
+	h = e.history(t, w.ID)
+	if last := h[len(h)-1]; changeFields(last) != "visibility" || *last.ActorID != e.users.Owner.ID {
+		t.Fatalf("history entry = %+v", last)
+	}
+	if after, _ := e.svc.MemberIDs(ctx, w.ID); !slices.Equal(after, members) {
+		t.Fatalf("members = %v, want %v", after, members)
+	}
+	wantEvents(t, l.Take(t), w.ID, e.users.Owner, "project update "+w.ID.String())
 }
 
 func TestWriteIntoHiddenProjectNotFound(t *testing.T) {

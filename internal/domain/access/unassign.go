@@ -12,9 +12,11 @@ import (
 )
 
 // Unassigned is an issue whose assignee lost sight of its project and was
-// unassigned; UserID is that former assignee.
+// unassigned; UserID is that former assignee and PrevUpdatedAt the issue's
+// updated_at before the change.
 type Unassigned struct {
 	IssueID, ProjectID, UserID uuid.UUID
+	PrevUpdatedAt              time.Time
 }
 
 // UnassignHidden clears the assignee of the live issues of projectIDs whose
@@ -35,7 +37,7 @@ func UnassignHidden(ctx context.Context, tx *q.Queries, projectIDs, issueIDs []u
 	out := make([]Unassigned, len(rows))
 	events := make([]audit.Event, len(rows))
 	for i, r := range rows {
-		out[i] = Unassigned{IssueID: r.IssueID, ProjectID: r.ProjectID, UserID: r.UserID}
+		out[i] = Unassigned{IssueID: r.IssueID, ProjectID: r.ProjectID, UserID: r.UserID, PrevUpdatedAt: r.OldUpdatedAt}
 		events[i] = audit.Event{
 			EntityType: "issue", Action: "update", EntityID: r.IssueID, ProjectID: &out[i].ProjectID, ActorID: actor,
 			Changes: map[string]audit.Change{"assigneeId": {From: r.UserID, To: nil}}, At: now,
