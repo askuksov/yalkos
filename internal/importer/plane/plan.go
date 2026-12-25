@@ -230,6 +230,11 @@ func MakePlan(ws *Workspace, ex Existing) (Plan, error) {
 			return Plan{}, err
 		}
 		p.Projects = append(p.Projects, pp)
+		if _, imported := ex.mapped(kindProject, pd.ID); !imported {
+			if _, reported := pd.visibility(); !reported {
+				r.VisibilityUnreported = append(r.VisibilityUnreported, pp.Key)
+			}
+		}
 	}
 	lp.report()
 	p.Labels = lp.labels

@@ -100,6 +100,9 @@ func Run(ctx context.Context, opts RunOptions) (*Report, error) {
 	if err := nameChanged(ctx, db, &p, &ex); err != nil {
 		return nil, err
 	}
+	if err := findSecretVisible(ctx, db, ws, &ex, p.Report); err != nil {
+		return nil, err
+	}
 	r := p.Report
 	r.Source, r.DryRun = src, opts.DryRun
 	if !opts.DryRun {
@@ -148,6 +151,29 @@ func Run(ctx context.Context, opts RunOptions) (*Report, error) {
 		return r, err
 	}
 	return r, nil
+}
+
+// findSecretVisible lists in r the projects an earlier import created that are
+// secret in Plane and visible to the whole workspace in Yalkos. It only
+// reports: an import never changes the visibility of an existing project.
+func findSecretVisible(ctx context.Context, db *q.Queries, ws *Workspace, ex *Existing, r *Report) error {
+	for _, pd := range ws.Projects {
+		id, imported := ex.mapped(kindProject, pd.ID)
+		if v, reported := pd.visibility(); !imported || !reported || v != access.Private {
+			continue
+		}
+		row, err := db.GetProject(ctx, q.GetProjectParams{ID: id, SeesAll: true})
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("get project: %w", err)
+		}
+		if row.Visibility == string(access.Workspace) {
+			r.SecretVisible = append(r.SecretVisible, row.Key)
+		}
+	}
+	return nil
 }
 
 // progress writes the progress lines of one part of a run (new issues or

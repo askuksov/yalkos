@@ -30,6 +30,12 @@ type Report struct {
 	// ArchivedInYalkos are projects an earlier import created that are
 	// archived in Yalkos: nothing new is written into them.
 	ArchivedInYalkos []string `json:"archivedInYalkos"`
+	// VisibilityUnreported are new projects imported as private because Plane
+	// did not report their visibility.
+	VisibilityUnreported []string `json:"visibilityUnreported"`
+	// SecretVisible are projects an earlier import created that are secret in
+	// Plane and visible to the whole workspace in Yalkos.
+	SecretVisible []string `json:"secretVisible"`
 }
 
 // Source is the Plane instance and workspace read.
@@ -237,6 +243,8 @@ func (r *Report) filled() Report {
 	c.ArchivedProjects = orEmpty(c.ArchivedProjects)
 	c.NotMember = orEmpty(c.NotMember)
 	c.ArchivedInYalkos = orEmpty(c.ArchivedInYalkos)
+	c.VisibilityUnreported = orEmpty(c.VisibilityUnreported)
+	c.SecretVisible = orEmpty(c.SecretVisible)
 	return c
 }
 
@@ -264,6 +272,7 @@ func (r *Report) resetWritten() {
 	}
 	r.Labels.Created, r.Labels.Existing = 0, 0
 	r.Dropped.LabelsOver20 = nil
+	r.VisibilityUnreported = nil
 }
 
 // WriteText writes the report for a person: counts first, then every
@@ -316,6 +325,9 @@ func (r *Report) WriteText(w io.Writer) error {
 			tw.counts("attachments", p.Created.Attachments, p.Existing.Attachments, p.Skipped.Attachments)
 		}
 	}
+
+	tw.unreported(r.VisibilityUnreported, r.DryRun)
+	tw.list("Secret in Plane, visible to the whole workspace in Yalkos", r.SecretVisible)
 
 	if users := r.shownUsers(); len(users) > 0 {
 		tw.line("")
@@ -460,6 +472,25 @@ func (t *textWriter) renamed(title string, items []RenamedMilestone) {
 	for _, m := range items {
 		t.line("  %s: %s -> %s", m.Project, m.Plane, m.Yalkos)
 	}
+}
+
+// unreported writes the line about the projects with these keys, imported as
+// private because Plane did not report their visibility.
+func (t *textWriter) unreported(keys []string, dryRun bool) {
+	if len(keys) == 0 {
+		return
+	}
+	noun, owner := "projects", "their"
+	if len(keys) == 1 {
+		noun, owner = "project", "its"
+	}
+	verb := "imported"
+	if dryRun {
+		verb = "would be imported"
+	}
+	t.line("")
+	t.line("%d %s %s as private because Plane did not report %s visibility: %s",
+		len(keys), noun, verb, owner, strings.Join(keys, ", "))
 }
 
 func (t *textWriter) list(title string, items []string) {

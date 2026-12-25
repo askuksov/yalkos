@@ -27,8 +27,8 @@ VALUES (@workspace_id, @email, @name, @password_hash, 'member', true)
 RETURNING *;
 
 -- name: ImportCreateProject :one
-INSERT INTO projects (workspace_id, key, name, description, created_by, created_at, updated_at)
-VALUES ((SELECT id FROM workspaces LIMIT 1), @key, @name, @description, @created_by, @created_at, @updated_at)
+INSERT INTO projects (workspace_id, key, name, description, visibility, created_by, created_at, updated_at)
+VALUES ((SELECT id FROM workspaces LIMIT 1), @key, @name, @description, @visibility, @created_by, @created_at, @updated_at)
 RETURNING *;
 
 -- name: ImportCreateState :one
