@@ -15,6 +15,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/askuksov/yalkos/internal/domain/access"
 )
 
 const (
@@ -30,6 +32,11 @@ const (
 	maxBackoff = 30 * time.Second
 	// nameTimeout bounds the lookup of an actor's name.
 	nameTimeout = 5 * time.Second
+	// accessTimeout bounds a read of who can see which project.
+	accessTimeout = 5 * time.Second
+	// accessLogEvery is how often a read of access that keeps failing is
+	// logged again.
+	accessLogEvery = time.Minute
 )
 
 // Errors of Subscribe.
@@ -49,6 +56,10 @@ type Envelope struct {
 	// Data is the JSON sent to browsers: the event plus "actorName" when the
 	// name is known. It is shared between subscribers and must not be changed.
 	Data []byte
+
+	// access is set on access events and resets from the database: what
+	// they changed of who sees what.
+	access *accessChange
 }
 
 // Sub is one subscription to the hub.
@@ -92,13 +103,22 @@ func (s *Sub) Close() {
 }
 
 // Hub listens for the events committed to the database, numbers them, keeps
-// the latest for resuming and hands them to subscribers.
+// the latest for resuming and hands them to subscribers. A subscriber gets an
+// event only when its user can see one of the event's projects, by the hub's
+// copy of the rule's data; events without projects go to everyone they are
+// meant for.
 type Hub struct {
 	connect func(ctx context.Context) (*pgx.Conn, error)
 	names   NameSource
+	access  AccessSource
 	log     *slog.Logger
 	epoch   string
 	done    chan struct{}
+	// stale tells that the last read of access failed: the next event reads
+	// it again first; staleLogged is when that was last logged. Used by the
+	// goroutine of Run only.
+	stale       bool
+	staleLogged time.Time
 
 	// Test hooks, set before Run.
 	onListen  func()
@@ -113,18 +133,27 @@ type Hub struct {
 	ring    *ring
 	subs    map[*Sub]struct{}
 	streams map[uuid.UUID]int
+	// snap is who can see which project, as last read.
+	snap access.Snapshot
+	// blind is set while the last read failed: snap may be out of date, so
+	// events of projects go to the Owner and Admins (by snap) only.
+	blind bool
 }
 
-// NewHub creates a hub that listens over connections from connect and names
-// actors through names. Call Run to start it.
-func NewHub(connect func(ctx context.Context) (*pgx.Conn, error), names NameSource, logger *slog.Logger) *Hub {
+// NewHub creates a hub that listens over connections from connect, names
+// actors through names and reads who can see which project from access,
+// which must not be nil. Call Run to start it.
+func NewHub(connect func(ctx context.Context) (*pgx.Conn, error), names NameSource, logger *slog.Logger, access AccessSource) *Hub {
+	if access == nil {
+		panic("live: NewHub without an AccessSource")
+	}
 	if logger == nil {
 		logger = slog.Default()
 	}
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return &Hub{
-		connect: connect, names: names, log: logger, epoch: hex.EncodeToString(b),
+		connect: connect, names: names, access: access, log: logger, epoch: hex.EncodeToString(b),
 		done: make(chan struct{}), ring: newRing(ringSize),
 		subs: map[*Sub]struct{}{}, streams: map[uuid.UUID]int{},
 	}
@@ -137,8 +166,8 @@ func (h *Hub) Epoch() string { return h.epoch }
 // Run listens until ctx is done or the hub is closed. When the connection is
 // lost the events kept so far can no longer be resumed from; it connects
 // again after 1 s, doubling the wait up to 30 s while it fails. Every time it
-// starts listening it sends subscribers a reset, since changes made while
-// nobody listened are lost.
+// starts listening it reads who can see which project and sends subscribers
+// a reset, since changes made while nobody listened are lost.
 func (h *Hub) Run(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -184,7 +213,13 @@ func (h *Hub) listen(ctx context.Context) (listened bool, err error) {
 	if _, err := conn.Exec(ctx, "LISTEN "+Channel); err != nil {
 		return false, fmt.Errorf("listen: %w", err)
 	}
+	// Read after LISTEN: a change committed from now on comes as an event.
+	snap, err := h.readAccess(ctx)
+	if err != nil {
+		return false, fmt.Errorf("access: %w", err)
+	}
 	h.mu.Lock()
+	h.snap, h.blind = snap, false
 	if h.seq < h.floor {
 		// Take the number gap set aside: the reset below carries it, and it
 		// is the first point resuming works from again.
@@ -204,13 +239,33 @@ func (h *Hub) listen(ctx context.Context) (listened bool, err error) {
 	}
 }
 
-// handle numbers the event in payload, keeps it and hands it out.
+// handle numbers the event in payload, keeps it and hands it out. An access
+// event and a reset read who sees what again first.
 func (h *Hub) handle(ctx context.Context, payload string) {
 	var e Event
 	if err := json.Unmarshal([]byte(payload), &e); err != nil {
 		// Something changed that clients cannot be told about precisely.
 		h.log.Error("live: unreadable event", "err", err)
 		e = Event{Kind: KindReset, At: time.Now()}
+	}
+	if h.stale && e.Kind != KindAccess && e.Kind != KindReset {
+		// The last read failed: what this event may be shown to is judged
+		// by the rule as it is now. While reading fails events of projects
+		// reach the Owner and Admins only, without another reset.
+		if snap, err := h.readAccess(ctx); err == nil {
+			h.changeAccess(Event{Kind: KindAccess, At: time.Now()}, snap, true)
+		}
+	}
+	if e.Kind == KindAccess {
+		snap, err := h.readAccess(ctx)
+		h.changeAccess(e, snap, err == nil)
+		return
+	}
+	var snap access.Snapshot
+	var read bool
+	if e.Kind == KindReset {
+		s, err := h.readAccess(ctx)
+		snap, read = s, err == nil
 	}
 	name := h.actorName(ctx, e)
 	data, err := encode(e, name)
@@ -222,9 +277,10 @@ func (h *Hub) handle(ctx context.Context, payload string) {
 	h.mu.Lock()
 	h.seq++
 	env := Envelope{Seq: h.seq, Event: e, ActorName: name, Data: data}
-	if old, evicted := h.ring.push(env); evicted {
-		h.floor = old.Seq
+	if e.Kind == KindReset {
+		env.access = h.swap(snap, read)
 	}
+	h.keep(env)
 	for s := range h.subs {
 		h.send(s, env)
 	}
@@ -232,6 +288,67 @@ func (h *Hub) handle(ctx context.Context, payload string) {
 	h.mu.Unlock()
 	if h.onDeliver != nil {
 		h.onDeliver(seq)
+	}
+}
+
+// changeAccess handles access event e with snap, the rule's data read for it
+// (read false when that failed): it numbers and keeps e, and resets the
+// streams of the users it changed what they see for, or every stream when
+// the read failed or the first one after failures worked. e reaches no
+// client.
+func (h *Hub) changeAccess(e Event, snap access.Snapshot, read bool) {
+	h.mu.Lock()
+	h.seq++
+	env := Envelope{Seq: h.seq, Event: e, access: h.swap(snap, read)}
+	h.keep(env)
+	reset := h.resetEnvelope()
+	for s := range h.subs {
+		if env.access.affects(s.user) {
+			h.send(s, reset)
+		}
+	}
+	seq := h.seq
+	h.mu.Unlock()
+	if h.onDeliver != nil {
+		h.onDeliver(seq)
+	}
+}
+
+// readAccess reads who can see which project. A failure marks the hub's copy
+// stale, so that the next event reads it again; it is logged when reading
+// starts to fail and then once a minute while it keeps failing.
+func (h *Hub) readAccess(ctx context.Context) (access.Snapshot, error) {
+	ctx, cancel := context.WithTimeout(ctx, accessTimeout)
+	defer cancel()
+	snap, err := h.access.Snapshot(ctx)
+	switch now := time.Now(); {
+	case err != nil && (!h.stale || now.Sub(h.staleLogged) >= accessLogEvery):
+		h.log.Error("live: read access", "err", err)
+		h.staleLogged = now
+	case err == nil && h.stale:
+		h.log.Info("live: read access again")
+	}
+	h.stale = err != nil
+	return snap, err
+}
+
+// swap puts snap in place of the hub's copy when read, keeping the old one
+// and going blind otherwise, and returns the change. A change that ends
+// blindness counts for everyone: their streams missed events meanwhile.
+// h.mu must be held.
+func (h *Hub) swap(snap access.Snapshot, read bool) *accessChange {
+	c := &accessChange{old: h.snap, cur: h.snap, all: !read || h.blind}
+	if read {
+		c.cur, h.snap = snap, snap
+	}
+	h.blind = !read
+	return c
+}
+
+// keep puts env in the ring. h.mu must be held.
+func (h *Hub) keep(env Envelope) {
+	if old, evicted := h.ring.push(env); evicted {
+		h.floor = old.Seq
 	}
 }
 
@@ -285,8 +402,15 @@ func (h *Hub) Subscribe(user uuid.UUID, after string) (*Sub, error) {
 	if after != "" {
 		if seq, ok := h.resumable(after); ok {
 			for _, env := range h.ring.last(int(h.seq - seq)) {
-				if env.Event.forUser(user) {
-					s.Replay = append(s.Replay, env)
+				if env.access != nil && env.access.affects(user) {
+					// What user sees changed since: the events kept are
+					// judged by the rule as it is now, and the client must
+					// reload anyway.
+					s.Replay, s.Reset = nil, true
+					break
+				}
+				if v, ok := h.view(user, env); ok {
+					s.Replay = append(s.Replay, v)
 				}
 			}
 		} else {
@@ -327,11 +451,12 @@ func (h *Hub) Close() {
 	}
 }
 
-// send hands env to s without ever blocking. A subscriber whose buffer has
-// only the last place left gets a reset there instead and is dropped.
-// h.mu must be held.
+// send hands env, as s's user may see it, to s without ever blocking. A
+// subscriber whose buffer has only the last place left gets a reset there
+// instead and is dropped. h.mu must be held.
 func (h *Hub) send(s *Sub, env Envelope) {
-	if !env.Event.forUser(s.user) {
+	env, ok := h.view(s.user, env)
+	if !ok {
 		return
 	}
 	if len(s.c) < cap(s.c)-1 {

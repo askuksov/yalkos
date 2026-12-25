@@ -28,6 +28,11 @@ const (
 	KindInbox Kind = "inbox"
 	// KindReset tells clients to drop what they know and reload.
 	KindReset Kind = "reset"
+	// KindAccess tells the hub that who can see which project may have
+	// changed: a private project's members, a project's visibility or a
+	// user's role. The hub reads the rule's data again and resets the streams
+	// of the users it changed for; the event itself reaches no client.
+	KindAccess Kind = "access"
 )
 
 // timeFormat is the layout of Event.At on the wire: UTC with milliseconds.

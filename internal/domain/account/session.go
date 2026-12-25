@@ -123,6 +123,10 @@ func (s *Service) Setup(ctx context.Context, in SetupInput, ip string) (User, st
 		if err != nil {
 			return err
 		}
+		// The Owner sees every project.
+		if err := s.notifyAccess(ctx, tx); err != nil {
+			return err
+		}
 		user = toUser(u)
 		token, err = s.newSession(ctx, tx, u.ID)
 		return err

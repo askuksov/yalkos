@@ -79,6 +79,14 @@ func Reset(ctx context.Context, db *q.Queries) error {
 	return NewPublisher(time.Now).Publish(ctx, db, Event{Kind: KindReset})
 }
 
+// Access publishes an event that tells the hub who can see which project may
+// have changed. Send it in the transaction of the change, before the events
+// that the new rule must already apply to, and after those of a project that
+// goes away with it.
+func Access(ctx context.Context, db *q.Queries) error {
+	return NewPublisher(time.Now).Publish(ctx, db, Event{Kind: KindAccess})
+}
+
 // FanOut is an event.Emitter that hands every change to each emitter in order.
 type FanOut []event.Emitter
 

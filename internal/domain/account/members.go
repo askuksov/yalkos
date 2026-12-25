@@ -46,11 +46,20 @@ type DemotionHook func(ctx context.Context, tx pgx.Tx, db *q.Queries, userID, ac
 // the project service in.
 func (s *Service) SetDemotionHook(f DemotionHook) { s.demoted = f }
 
-// SetAccessNotifier sets f, called in the transaction of every role change
-// to report that what the user can see has changed; nil (the default)
-// reports nothing.
+// SetAccessNotifier sets f, called in the transaction of every change of
+// who is the Owner or an Admin (setup, an accepted invite, a role change) to
+// report that what a user can see has changed; nil (the default) reports
+// nothing.
 func (s *Service) SetAccessNotifier(f func(ctx context.Context, tx *q.Queries) error) {
 	s.accessNotifier = f
+}
+
+// notifyAccess calls the access notifier, if there is one.
+func (s *Service) notifyAccess(ctx context.Context, tx *q.Queries) error {
+	if s.accessNotifier == nil {
+		return nil
+	}
+	return s.accessNotifier(ctx, tx)
 }
 
 // UpdateMemberRole switches a user between admin and member. Owner only, not
@@ -86,10 +95,7 @@ func (s *Service) UpdateMemberRole(ctx context.Context, actor User, userID uuid.
 				}
 			}
 		}
-		if s.accessNotifier != nil {
-			return s.accessNotifier(ctx, tx)
-		}
-		return nil
+		return s.notifyAccess(ctx, tx)
 	})
 }
 
