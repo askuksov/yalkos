@@ -45,12 +45,17 @@ func (f *fakeAccess) fail(err error) {
 	f.err = err
 }
 
-// snapOf builds a snapshot from the admins and the members of each private
-// project.
-func snapOf(admins []uuid.UUID, private map[uuid.UUID][]uuid.UUID) access.Snapshot {
-	s := access.Snapshot{Private: map[uuid.UUID]map[uuid.UUID]bool{}, Admins: map[uuid.UUID]bool{}}
+// snapOf builds a snapshot from the admins, the members of each private
+// project and the workspace projects.
+func snapOf(admins []uuid.UUID, private map[uuid.UUID][]uuid.UUID, workspace ...uuid.UUID) access.Snapshot {
+	s := access.Snapshot{
+		Workspace: map[uuid.UUID]bool{}, Private: map[uuid.UUID]map[uuid.UUID]bool{}, Admins: map[uuid.UUID]bool{},
+	}
 	for _, a := range admins {
 		s.Admins[a] = true
+	}
+	for _, w := range workspace {
+		s.Workspace[w] = true
 	}
 	for p, ms := range private {
 		s.Private[p] = map[uuid.UUID]bool{}
@@ -95,7 +100,7 @@ func TestHubFiltersPrivateEvents(t *testing.T) {
 	dbURL, pool := testdb.New(t)
 	p, w := uuid.New(), uuid.New()
 	m, o, admin := uuid.New(), uuid.New(), uuid.New()
-	src := &fakeAccess{snap: snapOf([]uuid.UUID{admin}, map[uuid.UUID][]uuid.UUID{p: {m}})}
+	src := &fakeAccess{snap: snapOf([]uuid.UUID{admin}, map[uuid.UUID][]uuid.UUID{p: {m}}, w)}
 	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, src))
 	sm := subscribe(t, h.Hub, m, "")
 	so := subscribe(t, h.Hub, o, "")
@@ -133,7 +138,7 @@ func TestHubStripsHiddenProjectIDs(t *testing.T) {
 	dbURL, pool := testdb.New(t)
 	p, w := uuid.New(), uuid.New()
 	m, o := uuid.New(), uuid.New()
-	src := &fakeAccess{snap: snapOf(nil, map[uuid.UUID][]uuid.UUID{p: {m}})}
+	src := &fakeAccess{snap: snapOf(nil, map[uuid.UUID][]uuid.UUID{p: {m}}, w)}
 	names := fakeNames{m: map[uuid.UUID]string{m: "Mia"}}
 	h := start(t, live.NewHub(connector(dbURL), names, quiet, src))
 	sm := subscribe(t, h.Hub, m, "")
@@ -227,8 +232,9 @@ func TestHubResetsOnAccessChange(t *testing.T) {
 
 // TestHubDeletedPrivateProject checks that the events of a private project's
 // delete, sent before the access event of the same transaction, are judged
-// by the members the project had, and that they are not replayed later,
-// when the hub no longer knows the project.
+// by the members the project had; that members then reload once, others
+// not at all; and that resuming across the delete reloads members and
+// replays nothing of the project to others.
 func TestHubDeletedPrivateProject(t *testing.T) {
 	dbURL, pool := testdb.New(t)
 	p := uuid.New()
@@ -248,25 +254,111 @@ func TestHubDeletedPrivateProject(t *testing.T) {
 			t.Errorf("member event %d = seq %d %s %s", i, got.Seq, got.Event.Kind, got.Event.ID)
 		}
 	}
-	if got := next(t, so); got.Event.Kind != live.KindReset || got.Seq != 3 {
-		t.Errorf("other got seq %d %s, want only a reset at 3", got.Seq, got.Event.Kind)
+	if got := next(t, sm); got.Event.Kind != live.KindReset || got.Seq != 3 {
+		t.Errorf("member got seq %d %s, want a reset at 3", got.Seq, got.Event.Kind)
 	}
+	silent(t, sm, "member")
 	silent(t, so, "other")
 	h.waitSeq(t, 3)
-	if r := subscribe(t, h.Hub, o, h.Epoch()+":0"); !r.Reset || len(r.Replay) != 0 {
+	if r := subscribe(t, h.Hub, m, h.Epoch()+":0"); !r.Reset || len(r.Replay) != 0 {
+		t.Errorf("member resumes: reset %v, replay %v", r.Reset, seqs(r.Replay))
+	}
+	if r := subscribe(t, h.Hub, o, h.Epoch()+":0"); r.Reset || len(r.Replay) != 0 {
 		t.Errorf("other resumes: reset %v, replay %v", r.Reset, seqs(r.Replay))
+	}
+}
+
+// TestHubDeleteReadEarly checks the case where the hub reads the rule after
+// a private project's delete committed but before it handles the delete's
+// events, for an earlier event: the removals then reach admins only, so the
+// members reload instead.
+func TestHubDeleteReadEarly(t *testing.T) {
+	dbURL, pool := testdb.New(t)
+	p := uuid.New()
+	m, o, admin := uuid.New(), uuid.New(), uuid.New()
+	src := &fakeAccess{snap: snapOf([]uuid.UUID{admin}, map[uuid.UUID][]uuid.UUID{p: {m}})}
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, src))
+	sm := subscribe(t, h.Hub, m, "")
+	so := subscribe(t, h.Hub, o, "")
+	sa := subscribe(t, h.Hub, admin, "")
+
+	// The read for an earlier access event already sees P gone.
+	src.set(snapOf([]uuid.UUID{admin}, nil))
+	publish(t, pool, accessEvent())
+	if got := next(t, sm); got.Event.Kind != live.KindReset || got.Seq != 1 {
+		t.Fatalf("member got seq %d %s, want a reset at 1", got.Seq, got.Event.Kind)
+	}
+	removed := live.Event{Kind: live.KindIssue, Action: "remove", ID: uuid.New(), ProjectIDs: []uuid.UUID{p}}
+	publish(t, pool, removed, accessEvent())
+	if got := next(t, sa); got.Event.ID != removed.ID {
+		t.Errorf("admin got seq %d %s, want the removal", got.Seq, got.Event.Kind)
+	}
+	silent(t, sm, "member")
+	silent(t, so, "other")
+}
+
+// TestHubCreatedPrivateProject checks that a private project's create, sent
+// after the access event of its transaction, reaches its members and admins
+// only, and resets no one.
+func TestHubCreatedPrivateProject(t *testing.T) {
+	dbURL, pool := testdb.New(t)
+	p := uuid.New()
+	m, o, admin := uuid.New(), uuid.New(), uuid.New()
+	src := &fakeAccess{snap: snapOf([]uuid.UUID{admin}, nil)}
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, src))
+	sm := subscribe(t, h.Hub, m, "")
+	so := subscribe(t, h.Hub, o, "")
+	sa := subscribe(t, h.Hub, admin, "")
+
+	src.set(snapOf([]uuid.UUID{admin}, map[uuid.UUID][]uuid.UUID{p: {m}}))
+	publish(t, pool, accessEvent(), live.Event{Kind: live.KindProject, Action: "create", ID: p, ProjectIDs: []uuid.UUID{p}})
+	for who, s := range map[string]*live.Sub{"member": sm, "admin": sa} {
+		if got := next(t, s); got.Seq != 2 || got.Event.ID != p {
+			t.Errorf("%s got seq %d %s, want the project at 2", who, got.Seq, got.Event.Kind)
+		}
+	}
+	silent(t, so, "other")
+}
+
+// TestHubUnknownProjectAdminsOnly checks that an event naming a project the
+// hub does not know makes it read the rule again; a project still unknown
+// then reaches admins only, one known by then everyone who can see it.
+func TestHubUnknownProjectAdminsOnly(t *testing.T) {
+	dbURL, pool := testdb.New(t)
+	x, w := uuid.New(), uuid.New()
+	m, admin := uuid.New(), uuid.New()
+	src := &fakeAccess{snap: snapOf([]uuid.UUID{admin}, nil)}
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, src))
+	sm := subscribe(t, h.Hub, m, "")
+	sa := subscribe(t, h.Hub, admin, "")
+
+	ev := issueIn(x)
+	publish(t, pool, ev)
+	if got := next(t, sa); got.Event.ID != ev.ID {
+		t.Errorf("admin got seq %d %s, want the event", got.Seq, got.Event.Kind)
+	}
+	silent(t, sm, "member")
+
+	// A workspace project created without an access event: read on sight.
+	src.set(snapOf([]uuid.UUID{admin}, nil, w))
+	created := live.Event{Kind: live.KindProject, Action: "create", ID: w, ProjectIDs: []uuid.UUID{w}}
+	publish(t, pool, created)
+	for who, s := range map[string]*live.Sub{"member": sm, "admin": sa} {
+		if got := next(t, s); got.Event.ID != w {
+			t.Errorf("%s got seq %d %s, want the project", who, got.Seq, got.Event.Kind)
+		}
 	}
 }
 
 // TestHubAccessReloadFails checks that the hub fails closed while it cannot
 // read who sees what: after a private project is created and the read
-// fails, only admins get events of projects; once a read works again every
-// stream reloads and delivery goes by the new rule.
+// fails, no stream gets events of projects, admins included; once a read
+// works again every stream reloads and delivery goes by the new rule.
 func TestHubAccessReloadFails(t *testing.T) {
 	dbURL, pool := testdb.New(t)
 	p, w := uuid.New(), uuid.New()
 	m, o, admin := uuid.New(), uuid.New(), uuid.New()
-	src := &fakeAccess{snap: snapOf([]uuid.UUID{admin}, nil)}
+	src := &fakeAccess{snap: snapOf([]uuid.UUID{admin}, nil, w)}
 	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, src))
 	sm := subscribe(t, h.Hub, m, "")
 	so := subscribe(t, h.Hub, o, "")
@@ -274,27 +366,16 @@ func TestHubAccessReloadFails(t *testing.T) {
 	subs := map[string]*live.Sub{"member": sm, "other": so, "admin": sa}
 
 	// P is created private with M as its member; the read fails.
-	src.set(snapOf([]uuid.UUID{admin}, map[uuid.UUID][]uuid.UUID{p: {m}}))
+	src.set(snapOf([]uuid.UUID{admin}, map[uuid.UUID][]uuid.UUID{p: {m}}, w))
 	src.fail(errors.New("database busy"))
 	created := live.Event{Kind: live.KindProject, Action: "create", ID: p, ProjectIDs: []uuid.UUID{p}}
-	publish(t, pool, accessEvent(), created)
+	lbl := label()
+	publish(t, pool, accessEvent(), created, issueIn(p), issueIn(w), lbl)
 	for who, s := range subs {
 		if got := next(t, s); got.Event.Kind != live.KindReset || got.Seq != 1 {
 			t.Errorf("%s got seq %d %s, want a reset at 1", who, got.Seq, got.Event.Kind)
 		}
-	}
-	if got := next(t, sa); got.Event.ID != p {
-		t.Errorf("admin got seq %d %s, want the project", got.Seq, got.Event.Kind)
-	}
-	// Still failing: project events reach the admin only, others as before.
-	inW, lbl := issueIn(w), label()
-	publish(t, pool, issueIn(p), inW, lbl)
-	for _, want := range []string{"issue", "issue", "label"} {
-		if got := next(t, sa); string(got.Event.Kind) != want {
-			t.Errorf("admin got seq %d %s, want %s", got.Seq, got.Event.Kind, want)
-		}
-	}
-	for who, s := range map[string]*live.Sub{"member": sm, "other": so} {
+		// Still failing: events of projects reach no one, others do.
 		if got := next(t, s); got.Event.ID != lbl.ID {
 			t.Errorf("%s got seq %d %s, want only the label", who, got.Seq, got.Event.Kind)
 		}
@@ -303,7 +384,7 @@ func TestHubAccessReloadFails(t *testing.T) {
 
 	// The read works again: everyone reloads, then P goes to M and admins.
 	src.fail(nil)
-	ev := issueIn(p)
+	ev, inW := issueIn(p), issueIn(w)
 	publish(t, pool, ev, inW)
 	for who, s := range subs {
 		if got := next(t, s); got.Event.Kind != live.KindReset {
@@ -321,6 +402,67 @@ func TestHubAccessReloadFails(t *testing.T) {
 		}
 	}
 	silent(t, so, "other")
+}
+
+// TestHubUnknownProjectReadFails checks that a failed read for an event of
+// an unknown project makes the hub blind like any failed read: everyone
+// reloads then and again once a read works, and the project's events reach
+// no one in between.
+func TestHubUnknownProjectReadFails(t *testing.T) {
+	dbURL, pool := testdb.New(t)
+	w := uuid.New()
+	m, admin := uuid.New(), uuid.New()
+	src := &fakeAccess{snap: snapOf([]uuid.UUID{admin}, nil)}
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, src))
+	subs := map[string]*live.Sub{"member": subscribe(t, h.Hub, m, ""), "admin": subscribe(t, h.Hub, admin, "")}
+
+	src.set(snapOf([]uuid.UUID{admin}, nil, w))
+	src.fail(errors.New("database busy"))
+	publish(t, pool, live.Event{Kind: live.KindProject, Action: "create", ID: w, ProjectIDs: []uuid.UUID{w}})
+	for who, s := range subs {
+		if got := next(t, s); got.Event.Kind != live.KindReset || got.Seq != 1 {
+			t.Errorf("%s got seq %d %s, want a reset at 1", who, got.Seq, got.Event.Kind)
+		}
+		silent(t, s, who)
+	}
+
+	src.fail(nil)
+	ev := issueIn(w)
+	publish(t, pool, ev)
+	for who, s := range subs {
+		if got := next(t, s); got.Event.Kind != live.KindReset {
+			t.Errorf("%s got seq %d %s, want a reset", who, got.Seq, got.Event.Kind)
+		}
+		if got := next(t, s); got.Event.ID != ev.ID {
+			t.Errorf("%s got seq %d %s, want the issue", who, got.Seq, got.Event.Kind)
+		}
+	}
+}
+
+// TestHubDemotedWhileBlind checks that an Admin demoted while the hub cannot
+// read who sees what gets no events of projects from the old rule.
+func TestHubDemotedWhileBlind(t *testing.T) {
+	dbURL, pool := testdb.New(t)
+	p := uuid.New()
+	m, admin := uuid.New(), uuid.New()
+	src := &fakeAccess{snap: snapOf([]uuid.UUID{admin}, map[uuid.UUID][]uuid.UUID{p: {m}})}
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, src))
+	sa := subscribe(t, h.Hub, admin, "")
+
+	src.set(snapOf(nil, map[uuid.UUID][]uuid.UUID{p: {m}}))
+	src.fail(errors.New("database busy"))
+	publish(t, pool, accessEvent(), issueIn(p))
+	if got := next(t, sa); got.Event.Kind != live.KindReset {
+		t.Fatalf("admin got seq %d %s, want a reset", got.Seq, got.Event.Kind)
+	}
+	silent(t, sa, "demoted admin")
+
+	src.fail(nil)
+	publish(t, pool, issueIn(p))
+	if got := next(t, sa); got.Event.Kind != live.KindReset {
+		t.Fatalf("demoted admin got seq %d %s, want a reset", got.Seq, got.Event.Kind)
+	}
+	silent(t, sa, "demoted admin")
 }
 
 // TestHubResetReloadsAccess checks that a reset sent through the database,

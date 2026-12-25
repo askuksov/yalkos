@@ -34,22 +34,30 @@ type accessChange struct {
 	old, cur access.Snapshot
 }
 
-// affects tells whether user sees a different set of projects after c.
-// Only projects private before or after can differ; any other project is a
-// workspace project on both sides. A project missing on one side reads as a
-// workspace project there, so creating or deleting a private project
-// changes it for every user who is not its member or an admin.
+// affects tells whether user must reload because of c: whether a project
+// known before became visible or hidden to them, or one they saw is gone. A
+// project new in c.cur needs no reload, its own create event tells of it. A
+// gone project does: its removal events reached its members only if the hub
+// judged them before reading c, which a read in between (for an earlier
+// event) can prevent.
 func (c *accessChange) affects(user uuid.UUID) bool {
 	if c.all {
 		return true
 	}
+	changed := func(p uuid.UUID) bool {
+		before := c.old.CanSee(user, p)
+		if !c.cur.Has(p) {
+			return before && !c.cur.CanSee(user, p)
+		}
+		return before != c.cur.CanSee(user, p)
+	}
 	for p := range c.old.Private {
-		if c.old.CanSee(user, p) != c.cur.CanSee(user, p) {
+		if changed(p) {
 			return true
 		}
 	}
-	for p := range c.cur.Private {
-		if _, seen := c.old.Private[p]; !seen && !c.cur.CanSee(user, p) {
+	for p := range c.old.Workspace {
+		if changed(p) {
 			return true
 		}
 	}
@@ -58,15 +66,17 @@ func (c *accessChange) affects(user uuid.UUID) bool {
 
 // view returns env as user may receive it, and false when user must not get
 // it at all: an event meant for someone else, an access event, or one whose
-// projects are all hidden from user. When only some of its projects are
-// hidden, the copy names the others only. While the hub is blind, events of
-// projects go to the Owner and Admins only. h.mu must be held.
+// projects are all hidden from user; a project the hub does not know is
+// hidden from all but the Owner and Admins. When only some of its projects
+// are hidden, the copy names the others only. While the hub is blind, events
+// of projects go to no one: even who is an Admin may have changed.
+// h.mu must be held.
 func (h *Hub) view(user uuid.UUID, env Envelope) (Envelope, bool) {
 	e := env.Event
 	if !e.forUser(user) || e.Kind == KindAccess {
 		return env, false
 	}
-	if h.blind && len(e.ProjectIDs) > 0 && !h.snap.Admins[user] {
+	if h.blind && len(e.ProjectIDs) > 0 {
 		return env, false
 	}
 	hidden := 0

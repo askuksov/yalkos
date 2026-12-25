@@ -119,9 +119,17 @@ func TestRuleAgreesWithSQL(t *testing.T) {
 		}
 	}
 
-	// A project the snapshot has never heard of reads as a workspace project.
-	if !snap.CanSee(w.outsider.ID, uuid.New()) {
-		t.Error("snapshot hides an unknown project")
+	// A project the snapshot has never heard of is seen by admins only, as a
+	// missing project is.
+	unknown := uuid.New()
+	if snap.Has(unknown) || snap.CanSee(w.outsider.ID, unknown) || snap.CanSee(w.users.Member.ID, unknown) {
+		t.Error("snapshot shows an unknown project to a member")
+	}
+	if !snap.CanSee(w.users.Admin.ID, unknown) {
+		t.Error("snapshot hides an unknown project from an admin")
+	}
+	if !snap.Has(w.workspace) || !snap.Has(w.priv) || !snap.Has(w.empty) {
+		t.Error("snapshot does not know every project")
 	}
 }
 

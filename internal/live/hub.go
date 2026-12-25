@@ -136,7 +136,7 @@ type Hub struct {
 	// snap is who can see which project, as last read.
 	snap access.Snapshot
 	// blind is set while the last read failed: snap may be out of date, so
-	// events of projects go to the Owner and Admins (by snap) only.
+	// events of projects go to no one.
 	blind bool
 }
 
@@ -248,12 +248,16 @@ func (h *Hub) handle(ctx context.Context, payload string) {
 		h.log.Error("live: unreadable event", "err", err)
 		e = Event{Kind: KindReset, At: time.Now()}
 	}
-	if h.stale && e.Kind != KindAccess && e.Kind != KindReset {
-		// The last read failed: what this event may be shown to is judged
-		// by the rule as it is now. While reading fails events of projects
-		// reach the Owner and Admins only, without another reset.
-		if snap, err := h.readAccess(ctx); err == nil {
-			h.changeAccess(Event{Kind: KindAccess, At: time.Now()}, snap, true)
+	if (h.stale || h.unknown(e)) && e.Kind != KindAccess && e.Kind != KindReset {
+		// The last read failed, or the event names a project the hub does
+		// not know, such as one created since: what this event may be shown
+		// to is judged by the rule as it is now. A read that fails makes the
+		// hub blind as any failed read does; while reading keeps failing
+		// events of projects reach no one, without another reset.
+		wasStale := h.stale
+		snap, err := h.readAccess(ctx)
+		if err == nil || !wasStale {
+			h.changeAccess(Event{Kind: KindAccess, At: time.Now()}, snap, err == nil)
 		}
 	}
 	if e.Kind == KindAccess {
@@ -312,6 +316,17 @@ func (h *Hub) changeAccess(e Event, snap access.Snapshot, read bool) {
 	if h.onDeliver != nil {
 		h.onDeliver(seq)
 	}
+}
+
+// unknown tells whether e names a project the hub's copy does not know. It
+// reads h.snap without h.mu: only the goroutine of Run changes it.
+func (h *Hub) unknown(e Event) bool {
+	for _, p := range e.ProjectIDs {
+		if !h.snap.Has(p) {
+			return true
+		}
+	}
+	return false
 }
 
 // readAccess reads who can see which project. A failure marks the hub's copy

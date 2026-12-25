@@ -103,15 +103,18 @@ func UsersWhoCanSee(ctx context.Context, db *q.Queries, projectID uuid.UUID, use
 // Snapshot is the rule's data in memory, for callers that check many
 // (user, project) pairs without a query each.
 type Snapshot struct {
+	// Workspace holds the workspace projects.
+	Workspace map[uuid.UUID]bool
 	// Private maps each private project to its members.
 	Private map[uuid.UUID]map[uuid.UUID]bool
 	// Admins holds the Owner and the Admins.
 	Admins map[uuid.UUID]bool
 }
 
-// LoadSnapshot reads the private projects, their members and the admins.
+// LoadSnapshot reads every project with its visibility, the members of the
+// private ones and the admins.
 func LoadSnapshot(ctx context.Context, db *q.Queries) (Snapshot, error) {
-	rows, err := db.PrivateProjectMembers(ctx)
+	rows, err := db.ProjectAccess(ctx)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -119,8 +122,15 @@ func LoadSnapshot(ctx context.Context, db *q.Queries) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	s := Snapshot{Private: map[uuid.UUID]map[uuid.UUID]bool{}, Admins: make(map[uuid.UUID]bool, len(admins))}
+	s := Snapshot{
+		Workspace: map[uuid.UUID]bool{}, Private: map[uuid.UUID]map[uuid.UUID]bool{},
+		Admins: make(map[uuid.UUID]bool, len(admins)),
+	}
 	for _, r := range rows {
+		if Visibility(r.Visibility) == Workspace {
+			s.Workspace[r.ProjectID] = true
+			continue
+		}
 		m := s.Private[r.ProjectID]
 		if m == nil {
 			m = map[uuid.UUID]bool{}
@@ -137,8 +147,14 @@ func LoadSnapshot(ctx context.Context, db *q.Queries) (Snapshot, error) {
 }
 
 // CanSee reports whether user can see the project. A project the snapshot
-// does not know reads as a workspace project.
+// does not know (deleted, or created after it was read) is seen by the Owner
+// and Admins only.
 func (s Snapshot) CanSee(user uuid.UUID, projectID uuid.UUID) bool {
-	members, private := s.Private[projectID]
-	return rule(s.Admins[user], !private, members[user])
+	return rule(s.Admins[user], s.Workspace[projectID], s.Private[projectID][user])
+}
+
+// Has reports whether the snapshot knows the project.
+func (s Snapshot) Has(projectID uuid.UUID) bool {
+	_, private := s.Private[projectID]
+	return private || s.Workspace[projectID]
 }
