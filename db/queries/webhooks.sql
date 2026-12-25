@@ -39,9 +39,16 @@ RETURNING *;
 -- name: DeleteWebhook :exec
 DELETE FROM webhooks WHERE id = $1;
 
+-- name: PrivateProjectIDs :many
+-- The private projects among the given ones; missing ones are left out.
+SELECT id FROM projects WHERE id = ANY (@ids::uuid[]) AND visibility = 'private';
+
 -- name: MatchWebhooks :many
 -- Enabled webhooks subscribed to the resource whose scope covers the event:
 -- all projects, one of the given projects, or any scope (workspace-wide events).
+-- When the event's resulting project (the last of the given ones) is private,
+-- scope_private is set and only webhooks scoped to that project match: a
+-- workspace-wide webhook, or one of the project a move left, must not see it.
 -- FOR KEY SHARE, the lock the delivery insert's foreign key takes anyway, makes
 -- the match wait for a deletion in progress and then skip the deleted webhook
 -- instead of failing the insert. It does not block edits or recording a
@@ -50,7 +57,9 @@ DELETE FROM webhooks WHERE id = $1;
 SELECT * FROM webhooks
 WHERE enabled
   AND @resource::text = ANY (resources)
-  AND (project_id IS NULL OR @any_scope::boolean OR project_id = ANY (@project_ids::uuid[]))
+  AND (@any_scope::boolean
+       OR (NOT @scope_private::boolean AND (project_id IS NULL OR project_id = ANY (@project_ids::uuid[])))
+       OR project_id = (@project_ids::uuid[])[cardinality(@project_ids::uuid[])])
 ORDER BY created_at, id
 FOR KEY SHARE;
 
