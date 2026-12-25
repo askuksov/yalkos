@@ -483,6 +483,7 @@ func (w *Writer) createProject(ctx context.Context, pp *ProjectPlan, created tim
 	desc := w.description(pd.DescriptionHTML, pd.Description, r, pp.Key+" (project description)")
 	updated := laterOf(orTime(pd.UpdatedAt, created), created)
 	creator := w.creator(pd.CreatedBy)
+	visibility, reported := pd.visibility()
 	var members []uuid.UUID
 	for _, m := range pp.Members {
 		if id, ok := w.users[m]; ok && !slices.Contains(members, id) {
@@ -497,7 +498,8 @@ func (w *Writer) createProject(ctx context.Context, pp *ProjectPlan, created tim
 	var states int
 	err := w.inTx(ctx, ex, func(tx *q.Queries, mapTo mapFunc) error {
 		row, err := tx.ImportCreateProject(ctx, q.ImportCreateProjectParams{
-			Key: pp.Key, Name: pp.Name, Description: desc, CreatedBy: creator, CreatedAt: created, UpdatedAt: updated,
+			Key: pp.Key, Name: pp.Name, Description: desc, Visibility: string(visibility),
+			CreatedBy: creator, CreatedAt: created, UpdatedAt: updated,
 		})
 		if project.IsUniqueViolation(err) {
 			return keyTaken(pp.Key)
@@ -528,6 +530,9 @@ func (w *Writer) createProject(ctx context.Context, pp *ProjectPlan, created tim
 	})
 	if err == nil {
 		r.project(pp.Key).Created.States += states
+		if !reported {
+			r.VisibilityUnreported = append(r.VisibilityUnreported, pp.Key)
+		}
 	}
 	return id, err
 }

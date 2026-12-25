@@ -95,7 +95,7 @@ func TestLoadExisting(t *testing.T) {
 		t.Fatalf("ImportCreateUser: %v", err)
 	}
 	p, err := qs.ImportCreateProject(ctx, q.ImportCreateProjectParams{
-		Key: "ALP", Name: "Alpha", CreatedBy: &users.Owner.ID, CreatedAt: at, UpdatedAt: at,
+		Key: "ALP", Name: "Alpha", Visibility: "workspace", CreatedBy: &users.Owner.ID, CreatedAt: at, UpdatedAt: at,
 	})
 	if err != nil {
 		t.Fatalf("ImportCreateProject: %v", err)

@@ -598,7 +598,7 @@ func TestBaseKeyTakenMeanwhile(t *testing.T) {
 			at := planeTime(t, "2025-08-01T00:00:00Z")
 			qs := q.New(e.pool)
 			other, err := qs.ImportCreateProject(ctx, q.ImportCreateProjectParams{
-				Key: c.current, Name: "Other", CreatedBy: &e.users.Owner.ID, CreatedAt: at, UpdatedAt: at,
+				Key: c.current, Name: "Other", Visibility: "workspace", CreatedBy: &e.users.Owner.ID, CreatedAt: at, UpdatedAt: at,
 			})
 			if err != nil {
 				t.Fatal(err)
