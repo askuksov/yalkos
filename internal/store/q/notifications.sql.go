@@ -311,21 +311,25 @@ func (q *Queries) DueIssues(ctx context.Context, today time.Time) ([]DueIssuesRo
 
 const followIssue = `-- name: FollowIssue :execrows
 INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
-SELECT i.id, $1, 'manual', true, $2, $2
+SELECT i.id, u.id, 'manual', true, $1, $1
 FROM issues i
+JOIN projects p ON p.id = i.project_id
+JOIN users u ON u.id = $2
 WHERE i.id = $3 AND i.deleted_at IS NULL
-ON CONFLICT (issue_id, user_id) DO UPDATE SET reason = 'manual', subscribed = true, updated_at = $2
+  AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
+ON CONFLICT (issue_id, user_id) DO UPDATE SET reason = 'manual', subscribed = true, updated_at = $1
 `
 
 type FollowIssueParams struct {
-	UserID  uuid.UUID
 	Now     time.Time
+	UserID  uuid.UUID
 	IssueID uuid.UUID
 }
 
-// Follows a live issue by hand; no row is written for a missing or deleted one.
+// Follows a live issue by hand; no row is written for a missing or deleted
+// one, nor for one of a project the person cannot see.
 func (q *Queries) FollowIssue(ctx context.Context, arg FollowIssueParams) (int64, error) {
-	result, err := q.db.Exec(ctx, followIssue, arg.UserID, arg.Now, arg.IssueID)
+	result, err := q.db.Exec(ctx, followIssue, arg.Now, arg.UserID, arg.IssueID)
 	if err != nil {
 		return 0, err
 	}
@@ -416,7 +420,10 @@ WITH mine AS (
     SELECT n.id, n.issue_id, n.kind, n.actor_id, n.via, n.data, n.created_at, n.read_at
     FROM notifications n
     JOIN issues i ON i.id = n.issue_id AND i.deleted_at IS NULL
+    JOIN projects p ON p.id = i.project_id
+    JOIN users u ON u.id = n.user_id
     WHERE n.user_id = $5 AND n.kind <> ALL($6::text[])
+      AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
 ), totals AS (
     SELECT issue_id, count(*) AS total, count(*) FILTER (WHERE read_at IS NULL) AS unread
     FROM mine
@@ -460,8 +467,10 @@ type InboxPageRow struct {
 // One row per issue that has notifications for the person, newest first: the
 // issue's newest notification and how many it has, how many are unread.
 // Soft-deleted issues are left out, and so are the kinds listed in
-// hidden_kinds (categories the person turned the inbox off for).
-// after_at/after_issue is the keyset cursor (both NULL on the first page).
+// hidden_kinds (categories the person turned the inbox off for) and the
+// issues of projects the person cannot see now: those stay stored and come
+// back with access. after_at/after_issue is the keyset cursor (both NULL on
+// the first page).
 func (q *Queries) InboxPage(ctx context.Context, arg InboxPageParams) ([]InboxPageRow, error) {
 	rows, err := q.db.Query(ctx, inboxPage,
 		arg.UnreadOnly,
@@ -504,7 +513,10 @@ const inboxUnreadCount = `-- name: InboxUnreadCount :one
 SELECT count(DISTINCT n.issue_id)
 FROM notifications n
 JOIN issues i ON i.id = n.issue_id AND i.deleted_at IS NULL
+JOIN projects p ON p.id = i.project_id
+JOIN users u ON u.id = n.user_id
 WHERE n.user_id = $1 AND n.read_at IS NULL AND n.kind <> ALL($2::text[])
+  AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
 `
 
 type InboxUnreadCountParams struct {
@@ -716,7 +728,7 @@ func (q *Queries) LockNotificationBatch(ctx context.Context, userID string) erro
 }
 
 const lockOpenDueIssue = `-- name: LockOpenDueIssue :one
-SELECT i.due_date, i.assignee_id
+SELECT i.due_date, i.assignee_id, i.project_id
 FROM issues i
 JOIN states s ON s.project_id = i.project_id AND s.id = i.state_id
 WHERE i.id = $1 AND i.deleted_at IS NULL AND s.type NOT IN ('completed', 'canceled')
@@ -726,14 +738,15 @@ FOR SHARE OF i
 type LockOpenDueIssueRow struct {
 	DueDate    *time.Time
 	AssigneeID *uuid.UUID
+	ProjectID  uuid.UUID
 }
 
-// The issue's due date and assignee as they are now, locked until the
-// transaction ends; no row when it was deleted or finished meanwhile.
+// The issue's due date, assignee and project as they are now, locked until
+// the transaction ends; no row when it was deleted or finished meanwhile.
 func (q *Queries) LockOpenDueIssue(ctx context.Context, id uuid.UUID) (LockOpenDueIssueRow, error) {
 	row := q.db.QueryRow(ctx, lockOpenDueIssue, id)
 	var i LockOpenDueIssueRow
-	err := row.Scan(&i.DueDate, &i.AssigneeID)
+	err := row.Scan(&i.DueDate, &i.AssigneeID, &i.ProjectID)
 	return i, err
 }
 
@@ -752,7 +765,11 @@ WITH target AS (
     SELECT n.id FROM notifications n
     WHERE n.user_id = $2 AND n.read_at IS NULL
       AND n.kind <> ALL($3::text[])
-      AND n.issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL)
+      AND n.issue_id IN (
+        SELECT i.id FROM issues i
+        JOIN projects p ON p.id = i.project_id
+        JOIN users u ON u.id = $2
+        WHERE i.deleted_at IS NULL AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin')))
     ORDER BY n.id
     FOR UPDATE OF n
 )
@@ -777,7 +794,11 @@ WITH target AS (
     SELECT n.id FROM notifications n
     WHERE n.user_id = $2 AND n.issue_id = $3 AND n.read_at IS NULL
       AND n.kind <> ALL($4::text[])
-      AND n.issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL)
+      AND n.issue_id IN (
+        SELECT i.id FROM issues i
+        JOIN projects p ON p.id = i.project_id
+        JOIN users u ON u.id = $2
+        WHERE i.deleted_at IS NULL AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin')))
     ORDER BY n.id
     FOR UPDATE OF n
 )
@@ -792,7 +813,8 @@ type MarkIssueNotificationsReadParams struct {
 }
 
 // Reads what the inbox shows: rows of categories whose inbox is off (they go
-// by email or to a channel only) and of deleted issues stay unread.
+// by email or to a channel only), of deleted issues and of projects the
+// person cannot see stay unread.
 // The rows are locked in id order, as every update of several notifications
 // does, so that two of them never wait on each other.
 func (q *Queries) MarkIssueNotificationsRead(ctx context.Context, arg MarkIssueNotificationsReadParams) error {
@@ -809,7 +831,11 @@ const markLatestNotificationUnread = `-- name: MarkLatestNotificationUnread :exe
 UPDATE notifications SET read_at = NULL
 WHERE id = (
     SELECT n.id FROM notifications n
+    JOIN issues i ON i.id = n.issue_id
+    JOIN projects p ON p.id = i.project_id
+    JOIN users u ON u.id = n.user_id
     WHERE n.user_id = $1 AND n.issue_id = $2 AND n.kind <> ALL($3::text[])
+      AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
     ORDER BY n.created_at DESC, n.id DESC
     LIMIT 1
 )
@@ -821,7 +847,8 @@ type MarkLatestNotificationUnreadParams struct {
 	HiddenKinds []string
 }
 
-// Only the newest notification of the issue becomes unread again.
+// Only the newest notification of the issue becomes unread again; nothing
+// changes for an issue of a project the person cannot see.
 func (q *Queries) MarkLatestNotificationUnread(ctx context.Context, arg MarkLatestNotificationUnreadParams) error {
 	_, err := q.db.Exec(ctx, markLatestNotificationUnread, arg.UserID, arg.IssueID, arg.HiddenKinds)
 	return err
@@ -959,6 +986,18 @@ func (q *Queries) NotifyIssue(ctx context.Context, id uuid.UUID) (NotifyIssueRow
 	var i NotifyIssueRow
 	err := row.Scan(&i.CreatorID, &i.AssigneeID, &i.Description)
 	return i, err
+}
+
+const notifyIssueProject = `-- name: NotifyIssueProject :one
+SELECT project_id FROM issues WHERE id = $1
+`
+
+// The project whose visibility decides who a change of the issue may reach.
+func (q *Queries) NotifyIssueProject(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, notifyIssueProject, id)
+	var project_id uuid.UUID
+	err := row.Scan(&project_id)
+	return project_id, err
 }
 
 const renameChannel = `-- name: RenameChannel :one
@@ -1107,10 +1146,12 @@ func (q *Queries) TryLockNotificationSchedule(ctx context.Context, arg TryLockNo
 const undispatchedNotifications = `-- name: UndispatchedNotifications :many
 SELECT n.id, n.issue_id, n.kind, n.via, n.data, n.created_at, n.read_at,
     i.title, i.number, p.key AS project_key, (i.deleted_at IS NOT NULL)::boolean AS issue_deleted,
+    can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))::boolean AS visible,
     a.name AS actor_name
 FROM notifications n
 JOIN issues i ON i.id = n.issue_id
 JOIN projects p ON p.id = i.project_id
+JOIN users u ON u.id = n.user_id
 LEFT JOIN users a ON a.id = n.actor_id
 WHERE n.user_id = $1 AND n.dispatched_at IS NULL
 ORDER BY n.created_at, n.id
@@ -1128,12 +1169,14 @@ type UndispatchedNotificationsRow struct {
 	Number       int32
 	ProjectKey   string
 	IssueDeleted bool
+	Visible      bool
 	ActorName    *string
 }
 
 // The person's notifications not handed to email and channels yet, oldest
-// first, with what a message about them shows. Deleted issues are included:
-// the batch drops their notifications.
+// first, with what a message about them shows. Deleted issues and issues of
+// projects the person cannot see now (visible false) are included: the batch
+// drops their notifications.
 func (q *Queries) UndispatchedNotifications(ctx context.Context, userID uuid.UUID) ([]UndispatchedNotificationsRow, error) {
 	rows, err := q.db.Query(ctx, undispatchedNotifications, userID)
 	if err != nil {
@@ -1155,6 +1198,7 @@ func (q *Queries) UndispatchedNotifications(ctx context.Context, userID uuid.UUI
 			&i.Number,
 			&i.ProjectKey,
 			&i.IssueDeleted,
+			&i.Visible,
 			&i.ActorName,
 		); err != nil {
 			return nil, err
@@ -1169,22 +1213,26 @@ func (q *Queries) UndispatchedNotifications(ctx context.Context, userID uuid.UUI
 
 const unfollowIssue = `-- name: UnfollowIssue :execrows
 INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
-SELECT i.id, $1, 'manual', false, $2, $2
+SELECT i.id, u.id, 'manual', false, $1, $1
 FROM issues i
+JOIN projects p ON p.id = i.project_id
+JOIN users u ON u.id = $2
 WHERE i.id = $3 AND i.deleted_at IS NULL
-ON CONFLICT (issue_id, user_id) DO UPDATE SET subscribed = false, updated_at = $2
+  AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
+ON CONFLICT (issue_id, user_id) DO UPDATE SET subscribed = false, updated_at = $1
 `
 
 type UnfollowIssueParams struct {
-	UserID  uuid.UUID
 	Now     time.Time
+	UserID  uuid.UUID
 	IssueID uuid.UUID
 }
 
 // Unfollows a live issue. The row is kept, or written when the person never
-// followed, so that the automatic rules do not subscribe them again.
+// followed, so that the automatic rules do not subscribe them again. An
+// issue of a project the person cannot see is left alone, like a missing one.
 func (q *Queries) UnfollowIssue(ctx context.Context, arg UnfollowIssueParams) (int64, error) {
-	result, err := q.db.Exec(ctx, unfollowIssue, arg.UserID, arg.Now, arg.IssueID)
+	result, err := q.db.Exec(ctx, unfollowIssue, arg.Now, arg.UserID, arg.IssueID)
 	if err != nil {
 		return 0, err
 	}

@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/event"
 	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/store/q"
@@ -40,13 +42,36 @@ func (s *Service) Emit(ctx context.Context, tx pgx.Tx, c event.Change) error {
 	if now.IsZero() {
 		now = s.opts.Now()
 	}
-	if err := subscribe(ctx, db, subj.issueID, r.subscribe, now); err != nil {
+	// Everyone the change may subscribe or notify is checked against the
+	// issue's project: who cannot see it is neither subscribed nor told, the
+	// former assignee of an issue they lost sight of included.
+	projectID, err := db.NotifyIssueProject(ctx, subj.issueID)
+	if err != nil {
+		return fmt.Errorf("issue project: %w", err)
+	}
+	named := make([]uuid.UUID, 0, len(r.subscribe)+len(r.direct))
+	for _, sub := range r.subscribe {
+		named = append(named, sub.user)
+	}
+	for _, d := range r.direct {
+		named = append(named, d.user)
+	}
+	seeing := map[uuid.UUID]bool{}
+	if err := addWhoCanSee(ctx, db, projectID, seeing, named); err != nil {
+		return err
+	}
+	if err := subscribe(ctx, db, subj.issueID, slices.DeleteFunc(slices.Clone(r.subscribe), func(sub subscription) bool {
+		return !seeing[sub.user]
+	}), now); err != nil {
 		return err
 	}
 	var followers []uuid.UUID
 	if r.followers != "" {
 		if followers, err = db.IssueFollowers(ctx, subj.issueID); err != nil {
 			return fmt.Errorf("issue followers: %w", err)
+		}
+		if err := addWhoCanSee(ctx, db, projectID, seeing, followers); err != nil {
+			return err
 		}
 	}
 	people := map[uuid.UUID]bool{}
@@ -78,7 +103,7 @@ func (s *Service) Emit(ctx context.Context, tx pgx.Tx, c event.Change) error {
 	}
 	chosen := choose(r, audience{
 		actor: c.ActorID, followers: followers, active: active,
-		canSee: func(user uuid.UUID) bool { return canSee(user, subj.issueID) },
+		canSee: func(user uuid.UUID) bool { return seeing[user] },
 		wants:  func(user uuid.UUID, cat Category) bool { return reaches[user].wants(cat) },
 	})
 	if len(chosen) == 0 {
@@ -275,6 +300,24 @@ func details(ctx context.Context, db *q.Queries, r rules, subj subject, chosen [
 	return out, nil
 }
 
-// canSee tells whether a person may see an issue. Every member sees every
-// issue today; private projects will narrow this.
-func canSee(uuid.UUID, uuid.UUID) bool { return true }
+// addWhoCanSee records in seeing, for each of users it does not know yet,
+// whether they can see the project now.
+func addWhoCanSee(ctx context.Context, db *q.Queries, projectID uuid.UUID, seeing map[uuid.UUID]bool, users []uuid.UUID) error {
+	var unknown []uuid.UUID
+	asked := map[uuid.UUID]bool{}
+	for _, u := range users {
+		if _, ok := seeing[u]; !ok && !asked[u] {
+			asked[u] = true
+			unknown = append(unknown, u)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	got, err := access.UsersWhoCanSee(ctx, db, projectID, unknown)
+	if err != nil {
+		return fmt.Errorf("users who can see: %w", err)
+	}
+	maps.Copy(seeing, got)
+	return nil
+}
