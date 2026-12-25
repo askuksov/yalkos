@@ -35,8 +35,8 @@ type Documents = {
     "\n  mutation RevokeApiKey($id: ID!) {\n    revokeApiKey(id: $id)\n  }\n": typeof types.RevokeApiKeyDocument,
     "\n  query EmailSettings {\n    emailSettings { enabled host port tls usernameSet from baseUrl baseUrlIsLocal }\n  }\n": typeof types.EmailSettingsDocument,
     "\n  mutation SendTestEmail {\n    sendTestEmail { ok sentTo error }\n  }\n": typeof types.SendTestEmailDocument,
-    "\n  query Projects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 250) {\n      nodes { id key name icon color archivedAt isMember }\n    }\n  }\n": typeof types.ProjectsDocument,
-    "\n  query Project($id: String!) {\n    project(id: $id) {\n      id key name description icon color archivedAt isMember\n      states { id name type color position isDefault }\n      members { id name }\n    }\n  }\n": typeof types.ProjectDocument,
+    "\n  query Projects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 250) {\n      nodes { id key name icon color archivedAt isMember visibility }\n    }\n  }\n": typeof types.ProjectsDocument,
+    "\n  query Project($id: String!) {\n    project(id: $id) {\n      id key name description icon color archivedAt isMember visibility\n      states { id name type color position isDefault }\n      members { id name }\n    }\n  }\n": typeof types.ProjectDocument,
     "\n  fragment WebhookDeliveryFields on WebhookDelivery {\n    id resource action entityId status attempts responseStatus error durationMs\n    createdAt lastAttemptAt nextAttemptAt\n  }\n": typeof types.WebhookDeliveryFieldsFragmentDoc,
     "\n  fragment WebhookFields on Webhook {\n    id name url secret enabled disabledReason disabledAt resources\n    project { id key name }\n    createdAt updatedAt\n  }\n": typeof types.WebhookFieldsFragmentDoc,
     "\n  query Webhooks {\n    webhooks {\n      id name url enabled disabledReason resources\n      project { id key }\n      deliveries(first: 1) { ...WebhookDeliveryFields }\n    }\n  }\n": typeof types.WebhooksDocument,
@@ -108,9 +108,10 @@ type Documents = {
     "\n  mutation ReorderMilestones($projectId: ID!, $milestoneIds: [ID!]!) {\n    reorderMilestones(projectId: $projectId, milestoneIds: $milestoneIds) { id }\n  }\n": typeof types.ReorderMilestonesDocument,
     "\n  mutation DeleteMilestone($id: ID!) {\n    deleteMilestone(id: $id)\n  }\n": typeof types.DeleteMilestoneDocument,
     "\n  query PickIssues($filter: IssueFilter) {\n    issues(filter: $filter, first: 20, orderBy: { field: UPDATED_AT, direction: DESC }) {\n      nodes { id identifier title }\n    }\n  }\n": typeof types.PickIssuesDocument,
-    "\n  query BrowseProjects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 100) {\n      nodes { id key name description icon color archivedAt isMember members { id } }\n    }\n  }\n": typeof types.BrowseProjectsDocument,
+    "\n  query BrowseProjects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 100) {\n      nodes { id key name description icon color archivedAt isMember visibility members { id } }\n    }\n  }\n": typeof types.BrowseProjectsDocument,
     "\n  mutation CreateProject($input: CreateProjectInput!) {\n    createProject(input: $input) { id key }\n  }\n": typeof types.CreateProjectDocument,
-    "\n  mutation UpdateProject($id: ID!, $input: UpdateProjectInput!) {\n    updateProject(id: $id, input: $input) { id key name description icon color }\n  }\n": typeof types.UpdateProjectDocument,
+    "\n  mutation UpdateProject($id: ID!, $input: UpdateProjectInput!) {\n    updateProject(id: $id, input: $input) { id key name description icon color visibility }\n  }\n": typeof types.UpdateProjectDocument,
+    "\n  query ProjectAccessImpact($id: String!, $visibility: ProjectVisibility!) {\n    project(id: $id) { id accessImpact(visibility: $visibility) { usersLosingAccess issuesUnassigned } }\n  }\n": typeof types.ProjectAccessImpactDocument,
     "\n  mutation ArchiveProject($id: ID!) {\n    archiveProject(id: $id) { id archivedAt }\n  }\n": typeof types.ArchiveProjectDocument,
     "\n  mutation DeleteProject($id: ID!, $confirmKey: String!) {\n    deleteProject(id: $id, confirmKey: $confirmKey)\n  }\n": typeof types.DeleteProjectDocument,
     "\n  mutation AddProjectMember($projectId: ID!, $userId: ID!) {\n    addProjectMember(projectId: $projectId, userId: $userId) { id isMember }\n  }\n": typeof types.AddProjectMemberDocument,
@@ -143,8 +144,8 @@ const documents: Documents = {
     "\n  mutation RevokeApiKey($id: ID!) {\n    revokeApiKey(id: $id)\n  }\n": types.RevokeApiKeyDocument,
     "\n  query EmailSettings {\n    emailSettings { enabled host port tls usernameSet from baseUrl baseUrlIsLocal }\n  }\n": types.EmailSettingsDocument,
     "\n  mutation SendTestEmail {\n    sendTestEmail { ok sentTo error }\n  }\n": types.SendTestEmailDocument,
-    "\n  query Projects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 250) {\n      nodes { id key name icon color archivedAt isMember }\n    }\n  }\n": types.ProjectsDocument,
-    "\n  query Project($id: String!) {\n    project(id: $id) {\n      id key name description icon color archivedAt isMember\n      states { id name type color position isDefault }\n      members { id name }\n    }\n  }\n": types.ProjectDocument,
+    "\n  query Projects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 250) {\n      nodes { id key name icon color archivedAt isMember visibility }\n    }\n  }\n": types.ProjectsDocument,
+    "\n  query Project($id: String!) {\n    project(id: $id) {\n      id key name description icon color archivedAt isMember visibility\n      states { id name type color position isDefault }\n      members { id name }\n    }\n  }\n": types.ProjectDocument,
     "\n  fragment WebhookDeliveryFields on WebhookDelivery {\n    id resource action entityId status attempts responseStatus error durationMs\n    createdAt lastAttemptAt nextAttemptAt\n  }\n": types.WebhookDeliveryFieldsFragmentDoc,
     "\n  fragment WebhookFields on Webhook {\n    id name url secret enabled disabledReason disabledAt resources\n    project { id key name }\n    createdAt updatedAt\n  }\n": types.WebhookFieldsFragmentDoc,
     "\n  query Webhooks {\n    webhooks {\n      id name url enabled disabledReason resources\n      project { id key }\n      deliveries(first: 1) { ...WebhookDeliveryFields }\n    }\n  }\n": types.WebhooksDocument,
@@ -216,9 +217,10 @@ const documents: Documents = {
     "\n  mutation ReorderMilestones($projectId: ID!, $milestoneIds: [ID!]!) {\n    reorderMilestones(projectId: $projectId, milestoneIds: $milestoneIds) { id }\n  }\n": types.ReorderMilestonesDocument,
     "\n  mutation DeleteMilestone($id: ID!) {\n    deleteMilestone(id: $id)\n  }\n": types.DeleteMilestoneDocument,
     "\n  query PickIssues($filter: IssueFilter) {\n    issues(filter: $filter, first: 20, orderBy: { field: UPDATED_AT, direction: DESC }) {\n      nodes { id identifier title }\n    }\n  }\n": types.PickIssuesDocument,
-    "\n  query BrowseProjects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 100) {\n      nodes { id key name description icon color archivedAt isMember members { id } }\n    }\n  }\n": types.BrowseProjectsDocument,
+    "\n  query BrowseProjects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 100) {\n      nodes { id key name description icon color archivedAt isMember visibility members { id } }\n    }\n  }\n": types.BrowseProjectsDocument,
     "\n  mutation CreateProject($input: CreateProjectInput!) {\n    createProject(input: $input) { id key }\n  }\n": types.CreateProjectDocument,
-    "\n  mutation UpdateProject($id: ID!, $input: UpdateProjectInput!) {\n    updateProject(id: $id, input: $input) { id key name description icon color }\n  }\n": types.UpdateProjectDocument,
+    "\n  mutation UpdateProject($id: ID!, $input: UpdateProjectInput!) {\n    updateProject(id: $id, input: $input) { id key name description icon color visibility }\n  }\n": types.UpdateProjectDocument,
+    "\n  query ProjectAccessImpact($id: String!, $visibility: ProjectVisibility!) {\n    project(id: $id) { id accessImpact(visibility: $visibility) { usersLosingAccess issuesUnassigned } }\n  }\n": types.ProjectAccessImpactDocument,
     "\n  mutation ArchiveProject($id: ID!) {\n    archiveProject(id: $id) { id archivedAt }\n  }\n": types.ArchiveProjectDocument,
     "\n  mutation DeleteProject($id: ID!, $confirmKey: String!) {\n    deleteProject(id: $id, confirmKey: $confirmKey)\n  }\n": types.DeleteProjectDocument,
     "\n  mutation AddProjectMember($projectId: ID!, $userId: ID!) {\n    addProjectMember(projectId: $projectId, userId: $userId) { id isMember }\n  }\n": types.AddProjectMemberDocument,
@@ -331,11 +333,11 @@ export function graphql(source: "\n  mutation SendTestEmail {\n    sendTestEmail
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Projects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 250) {\n      nodes { id key name icon color archivedAt isMember }\n    }\n  }\n"): (typeof documents)["\n  query Projects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 250) {\n      nodes { id key name icon color archivedAt isMember }\n    }\n  }\n"];
+export function graphql(source: "\n  query Projects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 250) {\n      nodes { id key name icon color archivedAt isMember visibility }\n    }\n  }\n"): (typeof documents)["\n  query Projects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 250) {\n      nodes { id key name icon color archivedAt isMember visibility }\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Project($id: String!) {\n    project(id: $id) {\n      id key name description icon color archivedAt isMember\n      states { id name type color position isDefault }\n      members { id name }\n    }\n  }\n"): (typeof documents)["\n  query Project($id: String!) {\n    project(id: $id) {\n      id key name description icon color archivedAt isMember\n      states { id name type color position isDefault }\n      members { id name }\n    }\n  }\n"];
+export function graphql(source: "\n  query Project($id: String!) {\n    project(id: $id) {\n      id key name description icon color archivedAt isMember visibility\n      states { id name type color position isDefault }\n      members { id name }\n    }\n  }\n"): (typeof documents)["\n  query Project($id: String!) {\n    project(id: $id) {\n      id key name description icon color archivedAt isMember visibility\n      states { id name type color position isDefault }\n      members { id name }\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -623,7 +625,7 @@ export function graphql(source: "\n  query PickIssues($filter: IssueFilter) {\n 
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query BrowseProjects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 100) {\n      nodes { id key name description icon color archivedAt isMember members { id } }\n    }\n  }\n"): (typeof documents)["\n  query BrowseProjects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 100) {\n      nodes { id key name description icon color archivedAt isMember members { id } }\n    }\n  }\n"];
+export function graphql(source: "\n  query BrowseProjects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 100) {\n      nodes { id key name description icon color archivedAt isMember visibility members { id } }\n    }\n  }\n"): (typeof documents)["\n  query BrowseProjects($includeArchived: Boolean) {\n    projects(includeArchived: $includeArchived, first: 100) {\n      nodes { id key name description icon color archivedAt isMember visibility members { id } }\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -631,7 +633,11 @@ export function graphql(source: "\n  mutation CreateProject($input: CreateProjec
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  mutation UpdateProject($id: ID!, $input: UpdateProjectInput!) {\n    updateProject(id: $id, input: $input) { id key name description icon color }\n  }\n"): (typeof documents)["\n  mutation UpdateProject($id: ID!, $input: UpdateProjectInput!) {\n    updateProject(id: $id, input: $input) { id key name description icon color }\n  }\n"];
+export function graphql(source: "\n  mutation UpdateProject($id: ID!, $input: UpdateProjectInput!) {\n    updateProject(id: $id, input: $input) { id key name description icon color visibility }\n  }\n"): (typeof documents)["\n  mutation UpdateProject($id: ID!, $input: UpdateProjectInput!) {\n    updateProject(id: $id, input: $input) { id key name description icon color visibility }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ProjectAccessImpact($id: String!, $visibility: ProjectVisibility!) {\n    project(id: $id) { id accessImpact(visibility: $visibility) { usersLosingAccess issuesUnassigned } }\n  }\n"): (typeof documents)["\n  query ProjectAccessImpact($id: String!, $visibility: ProjectVisibility!) {\n    project(id: $id) { id accessImpact(visibility: $visibility) { usersLosingAccess issuesUnassigned } }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
