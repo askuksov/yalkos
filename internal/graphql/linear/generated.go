@@ -1118,6 +1118,10 @@ type TeamResolver interface {
 	DefaultIssueState(ctx context.Context, obj *Team) (*WorkflowState, error)
 
 	IssueCount(ctx context.Context, obj *Team) (int, error)
+	ViewerMembership(ctx context.Context, obj *Team) (*TeamMembership, error)
+
+	ViewerCanJoin(ctx context.Context, obj *Team) (bool, error)
+	ViewerCanLeave(ctx context.Context, obj *Team) (bool, error)
 
 	States(ctx context.Context, obj *Team, after *string, before *string, filter *WorkflowStateFilter, first *int, includeArchived *bool, last *int, orderBy *PaginationOrderBy) (*WorkflowStateConnection, error)
 	Issues(ctx context.Context, obj *Team, after *string, before *string, filter *IssueFilter, first *int, includeArchived *bool, includeSubTeams *bool, last *int, orderBy *PaginationOrderBy) (*IssueConnection, error)
@@ -26766,7 +26770,7 @@ func (ec *executionContext) _Team_viewerMembership(ctx context.Context, field gr
 			return ec.fieldContext_Team_viewerMembership(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.ViewerMembership, nil
+			return ec.Resolvers.Team().ViewerMembership(ctx, obj)
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *TeamMembership) graphql.Marshaler {
@@ -26780,8 +26784,8 @@ func (ec *executionContext) fieldContext_Team_viewerMembership(_ context.Context
 	fc = &graphql.FieldContext{
 		Object:     "Team",
 		Field:      field,
-		IsMethod:   false,
-		IsResolver: false,
+		IsMethod:   true,
+		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_TeamMembership(ctx, field)
 		},
@@ -27289,7 +27293,7 @@ func (ec *executionContext) _Team_viewerCanJoin(ctx context.Context, field graph
 			return ec.fieldContext_Team_viewerCanJoin(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.ViewerCanJoin, nil
+			return ec.Resolvers.Team().ViewerCanJoin(ctx, obj)
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -27300,7 +27304,7 @@ func (ec *executionContext) _Team_viewerCanJoin(ctx context.Context, field graph
 	)
 }
 func (ec *executionContext) fieldContext_Team_viewerCanJoin(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Team", field, false, false, "Boolean")
+	return graphql.NewScalarFieldContext("Team", field, true, true, "Boolean")
 }
 
 func (ec *executionContext) _Team_viewerCanLeave(ctx context.Context, field graphql.CollectedField, obj *Team) (ret graphql.Marshaler) {
@@ -27312,7 +27316,7 @@ func (ec *executionContext) _Team_viewerCanLeave(ctx context.Context, field grap
 			return ec.fieldContext_Team_viewerCanLeave(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.ViewerCanLeave, nil
+			return ec.Resolvers.Team().ViewerCanLeave(ctx, obj)
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -27323,7 +27327,7 @@ func (ec *executionContext) _Team_viewerCanLeave(ctx context.Context, field grap
 	)
 }
 func (ec *executionContext) fieldContext_Team_viewerCanLeave(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Team", field, false, false, "Boolean")
+	return graphql.NewScalarFieldContext("Team", field, true, true, "Boolean")
 }
 
 func (ec *executionContext) _Team_issueEstimationExtended(ctx context.Context, field graphql.CollectedField, obj *Team) (ret graphql.Marshaler) {
@@ -40191,10 +40195,11 @@ func (ec *executionContext) _Team(ctx context.Context, sel ast.SelectionSet, obj
 					return ec._Team_issueCount(ctx, field, obj)
 				})
 		case "viewerMembership":
-			out.Values[i] = ec._Team_viewerMembership(ctx, field, obj)
-			if out.Values[i] == graphql.RequiredNull {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, false,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Team_viewerMembership(ctx, field, obj)
+				})
 		case "visibility":
 			out.Values[i] = ec._Team_visibility(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
@@ -40291,15 +40296,17 @@ func (ec *executionContext) _Team(ctx context.Context, sel ast.SelectionSet, obj
 				atomic.AddUint32(&out.Invalids, 1)
 			}
 		case "viewerCanJoin":
-			out.Values[i] = ec._Team_viewerCanJoin(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Team_viewerCanJoin(ctx, field, obj)
+				})
 		case "viewerCanLeave":
-			out.Values[i] = ec._Team_viewerCanLeave(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				atomic.AddUint32(&out.Invalids, 1)
-			}
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Team_viewerCanLeave(ctx, field, obj)
+				})
 		case "issueEstimationExtended":
 			out.Values[i] = ec._Team_issueEstimationExtended(ctx, field, obj)
 			if out.Values[i] == graphql.Null {

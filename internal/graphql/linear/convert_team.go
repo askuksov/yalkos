@@ -3,6 +3,7 @@ package linear
 import (
 	"strings"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/project"
 )
@@ -33,13 +34,20 @@ func nonEmpty(s string) *string {
 	return &s
 }
 
-// teamOut maps a project to a team.
+// teamOut maps a project to a team. A private project is a private team; a
+// workspace project is a public one that every member may join.
 func teamOut(p project.Project) *Team {
+	private := p.Visibility == access.Private
+	visibility := TeamVisibilityPublic
+	if private {
+		visibility = TeamVisibilityPrivate
+	}
 	return &Team{
 		ID: p.ID.String(), Key: p.Key, Name: p.Name, DisplayName: p.Name, Description: nonEmpty(p.Description),
 		Icon: p.Icon, Color: p.Color, ArchivedAt: p.ArchivedAt, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
-		Timezone: "Etc/UTC", IssueEstimationType: "notUsed", Visibility: TeamVisibilityPublic,
-		Src: p,
+		Timezone: "Etc/UTC", IssueEstimationType: "notUsed", Visibility: visibility, Private: private,
+		AllMembersCanJoin: new(p.Visibility == access.Workspace),
+		Src:               p,
 	}
 }
 

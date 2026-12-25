@@ -59,6 +59,12 @@ models:
         resolver: true
       webhooks:
         resolver: true
+      viewerMembership:
+        resolver: true
+      viewerCanJoin:
+        resolver: true
+      viewerCanLeave:
+        resolver: true
   WorkflowState:
     extraFields:
       ProjectID:

@@ -1102,7 +1102,6 @@ type Team struct {
 	CreatedAt                      time.Time             `json:"createdAt"`
 	RetiredAt                      *time.Time            `json:"retiredAt,omitempty"`
 	Timezone                       string                `json:"timezone"`
-	ViewerMembership               *TeamMembership       `json:"viewerMembership,omitempty"`
 	Visibility                     TeamVisibility        `json:"visibility"`
 	MergeWorkflowState             *WorkflowState        `json:"mergeWorkflowState,omitempty"`
 	DraftWorkflowState             *WorkflowState        `json:"draftWorkflowState,omitempty"`
@@ -1122,8 +1121,6 @@ type Team struct {
 	InheritIssueEstimation         bool                  `json:"inheritIssueEstimation"`
 	InheritWorkflowStatuses        bool                  `json:"inheritWorkflowStatuses"`
 	CyclesEnabled                  bool                  `json:"cyclesEnabled"`
-	ViewerCanJoin                  bool                  `json:"viewerCanJoin"`
-	ViewerCanLeave                 bool                  `json:"viewerCanLeave"`
 	IssueEstimationExtended        bool                  `json:"issueEstimationExtended"`
 	IssueEstimationAllowZero       bool                  `json:"issueEstimationAllowZero"`
 	AiDiscussionSummariesEnabled   bool                  `json:"aiDiscussionSummariesEnabled"`
