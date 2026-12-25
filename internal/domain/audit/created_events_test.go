@@ -129,7 +129,7 @@ func TestCreatedEventsMatchNativeCreate(t *testing.T) {
 	target := time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)
 	m, err := milestones.Create(ctx, users.Admin, p.ID, milestone.CreateInput{Name: "v1", Description: "first", TargetDate: &target, LeadID: &lead})
 	must(err)
-	mRow, err := db.GetMilestone(ctx, m.ID)
+	mRow, err := db.GetMilestone(ctx, q.GetMilestoneParams{ID: m.ID, SeesAll: true})
 	must(err)
 	storedCreate(t, pool, m.ID).sameAs(t, "milestone", milestone.CreatedEvent(mRow, actor))
 

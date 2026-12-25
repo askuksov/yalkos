@@ -109,11 +109,19 @@ func (q *Queries) DeleteMilestone(ctx context.Context, id uuid.UUID) error {
 }
 
 const getMilestone = `-- name: GetMilestone :one
-SELECT id, project_id, name, description, target_date, lead_id, sort_order, status_manual, created_by, created_at, updated_at FROM milestones WHERE id = $1
+SELECT m.id, m.project_id, m.name, m.description, m.target_date, m.lead_id, m.sort_order, m.status_manual, m.created_by, m.created_at, m.updated_at FROM milestones m JOIN projects p ON p.id = m.project_id
+WHERE m.id = $1 AND can_see_project(p.id, p.visibility, $2::uuid, $3::bool)
 `
 
-func (q *Queries) GetMilestone(ctx context.Context, id uuid.UUID) (Milestone, error) {
-	row := q.db.QueryRow(ctx, getMilestone, id)
+type GetMilestoneParams struct {
+	ID      uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
+}
+
+// No row when the viewer cannot see the milestone's project.
+func (q *Queries) GetMilestone(ctx context.Context, arg GetMilestoneParams) (Milestone, error) {
+	row := q.db.QueryRow(ctx, getMilestone, arg.ID, arg.Viewer, arg.SeesAll)
 	var i Milestone
 	err := row.Scan(
 		&i.ID,
@@ -156,12 +164,20 @@ func (q *Queries) GetMilestoneForUpdate(ctx context.Context, id uuid.UUID) (Mile
 
 const listAllMilestones = `-- name: ListAllMilestones :many
 SELECT m.id, m.project_id, m.name, m.description, m.target_date, m.lead_id, m.sort_order, m.status_manual, m.created_by, m.created_at, m.updated_at FROM milestones m JOIN projects p ON p.id = m.project_id
-WHERE $1::boolean OR p.archived_at IS NULL
+WHERE ($1::boolean OR p.archived_at IS NULL)
+  AND m.project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
 ORDER BY m.created_at, m.id
 `
 
-func (q *Queries) ListAllMilestones(ctx context.Context, includeArchived bool) ([]Milestone, error) {
-	rows, err := q.db.Query(ctx, listAllMilestones, includeArchived)
+type ListAllMilestonesParams struct {
+	IncludeArchived bool
+	Viewer          uuid.UUID
+	SeesAll         bool
+}
+
+// Milestones of projects the viewer cannot see are left out.
+func (q *Queries) ListAllMilestones(ctx context.Context, arg ListAllMilestonesParams) ([]Milestone, error) {
+	rows, err := q.db.Query(ctx, listAllMilestones, arg.IncludeArchived, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}
@@ -193,11 +209,20 @@ func (q *Queries) ListAllMilestones(ctx context.Context, includeArchived bool) (
 }
 
 const listMilestonesByIDs = `-- name: ListMilestonesByIDs :many
-SELECT id, project_id, name, description, target_date, lead_id, sort_order, status_manual, created_by, created_at, updated_at FROM milestones WHERE id = ANY($1::uuid[])
+SELECT id, project_id, name, description, target_date, lead_id, sort_order, status_manual, created_by, created_at, updated_at FROM milestones
+WHERE id = ANY($1::uuid[])
+  AND project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
 `
 
-func (q *Queries) ListMilestonesByIDs(ctx context.Context, ids []uuid.UUID) ([]Milestone, error) {
-	rows, err := q.db.Query(ctx, listMilestonesByIDs, ids)
+type ListMilestonesByIDsParams struct {
+	Ids     []uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
+}
+
+// Milestones of projects the viewer cannot see are left out.
+func (q *Queries) ListMilestonesByIDs(ctx context.Context, arg ListMilestonesByIDsParams) ([]Milestone, error) {
+	rows, err := q.db.Query(ctx, listMilestonesByIDs, arg.Ids, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}
@@ -229,11 +254,21 @@ func (q *Queries) ListMilestonesByIDs(ctx context.Context, ids []uuid.UUID) ([]M
 }
 
 const listMilestonesByProjects = `-- name: ListMilestonesByProjects :many
-SELECT id, project_id, name, description, target_date, lead_id, sort_order, status_manual, created_by, created_at, updated_at FROM milestones WHERE project_id = ANY($1::uuid[]) ORDER BY project_id, sort_order, id
+SELECT id, project_id, name, description, target_date, lead_id, sort_order, status_manual, created_by, created_at, updated_at FROM milestones
+WHERE project_id = ANY($1::uuid[])
+  AND project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
+ORDER BY project_id, sort_order, id
 `
 
-func (q *Queries) ListMilestonesByProjects(ctx context.Context, projectIds []uuid.UUID) ([]Milestone, error) {
-	rows, err := q.db.Query(ctx, listMilestonesByProjects, projectIds)
+type ListMilestonesByProjectsParams struct {
+	ProjectIds []uuid.UUID
+	Viewer     uuid.UUID
+	SeesAll    bool
+}
+
+// Projects the viewer cannot see have none.
+func (q *Queries) ListMilestonesByProjects(ctx context.Context, arg ListMilestonesByProjectsParams) ([]Milestone, error) {
+	rows, err := q.db.Query(ctx, listMilestonesByProjects, arg.ProjectIds, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}
@@ -265,11 +300,20 @@ func (q *Queries) ListMilestonesByProjects(ctx context.Context, projectIds []uui
 }
 
 const listProjectMilestones = `-- name: ListProjectMilestones :many
-SELECT id, project_id, name, description, target_date, lead_id, sort_order, status_manual, created_by, created_at, updated_at FROM milestones WHERE project_id = $1 ORDER BY sort_order, id
+SELECT m.id, m.project_id, m.name, m.description, m.target_date, m.lead_id, m.sort_order, m.status_manual, m.created_by, m.created_at, m.updated_at FROM milestones m JOIN projects p ON p.id = m.project_id
+WHERE m.project_id = $1 AND can_see_project(p.id, p.visibility, $2::uuid, $3::bool)
+ORDER BY m.sort_order, m.id
 `
 
-func (q *Queries) ListProjectMilestones(ctx context.Context, projectID uuid.UUID) ([]Milestone, error) {
-	rows, err := q.db.Query(ctx, listProjectMilestones, projectID)
+type ListProjectMilestonesParams struct {
+	ProjectID uuid.UUID
+	Viewer    uuid.UUID
+	SeesAll   bool
+}
+
+// None when the viewer cannot see the project.
+func (q *Queries) ListProjectMilestones(ctx context.Context, arg ListProjectMilestonesParams) ([]Milestone, error) {
+	rows, err := q.db.Query(ctx, listProjectMilestones, arg.ProjectID, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}
@@ -301,14 +345,23 @@ func (q *Queries) ListProjectMilestones(ctx context.Context, projectID uuid.UUID
 }
 
 const milestoneProgress = `-- name: MilestoneProgress :many
-SELECT i.milestone_id::uuid AS milestone_id,
-    count(*) FILTER (WHERE st.type = 'completed')::int AS completed,
-    count(*) FILTER (WHERE st.type <> 'canceled')::int AS total,
-    count(*) FILTER (WHERE st.type IN ('started', 'completed'))::int AS active
-FROM issues i JOIN states st ON st.id = i.state_id
-WHERE i.milestone_id = ANY($1::uuid[]) AND i.deleted_at IS NULL
-GROUP BY i.milestone_id
+SELECT m.id AS milestone_id,
+    count(st.id) FILTER (WHERE st.type = 'completed')::int AS completed,
+    count(st.id) FILTER (WHERE st.type <> 'canceled')::int AS total,
+    count(st.id) FILTER (WHERE st.type IN ('started', 'completed'))::int AS active
+FROM milestones m
+LEFT JOIN issues i ON i.milestone_id = m.id AND i.deleted_at IS NULL
+LEFT JOIN states st ON st.id = i.state_id
+WHERE m.id = ANY($1::uuid[])
+  AND m.project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
+GROUP BY m.id
 `
+
+type MilestoneProgressParams struct {
+	Ids     []uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
+}
 
 type MilestoneProgressRow struct {
 	MilestoneID uuid.UUID
@@ -317,9 +370,11 @@ type MilestoneProgressRow struct {
 	Active      int32
 }
 
-// Per milestone over live issues: completed, non-canceled (total) and started-or-completed (active).
-func (q *Queries) MilestoneProgress(ctx context.Context, ids []uuid.UUID) ([]MilestoneProgressRow, error) {
-	rows, err := q.db.Query(ctx, milestoneProgress, ids)
+// Per milestone over live issues: completed, non-canceled (total) and
+// started-or-completed (active). One row for every milestone of ids that
+// exists in a project the viewer can see, zeros when it has no issues.
+func (q *Queries) MilestoneProgress(ctx context.Context, arg MilestoneProgressParams) ([]MilestoneProgressRow, error) {
+	rows, err := q.db.Query(ctx, milestoneProgress, arg.Ids, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}

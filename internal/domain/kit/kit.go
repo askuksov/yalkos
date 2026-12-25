@@ -1,5 +1,6 @@
 // Package kit holds small types shared by all domain packages: errors the API
-// layer maps to GraphQL codes, Opt for patch inputs and the transaction runner.
+// layer maps to GraphQL codes, Opt for patch inputs, the transaction runner
+// and the viewer a read is done for.
 package kit
 
 import (
@@ -7,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -125,4 +127,27 @@ func Distinct[T comparable](s []T) []T {
 		}
 	}
 	return out
+}
+
+// Viewer is who a read is done for. The zero value is a user with no
+// memberships and no admin rights: it sees workspace projects only. Domain
+// code uses it as access.Viewer, next to the rule; it is declared here so
+// that packages access itself builds on, such as audit, can read it too.
+type Viewer struct {
+	User uuid.UUID
+	// All is true for the Owner, Admins and System: they see every project.
+	All bool
+}
+
+type viewerKey struct{}
+
+// WithViewer returns ctx carrying v.
+func WithViewer(ctx context.Context, v Viewer) context.Context {
+	return context.WithValue(ctx, viewerKey{}, v)
+}
+
+// ViewerFrom returns the viewer in ctx, or the zero Viewer when there is none.
+func ViewerFrom(ctx context.Context) Viewer {
+	v, _ := ctx.Value(viewerKey{}).(Viewer)
+	return v
 }

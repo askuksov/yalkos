@@ -113,7 +113,7 @@ func (b *Builder) issue(ctx context.Context, db *q.Queries, c event.Change) (web
 	identifier := fmt.Sprintf("%s-%d", row.ProjectKey, i.Number)
 	url := IssueURL(b.base, identifier)
 
-	states, err := db.ListStatesByIDs(ctx, []uuid.UUID{i.StateID})
+	states, err := db.ListStatesByIDs(ctx, q.ListStatesByIDsParams{Ids: []uuid.UUID{i.StateID}, SeesAll: true})
 	if err != nil {
 		return webhook.Built{}, fmt.Errorf("get issue state: %w", err)
 	}
@@ -199,7 +199,7 @@ func (b *Builder) issueMilestone(ctx context.Context, db *q.Queries, row q.GetIs
 	if row.Issue.MilestoneID == nil {
 		return nil, nil
 	}
-	ms, err := db.ListMilestonesByIDs(ctx, []uuid.UUID{*row.Issue.MilestoneID})
+	ms, err := db.ListMilestonesByIDs(ctx, q.ListMilestonesByIDsParams{Ids: []uuid.UUID{*row.Issue.MilestoneID}, SeesAll: true})
 	if err != nil {
 		return nil, fmt.Errorf("get issue milestone: %w", err)
 	}

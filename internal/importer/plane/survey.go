@@ -344,14 +344,14 @@ func loadProjects(ctx context.Context, db *q.Queries, ex *Existing) error {
 			ex.Archived[p.ID] = true
 		}
 	}
-	states, err := db.ListStatesByProjectIDs(ctx, ids)
+	states, err := db.ListStatesByProjectIDs(ctx, q.ListStatesByProjectIDsParams{ProjectIds: ids, SeesAll: true})
 	if err != nil {
 		return fmt.Errorf("states of imported projects: %w", err)
 	}
 	for _, s := range states {
 		addName(ex.States, s.ProjectID, s.Name, s.ID)
 	}
-	milestones, err := db.ListMilestonesByProjects(ctx, ids)
+	milestones, err := db.ListMilestonesByProjects(ctx, q.ListMilestonesByProjectsParams{ProjectIds: ids, SeesAll: true})
 	if err != nil {
 		return fmt.Errorf("milestones of imported projects: %w", err)
 	}

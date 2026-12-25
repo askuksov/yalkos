@@ -10,7 +10,10 @@ SELECT * FROM states WHERE project_id = $1 ORDER BY position, id;
 SELECT * FROM states WHERE id = $1;
 
 -- name: ListStatesByIDs :many
-SELECT * FROM states WHERE id = ANY(@ids::uuid[]);
+-- States of projects the viewer cannot see are left out.
+SELECT * FROM states
+WHERE id = ANY(@ids::uuid[])
+  AND project_id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool));
 
 -- name: UpdateState :one
 UPDATE states SET name = @name, color = @color, is_default = @is_default, updated_at = @now
@@ -55,4 +58,8 @@ RETURNING issues.id, issues.project_id, old.completed_at AS old_completed_at, ol
     issues.completed_at, issues.canceled_at, issues.deleted_at;
 
 -- name: ListStatesByProjectIDs :many
-SELECT * FROM states WHERE project_id = ANY(@project_ids::uuid[]) ORDER BY project_id, position, id;
+-- Projects the viewer cannot see have none.
+SELECT * FROM states
+WHERE project_id = ANY(@project_ids::uuid[])
+  AND project_id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool))
+ORDER BY project_id, position, id;

@@ -118,9 +118,11 @@ func (s *Service) States(ctx context.Context, projectID uuid.UUID) ([]State, err
 	return out, nil
 }
 
-// StatesByIDs loads states in the order of ids; missing ones are omitted.
+// StatesByIDs loads states in the order of ids; missing ones and those of
+// projects the context's viewer cannot see are omitted.
 func (s *Service) StatesByIDs(ctx context.Context, ids []uuid.UUID) ([]State, error) {
-	rows, err := s.q.ListStatesByIDs(ctx, ids)
+	v := access.From(ctx)
+	rows, err := s.q.ListStatesByIDs(ctx, q.ListStatesByIDsParams{Ids: ids, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("states by ids: %w", err)
 	}
@@ -427,6 +429,12 @@ func (s *Service) moveIssues(ctx context.Context, ptx pgx.Tx, tx *q.Queries, act
 		return fmt.Errorf("get state: %w", err)
 	}
 	if to.ProjectID != from.ProjectID {
+		// A state of a project the actor cannot see reads as a missing one.
+		if err := access.Check(ctx, tx, access.Of(actor), to.ProjectID); errors.Is(err, kit.ErrNotFound) {
+			return kit.Input("moveIssuesTo", kit.ReasonNotFound, "no such state")
+		} else if err != nil {
+			return err
+		}
 		return kit.Input("moveIssuesTo", kit.ReasonWrongProject, "state belongs to another project")
 	}
 	keep := from.Type == to.Type
@@ -486,9 +494,11 @@ func CompletionTimes(prevType, newType StateType, prevCompleted, prevCanceled *t
 }
 
 // StatesByProjects returns each project's states by position; projects
-// without states (or unknown) are absent from the map.
+// without states, unknown or hidden from the context's viewer are absent
+// from the map.
 func (s *Service) StatesByProjects(ctx context.Context, projectIDs []uuid.UUID) (map[uuid.UUID][]State, error) {
-	rows, err := s.q.ListStatesByProjectIDs(ctx, projectIDs)
+	v := access.From(ctx)
+	rows, err := s.q.ListStatesByProjectIDs(ctx, q.ListStatesByProjectIDsParams{ProjectIds: projectIDs, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("states by projects: %w", err)
 	}

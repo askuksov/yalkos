@@ -115,10 +115,14 @@ func eventRefs(events []Event) ([]q.AuditNamesParams, q.AuditNamesParams, error)
 }
 
 // storedName is a value of the names column, keyed by id; type is written only
-// when true.
+// when true. Kind is label, milestone, state or project; Project is the
+// project the name belongs to (a project's own id, none for a label). Names
+// stored before kind and project were kept have neither.
 type storedName struct {
-	Name string `json:"name"`
-	Type bool   `json:"type,omitempty"`
+	Name    string     `json:"name"`
+	Type    bool       `json:"type,omitempty"`
+	Kind    string     `json:"kind,omitempty"`
+	Project *uuid.UUID `json:"project,omitempty"`
 }
 
 // listIDs returns the ids that field of changes holds, as lists, in From and To.
@@ -176,8 +180,10 @@ func namedIDs(changes map[string]Change) (q.AuditNamesParams, error) {
 	return ids, err
 }
 
-// lookupNames reads the names of ids in one statement for all kinds, or none
-// when ids is empty; plain reads: no row locks.
+// lookupNames reads the names of ids, with their kind and project, in one
+// statement for all kinds, or none when ids is empty; plain reads: no row
+// locks. Every name is stored; reads hide those of projects their viewer
+// cannot see.
 func lookupNames(ctx context.Context, tx *q.Queries, ids q.AuditNamesParams) (map[uuid.UUID]storedName, error) {
 	if len(ids.LabelIds)+len(ids.MilestoneIds)+len(ids.StateIds)+len(ids.ProjectIds) == 0 {
 		return nil, nil
@@ -188,7 +194,7 @@ func lookupNames(ctx context.Context, tx *q.Queries, ids q.AuditNamesParams) (ma
 	}
 	out := make(map[uuid.UUID]storedName, len(rows))
 	for _, r := range rows {
-		out[r.ID] = storedName{Name: r.Name, Type: r.IsType}
+		out[r.ID] = storedName{Name: r.Name, Type: r.IsType, Kind: r.Kind, Project: r.ProjectID}
 	}
 	return out, nil
 }
@@ -263,6 +269,9 @@ type Name struct {
 	Name string
 	// Type: a label of the type group.
 	Type bool
+	// Hidden: a milestone, state or project of a project the reader cannot
+	// see; Name is empty. Labels are workspace-wide and never hidden.
+	Hidden bool
 }
 
 // Entry is one recorded event. Names is empty for events recorded before
@@ -286,7 +295,8 @@ func New(pool *pgxpool.Pool) *Service { return &Service{q: q.New(pool)} }
 
 const cursorField = "createdAt"
 
-// List returns the events of one entity, oldest first.
+// List returns the events of one entity, oldest first. It does not check the
+// entity: callers must have checked that the viewer can see it.
 func (s *Service) List(ctx context.Context, entityID uuid.UUID, a page.Args) (page.Result[Entry], error) {
 	w, at, id, err := window(a)
 	if err != nil {
@@ -305,7 +315,7 @@ func (s *Service) List(ctx context.Context, entityID uuid.UUID, a page.Args) (pa
 	if err != nil {
 		return page.Result[Entry]{}, fmt.Errorf("audit: list: %w", err)
 	}
-	entries, err := toEntries(rows)
+	entries, err := s.entries(ctx, rows)
 	if err != nil {
 		return page.Result[Entry]{}, err
 	}
@@ -314,7 +324,8 @@ func (s *Service) List(ctx context.Context, entityID uuid.UUID, a page.Args) (pa
 
 // ListMany is List for each of the given entities in one statement: the page
 // size and the cursor apply to each entity on its own. Every given entity has
-// an entry, empty when it has no events.
+// an entry, empty when it has no events. Callers must have checked the
+// entities, as for List.
 func (s *Service) ListMany(ctx context.Context, entityIDs []uuid.UUID, a page.Args) (map[uuid.UUID]page.Result[Entry], error) {
 	w, at, id, err := window(a)
 	if err != nil {
@@ -343,15 +354,19 @@ func (s *Service) ListMany(ctx context.Context, entityIDs []uuid.UUID, a page.Ar
 			rows = append(rows, r.AuditEvent)
 		}
 	}
-	byEntity := make(map[uuid.UUID][]q.AuditEvent, len(ids))
-	for _, r := range rows {
-		byEntity[r.EntityID] = append(byEntity[r.EntityID], r)
+	all, err := s.entries(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+	byEntity := make(map[uuid.UUID][]Entry, len(ids))
+	for i, r := range rows {
+		byEntity[r.EntityID] = append(byEntity[r.EntityID], all[i])
 	}
 	out := make(map[uuid.UUID]page.Result[Entry], len(ids))
 	for _, e := range ids {
-		entries, err := toEntries(byEntity[e])
-		if err != nil {
-			return nil, err
+		entries := byEntity[e]
+		if entries == nil {
+			entries = []Entry{}
 		}
 		out[e] = page.Finish(entries, w, entryCursor)
 	}
@@ -382,10 +397,24 @@ func window(a page.Args) (page.Window, *time.Time, *uuid.UUID, error) {
 	return w, &t, &c.ID, nil
 }
 
-func toEntries(rows []q.AuditEvent) ([]Entry, error) {
+// entries decodes rows, hiding the names the context's viewer may not see.
+func (s *Service) entries(ctx context.Context, rows []q.AuditEvent) ([]Entry, error) {
+	stored := make([]map[uuid.UUID]storedName, len(rows))
+	for i, r := range rows {
+		if r.Names == nil {
+			continue
+		}
+		if err := json.Unmarshal(r.Names, &stored[i]); err != nil {
+			return nil, fmt.Errorf("audit: decode names: %w", err)
+		}
+	}
+	hide, err := s.nameFilter(ctx, stored)
+	if err != nil {
+		return nil, err
+	}
 	entries := make([]Entry, 0, len(rows))
-	for _, r := range rows {
-		e, err := toEntry(r)
+	for i, r := range rows {
+		e, err := toEntry(r, stored[i], hide)
 		if err != nil {
 			return nil, err
 		}
@@ -394,12 +423,63 @@ func toEntries(rows []q.AuditEvent) ([]Entry, error) {
 	return entries, nil
 }
 
+// nameFilter returns whether a stored name is hidden from the context's
+// viewer. A milestone, state or project is hidden when the viewer cannot see
+// the project stored with it; a project that no longer exists counts as
+// hidden. A name stored without its project is shown only when a live row
+// confirms it: a label, or a milestone, state or project of a project the
+// viewer can see; a type label is always shown. Labels are workspace-wide
+// and never hidden. One statement, none when the viewer sees every project or
+// nothing needs checking.
+func (s *Service) nameFilter(ctx context.Context, stored []map[uuid.UUID]storedName) (func(uuid.UUID, storedName) bool, error) {
+	v := kit.ViewerFrom(ctx)
+	if v.All {
+		return func(uuid.UUID, storedName) bool { return false }, nil
+	}
+	var projects, unknown []uuid.UUID
+	for _, names := range stored {
+		for id, n := range names {
+			switch {
+			case n.Kind == "label" || (n.Kind == "" && n.Type):
+			case n.Project != nil:
+				projects = append(projects, *n.Project)
+			default:
+				unknown = append(unknown, id)
+			}
+		}
+	}
+	visible := map[uuid.UUID]bool{}
+	if len(projects)+len(unknown) > 0 {
+		ids, err := s.q.AuditVisibleNames(ctx, q.AuditVisibleNamesParams{
+			ProjectIds: kit.Distinct(projects), UnknownIds: kit.Distinct(unknown), Viewer: v.User, SeesAll: v.All,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("audit: visible names: %w", err)
+		}
+		for _, id := range ids {
+			visible[id] = true
+		}
+	}
+	return func(id uuid.UUID, n storedName) bool {
+		switch {
+		case n.Kind == "label" || (n.Kind == "" && n.Type):
+			return false
+		case n.Project != nil:
+			return !visible[*n.Project]
+		default:
+			return !visible[id]
+		}
+	}, nil
+}
+
 func entryCursor(e Entry) string {
 	v, _ := json.Marshal(e.At)
 	return page.Encode(page.Cursor{F: cursorField, D: "asc", V: v, ID: e.ID})
 }
 
-func toEntry(r q.AuditEvent) (Entry, error) {
+// toEntry builds the entry of r from its decoded names; a hidden name keeps
+// only its id and Hidden.
+func toEntry(r q.AuditEvent, stored map[uuid.UUID]storedName, hidden func(uuid.UUID, storedName) bool) (Entry, error) {
 	var m map[string]struct {
 		From json.RawMessage `json:"from"`
 		To   json.RawMessage `json:"to"`
@@ -412,14 +492,12 @@ func toEntry(r q.AuditEvent) (Entry, error) {
 		changes = append(changes, FieldChange{Field: f, From: c.From, To: c.To})
 	}
 	sort.Slice(changes, func(i, j int) bool { return changes[i].Field < changes[j].Field })
-	var stored map[uuid.UUID]storedName
-	if r.Names != nil {
-		if err := json.Unmarshal(r.Names, &stored); err != nil {
-			return Entry{}, fmt.Errorf("audit: decode names: %w", err)
-		}
-	}
 	names := make([]Name, 0, len(stored))
 	for id, n := range stored {
+		if hidden(id, n) {
+			names = append(names, Name{ID: id, Hidden: true})
+			continue
+		}
 		names = append(names, Name{ID: id, Name: n.Name, Type: n.Type})
 	}
 	sort.Slice(names, func(i, j int) bool { return names[i].ID.String() < names[j].ID.String() })
@@ -435,19 +513,20 @@ func DeleteProject(ctx context.Context, tx *q.Queries, projectID uuid.UUID) erro
 	return nil
 }
 
-// ByIDs loads events in the order of ids; missing ones are omitted.
+// ByIDs loads events in the order of ids; missing ones are omitted. Callers
+// must have checked the events' entities, as for List.
 func (s *Service) ByIDs(ctx context.Context, ids []uuid.UUID) ([]Entry, error) {
 	rows, err := s.q.ListAuditEventsByIDs(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("audit: by ids: %w", err)
 	}
-	byID := make(map[uuid.UUID]Entry, len(rows))
-	for _, r := range rows {
-		e, err := toEntry(r)
-		if err != nil {
-			return nil, err
-		}
-		byID[r.ID] = e
+	entries, err := s.entries(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[uuid.UUID]Entry, len(entries))
+	for _, e := range entries {
+		byID[e.ID] = e
 	}
 	out := make([]Entry, 0, len(ids))
 	for _, id := range ids {

@@ -18,13 +18,17 @@ SELECT t.kind::text AS kind, t.id::uuid AS id, t.at::timestamptz AS at FROM (
     UNION ALL
     SELECT 'event', a.id, a.created_at FROM audit_events a WHERE a.entity_type = 'issue' AND a.entity_id = $1::uuid
 ) t
-WHERE $2::timestamptz IS NULL OR (t.at, t.id) < ($2::timestamptz, $3::uuid)
+WHERE EXISTS (SELECT 1 FROM issues i JOIN projects p ON p.id = i.project_id
+              WHERE i.id = $1::uuid AND can_see_project(p.id, p.visibility, $2::uuid, $3::bool))
+  AND ($4::timestamptz IS NULL OR (t.at, t.id) < ($4::timestamptz, $5::uuid))
 ORDER BY t.at DESC, t.id DESC
-LIMIT $4
+LIMIT $6
 `
 
 type TimelineBackwardParams struct {
 	IssueID  uuid.UUID
+	Viewer   uuid.UUID
+	SeesAll  bool
 	BeforeAt *time.Time
 	BeforeID *uuid.UUID
 	Lim      int32
@@ -39,6 +43,8 @@ type TimelineBackwardRow struct {
 func (q *Queries) TimelineBackward(ctx context.Context, arg TimelineBackwardParams) ([]TimelineBackwardRow, error) {
 	rows, err := q.db.Query(ctx, timelineBackward,
 		arg.IssueID,
+		arg.Viewer,
+		arg.SeesAll,
 		arg.BeforeAt,
 		arg.BeforeID,
 		arg.Lim,
@@ -67,13 +73,17 @@ SELECT t.kind::text AS kind, t.id::uuid AS id, t.at::timestamptz AS at FROM (
     UNION ALL
     SELECT 'event', a.id, a.created_at FROM audit_events a WHERE a.entity_type = 'issue' AND a.entity_id = $1::uuid
 ) t
-WHERE $2::timestamptz IS NULL OR (t.at, t.id) > ($2::timestamptz, $3::uuid)
+WHERE EXISTS (SELECT 1 FROM issues i JOIN projects p ON p.id = i.project_id
+              WHERE i.id = $1::uuid AND can_see_project(p.id, p.visibility, $2::uuid, $3::bool))
+  AND ($4::timestamptz IS NULL OR (t.at, t.id) > ($4::timestamptz, $5::uuid))
 ORDER BY t.at, t.id
-LIMIT $4
+LIMIT $6
 `
 
 type TimelineForwardParams struct {
 	IssueID uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
 	AfterAt *time.Time
 	AfterID *uuid.UUID
 	Lim     int32
@@ -85,10 +95,13 @@ type TimelineForwardRow struct {
 	At   time.Time
 }
 
-// Comments and change events of one issue, oldest first, keyset on (at, id).
+// Comments and change events of one issue, oldest first, keyset on (at, id);
+// none when the viewer cannot see the issue's project.
 func (q *Queries) TimelineForward(ctx context.Context, arg TimelineForwardParams) ([]TimelineForwardRow, error) {
 	rows, err := q.db.Query(ctx, timelineForward,
 		arg.IssueID,
+		arg.Viewer,
+		arg.SeesAll,
 		arg.AfterAt,
 		arg.AfterID,
 		arg.Lim,

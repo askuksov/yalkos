@@ -10,17 +10,37 @@ ORDER BY i;
 
 -- name: AuditNames :many
 -- Names of the labels, milestones, states and projects (by key) an event
--- refers to, in one statement. Plain reads (no row locks): is_type is whether
--- a label's group is the workspace's type group.
-SELECT l.id, l.name, coalesce(l.parent_id = w.type_group_id, false)::boolean AS is_type
+-- refers to, in one statement, with what each names (kind) and the project it
+-- belongs to (a project's own id; none for a label). Plain reads (no row
+-- locks): is_type is whether a label's group is the workspace's type group.
+SELECT l.id, l.name, coalesce(l.parent_id = w.type_group_id, false)::boolean AS is_type,
+       'label'::text AS kind, NULL::uuid AS project_id
 FROM labels l JOIN workspaces w ON w.id = l.workspace_id
 WHERE l.id = ANY(@label_ids::uuid[])
 UNION ALL
-SELECT id, name, false FROM milestones WHERE id = ANY(@milestone_ids::uuid[])
+SELECT id, name, false, 'milestone', project_id FROM milestones WHERE id = ANY(@milestone_ids::uuid[])
 UNION ALL
-SELECT id, name, false FROM states WHERE id = ANY(@state_ids::uuid[])
+SELECT id, name, false, 'state', project_id FROM states WHERE id = ANY(@state_ids::uuid[])
 UNION ALL
-SELECT id, key, false FROM projects WHERE id = ANY(@project_ids::uuid[]);
+SELECT id, key, false, 'project', id FROM projects WHERE id = ANY(@project_ids::uuid[]);
+
+-- name: AuditVisibleNames :many
+-- The ids history may name for the viewer: of project_ids, the projects it
+-- can see; of unknown_ids (names stored without their project), the live
+-- labels and the live milestones, states and projects of projects it can
+-- see. Anything else (a deleted or hidden row) is left out.
+WITH visible AS (
+    SELECT v.id FROM visible_project_ids(@viewer::uuid, @sees_all::bool) AS v (id)
+)
+SELECT p.id::uuid AS id FROM unnest(@project_ids::uuid[]) AS p (id) WHERE p.id IN (SELECT id FROM visible)
+UNION
+SELECT l.id FROM labels l WHERE l.id = ANY(@unknown_ids::uuid[])
+UNION
+SELECT m.id FROM milestones m WHERE m.id = ANY(@unknown_ids::uuid[]) AND m.project_id IN (SELECT id FROM visible)
+UNION
+SELECT st.id FROM states st WHERE st.id = ANY(@unknown_ids::uuid[]) AND st.project_id IN (SELECT id FROM visible)
+UNION
+SELECT pr.id FROM projects pr WHERE pr.id = ANY(@unknown_ids::uuid[]) AND pr.id IN (SELECT id FROM visible);
 
 -- name: ListAuditEventsForward :many
 -- Oldest first; after_at/after_id is the keyset cursor (both NULL on the first page).

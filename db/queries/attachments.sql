@@ -17,17 +17,25 @@ VALUES (@issue_id, @uploader_id, @blob_sha256, @name, @now)
 RETURNING *;
 
 -- name: GetAttachment :one
+-- No row when the attachment's issue is in a project the viewer cannot see;
+-- a pending upload (no issue) is returned to anyone.
 SELECT sqlc.embed(attachments), b.size, b.content_type
 FROM attachments JOIN blobs b ON b.sha256 = attachments.blob_sha256
-WHERE attachments.id = $1;
+LEFT JOIN issues i ON i.id = attachments.issue_id
+LEFT JOIN projects p ON p.id = i.project_id
+WHERE attachments.id = @id
+  AND (attachments.issue_id IS NULL OR can_see_project(p.id, p.visibility, @viewer::uuid, @sees_all::bool));
 
 -- name: GetAttachmentForUpdate :one
 SELECT * FROM attachments WHERE id = $1 FOR UPDATE;
 
 -- name: ListIssueAttachments :many
+-- Issues of projects the viewer cannot see have none.
 SELECT sqlc.embed(attachments), b.size, b.content_type
 FROM attachments JOIN blobs b ON b.sha256 = attachments.blob_sha256
+JOIN issues i ON i.id = attachments.issue_id
 WHERE attachments.issue_id = ANY(@issue_ids::uuid[])
+  AND i.project_id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool))
 ORDER BY attachments.created_at, attachments.id;
 
 -- name: AttachmentsUsedInText :many

@@ -173,11 +173,20 @@ func (q *Queries) ListStates(ctx context.Context, projectID uuid.UUID) ([]State,
 }
 
 const listStatesByIDs = `-- name: ListStatesByIDs :many
-SELECT id, project_id, name, type, color, position, is_default, created_at, updated_at FROM states WHERE id = ANY($1::uuid[])
+SELECT id, project_id, name, type, color, position, is_default, created_at, updated_at FROM states
+WHERE id = ANY($1::uuid[])
+  AND project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
 `
 
-func (q *Queries) ListStatesByIDs(ctx context.Context, ids []uuid.UUID) ([]State, error) {
-	rows, err := q.db.Query(ctx, listStatesByIDs, ids)
+type ListStatesByIDsParams struct {
+	Ids     []uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
+}
+
+// States of projects the viewer cannot see are left out.
+func (q *Queries) ListStatesByIDs(ctx context.Context, arg ListStatesByIDsParams) ([]State, error) {
+	rows, err := q.db.Query(ctx, listStatesByIDs, arg.Ids, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}
@@ -207,11 +216,21 @@ func (q *Queries) ListStatesByIDs(ctx context.Context, ids []uuid.UUID) ([]State
 }
 
 const listStatesByProjectIDs = `-- name: ListStatesByProjectIDs :many
-SELECT id, project_id, name, type, color, position, is_default, created_at, updated_at FROM states WHERE project_id = ANY($1::uuid[]) ORDER BY project_id, position, id
+SELECT id, project_id, name, type, color, position, is_default, created_at, updated_at FROM states
+WHERE project_id = ANY($1::uuid[])
+  AND project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
+ORDER BY project_id, position, id
 `
 
-func (q *Queries) ListStatesByProjectIDs(ctx context.Context, projectIds []uuid.UUID) ([]State, error) {
-	rows, err := q.db.Query(ctx, listStatesByProjectIDs, projectIds)
+type ListStatesByProjectIDsParams struct {
+	ProjectIds []uuid.UUID
+	Viewer     uuid.UUID
+	SeesAll    bool
+}
+
+// Projects the viewer cannot see have none.
+func (q *Queries) ListStatesByProjectIDs(ctx context.Context, arg ListStatesByProjectIDsParams) ([]State, error) {
+	rows, err := q.db.Query(ctx, listStatesByProjectIDs, arg.ProjectIds, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}

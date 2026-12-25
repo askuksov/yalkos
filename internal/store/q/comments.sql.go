@@ -13,16 +13,26 @@ import (
 )
 
 const commentCounts = `-- name: CommentCounts :many
-SELECT issue_id, count(*)::int AS n FROM comments WHERE issue_id = ANY($1::uuid[]) GROUP BY issue_id
+SELECT c.issue_id, count(*)::int AS n FROM comments c JOIN issues i ON i.id = c.issue_id
+WHERE c.issue_id = ANY($1::uuid[])
+  AND i.project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
+GROUP BY c.issue_id
 `
+
+type CommentCountsParams struct {
+	IssueIds []uuid.UUID
+	Viewer   uuid.UUID
+	SeesAll  bool
+}
 
 type CommentCountsRow struct {
 	IssueID uuid.UUID
 	N       int32
 }
 
-func (q *Queries) CommentCounts(ctx context.Context, issueIds []uuid.UUID) ([]CommentCountsRow, error) {
-	rows, err := q.db.Query(ctx, commentCounts, issueIds)
+// Issues of projects the viewer cannot see have no row.
+func (q *Queries) CommentCounts(ctx context.Context, arg CommentCountsParams) ([]CommentCountsRow, error) {
+	rows, err := q.db.Query(ctx, commentCounts, arg.IssueIds, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}
@@ -124,13 +134,17 @@ func (q *Queries) GetCommentForUpdate(ctx context.Context, id uuid.UUID) (Commen
 const listCommentsBackward = `-- name: ListCommentsBackward :many
 SELECT id, issue_id, author_id, body, created_at, updated_at, edited_at FROM comments
 WHERE issue_id = $1
-  AND ($2::timestamptz IS NULL OR (created_at, id) < ($2::timestamptz, $3::uuid))
+  AND EXISTS (SELECT 1 FROM issues i JOIN projects p ON p.id = i.project_id
+              WHERE i.id = $1 AND can_see_project(p.id, p.visibility, $2::uuid, $3::bool))
+  AND ($4::timestamptz IS NULL OR (created_at, id) < ($4::timestamptz, $5::uuid))
 ORDER BY created_at DESC, id DESC
-LIMIT $4
+LIMIT $6
 `
 
 type ListCommentsBackwardParams struct {
 	IssueID  uuid.UUID
+	Viewer   uuid.UUID
+	SeesAll  bool
 	BeforeAt *time.Time
 	BeforeID *uuid.UUID
 	Lim      int32
@@ -139,6 +153,8 @@ type ListCommentsBackwardParams struct {
 func (q *Queries) ListCommentsBackward(ctx context.Context, arg ListCommentsBackwardParams) ([]Comment, error) {
 	rows, err := q.db.Query(ctx, listCommentsBackward,
 		arg.IssueID,
+		arg.Viewer,
+		arg.SeesAll,
 		arg.BeforeAt,
 		arg.BeforeID,
 		arg.Lim,
@@ -170,11 +186,20 @@ func (q *Queries) ListCommentsBackward(ctx context.Context, arg ListCommentsBack
 }
 
 const listCommentsByIDs = `-- name: ListCommentsByIDs :many
-SELECT id, issue_id, author_id, body, created_at, updated_at, edited_at FROM comments WHERE id = ANY($1::uuid[])
+SELECT c.id, c.issue_id, c.author_id, c.body, c.created_at, c.updated_at, c.edited_at FROM comments c JOIN issues i ON i.id = c.issue_id
+WHERE c.id = ANY($1::uuid[])
+  AND i.project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
 `
 
-func (q *Queries) ListCommentsByIDs(ctx context.Context, ids []uuid.UUID) ([]Comment, error) {
-	rows, err := q.db.Query(ctx, listCommentsByIDs, ids)
+type ListCommentsByIDsParams struct {
+	Ids     []uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
+}
+
+// Comments on issues of projects the viewer cannot see are left out.
+func (q *Queries) ListCommentsByIDs(ctx context.Context, arg ListCommentsByIDsParams) ([]Comment, error) {
+	rows, err := q.db.Query(ctx, listCommentsByIDs, arg.Ids, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}
@@ -204,21 +229,28 @@ func (q *Queries) ListCommentsByIDs(ctx context.Context, ids []uuid.UUID) ([]Com
 const listCommentsForward = `-- name: ListCommentsForward :many
 SELECT id, issue_id, author_id, body, created_at, updated_at, edited_at FROM comments
 WHERE issue_id = $1
-  AND ($2::timestamptz IS NULL OR (created_at, id) > ($2::timestamptz, $3::uuid))
+  AND EXISTS (SELECT 1 FROM issues i JOIN projects p ON p.id = i.project_id
+              WHERE i.id = $1 AND can_see_project(p.id, p.visibility, $2::uuid, $3::bool))
+  AND ($4::timestamptz IS NULL OR (created_at, id) > ($4::timestamptz, $5::uuid))
 ORDER BY created_at, id
-LIMIT $4
+LIMIT $6
 `
 
 type ListCommentsForwardParams struct {
 	IssueID uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
 	AfterAt *time.Time
 	AfterID *uuid.UUID
 	Lim     int32
 }
 
+// None when the viewer cannot see the issue's project.
 func (q *Queries) ListCommentsForward(ctx context.Context, arg ListCommentsForwardParams) ([]Comment, error) {
 	rows, err := q.db.Query(ctx, listCommentsForward,
 		arg.IssueID,
+		arg.Viewer,
+		arg.SeesAll,
 		arg.AfterAt,
 		arg.AfterID,
 		arg.Lim,

@@ -211,8 +211,9 @@ func (s *Service) Upload(ctx context.Context, actor account.User, name string, r
 		if err != nil {
 			return fmt.Errorf("create attachment: %w", err)
 		}
-		// The stored blob keeps the type detected at its first upload.
-		b, err := tx.GetAttachment(ctx, row.ID)
+		// The stored blob keeps the type detected at its first upload; the
+		// issue, if any, was checked for the actor above.
+		b, err := tx.GetAttachment(ctx, q.GetAttachmentParams{ID: row.ID, SeesAll: true})
 		if err != nil {
 			return fmt.Errorf("get attachment: %w", err)
 		}
@@ -297,9 +298,11 @@ func (s *Service) Link(ctx context.Context, tx *q.Queries, actorID, issueID uuid
 
 // Open returns an attachment with its content. A pending upload (no issue
 // yet) opens only for its uploader; anyone else, Owner and Admin included,
-// gets not found, so its existence does not leak.
+// gets not found, so its existence does not leak. An attachment of an issue
+// in a project the actor cannot see is not found either.
 func (s *Service) Open(ctx context.Context, actor account.User, id uuid.UUID) (Attachment, io.ReadSeekCloser, error) {
-	row, err := s.q.GetAttachment(ctx, id)
+	v := access.Of(actor)
+	row, err := s.q.GetAttachment(ctx, q.GetAttachmentParams{ID: id, Viewer: v.User, SeesAll: v.All})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Attachment{}, nil, errNotFound
 	}
@@ -325,9 +328,11 @@ func (s *Service) List(ctx context.Context, issueID uuid.UUID) ([]Attachment, er
 	return m[issueID], nil
 }
 
-// ByIssues returns the attachments of each issue, oldest first.
+// ByIssues returns the attachments of each issue, oldest first; an issue of
+// a project the context's viewer cannot see has none.
 func (s *Service) ByIssues(ctx context.Context, issueIDs []uuid.UUID) (map[uuid.UUID][]Attachment, error) {
-	rows, err := s.q.ListIssueAttachments(ctx, issueIDs)
+	v := access.From(ctx)
+	rows, err := s.q.ListIssueAttachments(ctx, q.ListIssueAttachmentsParams{IssueIds: issueIDs, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("list attachments: %w", err)
 	}
@@ -362,7 +367,8 @@ func (s *Service) UsedInText(ctx context.Context, issueIDs []uuid.UUID) (map[uui
 func (s *Service) Delete(ctx context.Context, actor account.User, id uuid.UUID) error {
 	var sum []byte
 	err := s.inTx(ctx, func(tx *q.Queries) error {
-		row, err := tx.GetAttachment(ctx, id)
+		v := access.Of(actor)
+		row, err := tx.GetAttachment(ctx, q.GetAttachmentParams{ID: id, Viewer: v.User, SeesAll: v.All})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNotFound
 		}
