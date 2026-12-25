@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { member, owner, project, signedInAs } from '../../test/fixtures'
 import { renderAt } from '../../test/render'
-import { callsOf, mocked, serve } from '../../test/serve'
+import { callsOf, deferred, mocked, serve } from '../../test/serve'
 
 vi.mock('../../api/client', async (orig) => {
   const actual = await orig<typeof import('../../api/client')>()
@@ -112,6 +112,48 @@ describe('project members', () => {
     await waitFor(() => expect(callsOf('RemoveProjectMember')).toEqual([{ projectId: 'p1', userId: member.id }]))
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/projects$/))
     expect(screen.queryByText('Project not found')).not.toBeInTheDocument()
+  })
+
+  it('asks for fresh counts on every opening, also while an earlier request still runs', async () => {
+    const answers = [deferred<unknown>(), deferred<unknown>()]
+    serve({ ...signedInAs(owner, [project({ visibility: 'PRIVATE' })]), ProjectRemovalImpact: () => answers[callsOf('ProjectRemovalImpact').length - 1].promise })
+    renderAt('/p/YLK/settings')
+    const removeAndrii = async () =>
+      userEvent.click(await within(await screen.findByRole('list', { name: 'Members' })).findByRole('button', { name: 'Remove Andrii' }))
+    await removeAndrii()
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Remove Andrii?' })).getByRole('button', { name: 'Cancel' }))
+    await removeAndrii()
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Andrii?' })
+    await waitFor(() => expect(callsOf('ProjectRemovalImpact')).toHaveLength(2))
+    answers[0].resolve(impact(1, 3)())
+    answers[1].resolve(impact(1, 5)())
+    expect(await within(dialog).findByText('5 issues will be unassigned.')).toBeInTheDocument()
+    expect(within(dialog).queryByText('3 issues will be unassigned.')).not.toBeInTheDocument()
+  })
+
+  it('a removal that ends after its dialog was canceled leaves the dialog of another member open', async () => {
+    const bob = { id: 'u3', name: 'Bob', email: 'b@example.com', role: 'MEMBER' }
+    const done = deferred<unknown>()
+    const p = project({ visibility: 'PRIVATE', members: [owner, member, bob].map(({ id, name }) => ({ id, name })) })
+    serve({
+      ...signedInAs(owner, [p]),
+      Members: () => ({ members: [owner, member, bob].map((u) => ({ ...u, disabled: false })) }),
+      ProjectRemovalImpact: impact(1, 0),
+      RemoveProjectMember: () => done.promise,
+    })
+    renderAt('/p/YLK/settings')
+    const list = await screen.findByRole('list', { name: 'Members' })
+    await userEvent.click(await within(list).findByRole('button', { name: 'Remove Andrii' }))
+    const first = await screen.findByRole('dialog', { name: 'Remove Andrii?' })
+    await userEvent.click(await within(first).findByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(callsOf('RemoveProjectMember')).toEqual([{ projectId: 'p1', userId: member.id }]))
+    await userEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(within(list).getByRole('button', { name: 'Remove Bob' }))
+    const second = await screen.findByRole('dialog', { name: 'Remove Bob?' })
+    done.resolve(removed())
+    await waitFor(() => expect(callsOf('Project').length).toBeGreaterThan(1))
+    expect(second).toBeVisible()
+    expect(screen.getByRole('dialog', { name: 'Remove Bob?' })).toBeInTheDocument()
   })
 
   it('cancel keeps the member', async () => {

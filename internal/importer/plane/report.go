@@ -149,8 +149,11 @@ type ChangedIssue struct {
 
 // Dropped lists the issues (and modules) that lost data Yalkos has no place for.
 type Dropped struct {
-	StartDates       []string `json:"startDates"`
-	ExtraAssignees   []string `json:"extraAssignees"`
+	StartDates     []string `json:"startDates"`
+	ExtraAssignees []string `json:"extraAssignees"`
+	// HiddenAssignees are issues left unassigned: their assignee cannot see
+	// the private project.
+	HiddenAssignees  []string `json:"hiddenAssignees"`
 	ExtraModules     []string `json:"extraModules"`
 	ModuleStartDates []string `json:"moduleStartDates"`
 	LabelsOver20     []string `json:"labelsOver20"`
@@ -233,6 +236,7 @@ func (r *Report) filled() Report {
 	d.ModuleStartDates, d.LabelsOver20, d.CutTexts = orEmpty(d.ModuleStartDates), orEmpty(d.LabelsOver20), orEmpty(d.CutTexts)
 	d.Parents, d.GroupLabels = orEmpty(d.Parents), orEmpty(d.GroupLabels)
 	d.ExclusiveLabels = orEmpty(d.ExclusiveLabels)
+	d.HiddenAssignees = orEmpty(d.HiddenAssignees)
 	d.DeletedInYalkos = orEmpty(d.DeletedInYalkos)
 	d.UnresolvedRelations = orEmpty(d.UnresolvedRelations)
 	if d.UnknownTags == nil {
@@ -403,6 +407,7 @@ func (r *Report) WriteText(w io.Writer) error {
 	d := r.Dropped
 	tw.list("Start dates dropped", d.StartDates)
 	tw.list("Extra assignees dropped (first one kept)", d.ExtraAssignees)
+	tw.list("Assignees dropped (no access to the private project)", d.HiddenAssignees)
 	tw.list("Extra Plane modules dropped (earliest kept)", d.ExtraModules)
 	tw.list("Plane module start dates dropped", d.ModuleStartDates)
 	tw.list("Labels over 20 dropped", d.LabelsOver20)

@@ -106,7 +106,13 @@ export function ProjectMembers({ project }: { project: CurrentProject }) {
           </Popover>
         </div>
       )}
-      <RemoveMemberDialog project={project} user={removing} self={removing?.id === viewerId} onClose={() => setRemoving(null)} onRemoved={onRemoved} />
+      <RemoveMemberDialog
+        project={project}
+        user={removing}
+        self={removing?.id === viewerId}
+        onClose={(u) => setRemoving((cur) => (cur?.id === u.id ? null : cur))}
+        onRemoved={onRemoved}
+      />
     </section>
   )
 }

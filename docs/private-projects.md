@@ -39,7 +39,7 @@ To move an issue into a private project you have to see that project. An assigne
 ## Notifications and live updates
 
 - Followers who lose access stay subscribed but are told nothing while they cannot see the issue.
-- Their inbox hides the notifications about it. Nothing is deleted: the notifications come back with access.
+- Their inbox hides the notifications about it. Hidden unread notifications stay and come back with access. Read notifications are removed 90 days after they were read, as usual, also while hidden.
 - Notifications about it that are not yet sent out in a [batch](notifications.md#batching) are dropped. A message already handed over for email or channel delivery may still go out.
 - Open pages receive live updates only for projects their user can see.
 
@@ -48,6 +48,8 @@ See also [Notifications](notifications.md).
 ## Webhooks
 
 A webhook for all projects does not receive the events of private projects. To get them, create a webhook for that private project.
+
+Which webhooks get an event is decided when it happens. A delivery queued while the project was still visible to the workspace, and still pending or retrying when it becomes private, is sent with its stored payload.
 
 - An issue moved into a private project is reported only to that project's webhooks, not to webhooks for all projects or for the project it came from.
 - An issue moved out of a private project is reported to webhooks for all projects, without the private project's details.
@@ -65,9 +67,9 @@ The Linear-compatible API reports projects as teams:
 | `private` | `false` | `true` |
 | `visibility` | `public` | `private` |
 
-`viewerMembership` is set when you are a member. `viewerCanJoin` and `viewerCanLeave` follow the [membership rules](#membership): in a private project only Owners and Admins can join by themselves.
+`viewerMembership` is set when you are a member. `viewerCanJoin` and `viewerCanLeave` follow the [membership rules](#membership): in a private project only Owners and Admins can join by themselves. Both are `false` for an archived team.
 
-A [Plane import](../README.md#import-from-plane) creates secret Plane projects as private.
+A [Plane import](../README.md#import-from-plane) creates secret Plane projects as private. An imported issue of a private project whose Plane assignee cannot see the project is left unassigned and listed in the report.
 
 ## History
 

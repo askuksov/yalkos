@@ -515,6 +515,10 @@ func expand(s string) string {
 // sent itself, which an error may repeat.
 func (f *privacyFix) leaks(body string, asked ...string) []string {
 	for _, a := range asked {
+		if a == "" {
+			// Replacing "" would split every secret apart.
+			continue
+		}
 		body = strings.ReplaceAll(body, a, "<asked>")
 	}
 	body = expand(body)
@@ -1525,6 +1529,10 @@ func TestPrivacyMatrix(t *testing.T) {
 	id := uuid.MustParse(f.pIssue)
 	if got := f.leaks(`{"cursor":"` + base64.RawURLEncoding.EncodeToString(id[:]) + `"}`); !slices.Contains(got, f.pIssue) {
 		t.Fatalf("the scan misses an id in a cursor: %v", got)
+	}
+	// An empty asked ref masks nothing.
+	if got := f.leaks(`{"name":"Zephyr"}`, ""); !slices.Contains(got, "Zephyr") {
+		t.Fatalf("the scan misses P when the caller asked nothing: %v", got)
 	}
 	for _, p := range privacyProbes {
 		t.Run(p.name, func(t *testing.T) { p.run(t, f) })
