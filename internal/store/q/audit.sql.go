@@ -13,15 +13,16 @@ import (
 )
 
 const auditNames = `-- name: AuditNames :many
-SELECT l.id, l.name, coalesce(l.parent_id = w.type_group_id, false)::boolean AS is_type
+SELECT l.id, l.name, coalesce(l.parent_id = w.type_group_id, false)::boolean AS is_type,
+       'label'::text AS kind, NULL::uuid AS project_id
 FROM labels l JOIN workspaces w ON w.id = l.workspace_id
 WHERE l.id = ANY($1::uuid[])
 UNION ALL
-SELECT id, name, false FROM milestones WHERE id = ANY($2::uuid[])
+SELECT id, name, false, 'milestone', project_id FROM milestones WHERE id = ANY($2::uuid[])
 UNION ALL
-SELECT id, name, false FROM states WHERE id = ANY($3::uuid[])
+SELECT id, name, false, 'state', project_id FROM states WHERE id = ANY($3::uuid[])
 UNION ALL
-SELECT id, key, false FROM projects WHERE id = ANY($4::uuid[])
+SELECT id, key, false, 'project', id FROM projects WHERE id = ANY($4::uuid[])
 `
 
 type AuditNamesParams struct {
@@ -32,14 +33,17 @@ type AuditNamesParams struct {
 }
 
 type AuditNamesRow struct {
-	ID     uuid.UUID
-	Name   string
-	IsType bool
+	ID        uuid.UUID
+	Name      string
+	IsType    bool
+	Kind      string
+	ProjectID *uuid.UUID
 }
 
 // Names of the labels, milestones, states and projects (by key) an event
-// refers to, in one statement. Plain reads (no row locks): is_type is whether
-// a label's group is the workspace's type group.
+// refers to, in one statement, with what each names (kind) and the project it
+// belongs to (a project's own id; none for a label). Plain reads (no row
+// locks): is_type is whether a label's group is the workspace's type group.
 func (q *Queries) AuditNames(ctx context.Context, arg AuditNamesParams) ([]AuditNamesRow, error) {
 	rows, err := q.db.Query(ctx, auditNames,
 		arg.LabelIds,
@@ -54,10 +58,67 @@ func (q *Queries) AuditNames(ctx context.Context, arg AuditNamesParams) ([]Audit
 	var items []AuditNamesRow
 	for rows.Next() {
 		var i AuditNamesRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.IsType); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.IsType,
+			&i.Kind,
+			&i.ProjectID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const auditVisibleNames = `-- name: AuditVisibleNames :many
+WITH visible AS (
+    SELECT v.id FROM visible_project_ids($1::uuid, $2::bool) AS v (id)
+)
+SELECT p.id::uuid AS id FROM unnest($3::uuid[]) AS p (id) WHERE p.id IN (SELECT id FROM visible)
+UNION
+SELECT l.id FROM labels l WHERE l.id = ANY($4::uuid[])
+UNION
+SELECT m.id FROM milestones m WHERE m.id = ANY($4::uuid[]) AND m.project_id IN (SELECT id FROM visible)
+UNION
+SELECT st.id FROM states st WHERE st.id = ANY($4::uuid[]) AND st.project_id IN (SELECT id FROM visible)
+UNION
+SELECT pr.id FROM projects pr WHERE pr.id = ANY($4::uuid[]) AND pr.id IN (SELECT id FROM visible)
+`
+
+type AuditVisibleNamesParams struct {
+	Viewer     uuid.UUID
+	SeesAll    bool
+	ProjectIds []uuid.UUID
+	UnknownIds []uuid.UUID
+}
+
+// The ids history may name for the viewer: of project_ids, the projects it
+// can see; of unknown_ids (names stored without their project), the live
+// labels and the live milestones, states and projects of projects it can
+// see. Anything else (a deleted or hidden row) is left out.
+func (q *Queries) AuditVisibleNames(ctx context.Context, arg AuditVisibleNamesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, auditVisibleNames,
+		arg.Viewer,
+		arg.SeesAll,
+		arg.ProjectIds,
+		arg.UnknownIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

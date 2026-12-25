@@ -31,7 +31,7 @@ func (pw *projectWriter) loadTargets(ctx context.Context) error {
 			pw.def = s
 		}
 	}
-	milestones, err := pw.w.q.ListMilestonesByProjects(ctx, []uuid.UUID{pw.target})
+	milestones, err := pw.w.q.ListMilestonesByProjects(ctx, q.ListMilestonesByProjectsParams{ProjectIds: []uuid.UUID{pw.target}, SeesAll: true})
 	if err != nil {
 		return fmt.Errorf("list milestones: %w", err)
 	}
@@ -137,7 +137,7 @@ func (pw *projectWriter) liveMilestone(ctx context.Context, tx *q.Queries, id *u
 	if id == nil {
 		return nil, nil
 	}
-	m, err := tx.GetMilestone(ctx, *id)
+	m, err := tx.GetMilestone(ctx, q.GetMilestoneParams{ID: *id, SeesAll: true})
 	if err == nil && m.ProjectID == pw.target {
 		return id, nil
 	}

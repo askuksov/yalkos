@@ -247,7 +247,7 @@ func details(ctx context.Context, db *q.Queries, r rules, subj subject, chosen [
 		d := map[string]string{}
 		switch {
 		case n.kind == KindState:
-			states, err := db.ListStatesByIDs(ctx, []uuid.UUID{r.stateFrom, r.stateTo})
+			states, err := db.ListStatesByIDs(ctx, q.ListStatesByIDsParams{Ids: []uuid.UUID{r.stateFrom, r.stateTo}, SeesAll: true})
 			if err != nil {
 				return nil, fmt.Errorf("state names: %w", err)
 			}

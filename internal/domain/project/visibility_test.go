@@ -215,3 +215,68 @@ func TestWriteIntoHiddenProjectNotFound(t *testing.T) {
 	}
 	wantInput(t, lock(access.Of(e.users.Member)), "projectId", kit.ReasonArchived)
 }
+
+func TestStatesOfPrivateHidden(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	outsider := testfx.AddUser(t, e.pool, e.users.Owner, account.RoleMember)
+	w, err := e.svc.Create(ctx, e.users.Owner, project.CreateInput{Key: "WRK", Name: "Work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := e.svc.Create(ctx, e.users.Owner, project.CreateInput{Key: "PRV", Name: "Secret", Visibility: "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.AddMember(ctx, e.users.Owner, p.ID, e.users.Member.ID); err != nil {
+		t.Fatal(err)
+	}
+	stateIDs := func(id uuid.UUID) []uuid.UUID {
+		sts, err := e.svc.States(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := make([]uuid.UUID, len(sts))
+		for i, s := range sts {
+			out[i] = s.ID
+		}
+		return out
+	}
+	wStates, pStates := stateIDs(w.ID), stateIDs(p.ID)
+	ids := append(slices.Clone(wStates), pStates...)
+	projects := []uuid.UUID{w.ID, p.ID}
+
+	for name, ctx := range map[string]context.Context{"outsider": as(outsider), "no viewer": context.Background()} {
+		sts, err := e.svc.StatesByIDs(ctx, ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(sts) != len(wStates) {
+			t.Errorf("%s: StatesByIDs = %d states, want the %d of the workspace project", name, len(sts), len(wStates))
+		}
+		for _, s := range sts {
+			if s.ProjectID != w.ID {
+				t.Errorf("%s: StatesByIDs has a state of P", name)
+			}
+		}
+		if sts, err := e.svc.StatesByIDs(ctx, pStates); err != nil || len(sts) != 0 {
+			t.Errorf("%s: StatesByIDs(P states) = %v, %v; want none", name, sts, err)
+		}
+		by, err := e.svc.StatesByProjects(ctx, projects)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := by[p.ID]; ok || len(by[w.ID]) != len(wStates) {
+			t.Errorf("%s: StatesByProjects = %v, want nothing of P", name, by)
+		}
+	}
+	for name, u := range map[string]account.User{"member": e.users.Member, "admin": e.users.Admin} {
+		ctx := as(u)
+		if sts, err := e.svc.StatesByIDs(ctx, ids); err != nil || len(sts) != len(ids) {
+			t.Errorf("%s: StatesByIDs = %d, %v; want %d", name, len(sts), err, len(ids))
+		}
+		if by, err := e.svc.StatesByProjects(ctx, projects); err != nil || len(by[p.ID]) != len(pStates) {
+			t.Errorf("%s: StatesByProjects = %v, %v", name, by, err)
+		}
+	}
+}

@@ -6,23 +6,37 @@ VALUES (@project_id, @name, @description, @target_date, @lead_id,
 RETURNING *;
 
 -- name: GetMilestone :one
-SELECT * FROM milestones WHERE id = $1;
+-- No row when the viewer cannot see the milestone's project.
+SELECT m.* FROM milestones m JOIN projects p ON p.id = m.project_id
+WHERE m.id = @id AND can_see_project(p.id, p.visibility, @viewer::uuid, @sees_all::bool);
 
 -- name: GetMilestoneForUpdate :one
 SELECT * FROM milestones WHERE id = $1 FOR UPDATE;
 
 -- name: ListMilestonesByIDs :many
-SELECT * FROM milestones WHERE id = ANY(@ids::uuid[]);
+-- Milestones of projects the viewer cannot see are left out.
+SELECT * FROM milestones
+WHERE id = ANY(@ids::uuid[])
+  AND project_id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool));
 
 -- name: ListProjectMilestones :many
-SELECT * FROM milestones WHERE project_id = $1 ORDER BY sort_order, id;
+-- None when the viewer cannot see the project.
+SELECT m.* FROM milestones m JOIN projects p ON p.id = m.project_id
+WHERE m.project_id = @project_id AND can_see_project(p.id, p.visibility, @viewer::uuid, @sees_all::bool)
+ORDER BY m.sort_order, m.id;
 
 -- name: ListMilestonesByProjects :many
-SELECT * FROM milestones WHERE project_id = ANY(@project_ids::uuid[]) ORDER BY project_id, sort_order, id;
+-- Projects the viewer cannot see have none.
+SELECT * FROM milestones
+WHERE project_id = ANY(@project_ids::uuid[])
+  AND project_id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool))
+ORDER BY project_id, sort_order, id;
 
 -- name: ListAllMilestones :many
+-- Milestones of projects the viewer cannot see are left out.
 SELECT m.* FROM milestones m JOIN projects p ON p.id = m.project_id
-WHERE @include_archived::boolean OR p.archived_at IS NULL
+WHERE (@include_archived::boolean OR p.archived_at IS NULL)
+  AND m.project_id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool))
 ORDER BY m.created_at, m.id;
 
 -- name: UpdateMilestone :one
@@ -57,11 +71,16 @@ WHERE issues.id = old.id
 RETURNING issues.id, old.updated_at AS old_updated_at;
 
 -- name: MilestoneProgress :many
--- Per milestone over live issues: completed, non-canceled (total) and started-or-completed (active).
-SELECT i.milestone_id::uuid AS milestone_id,
-    count(*) FILTER (WHERE st.type = 'completed')::int AS completed,
-    count(*) FILTER (WHERE st.type <> 'canceled')::int AS total,
-    count(*) FILTER (WHERE st.type IN ('started', 'completed'))::int AS active
-FROM issues i JOIN states st ON st.id = i.state_id
-WHERE i.milestone_id = ANY(@ids::uuid[]) AND i.deleted_at IS NULL
-GROUP BY i.milestone_id;
+-- Per milestone over live issues: completed, non-canceled (total) and
+-- started-or-completed (active). One row for every milestone of ids that
+-- exists in a project the viewer can see, zeros when it has no issues.
+SELECT m.id AS milestone_id,
+    count(st.id) FILTER (WHERE st.type = 'completed')::int AS completed,
+    count(st.id) FILTER (WHERE st.type <> 'canceled')::int AS total,
+    count(st.id) FILTER (WHERE st.type IN ('started', 'completed'))::int AS active
+FROM milestones m
+LEFT JOIN issues i ON i.milestone_id = m.id AND i.deleted_at IS NULL
+LEFT JOIN states st ON st.id = i.state_id
+WHERE m.id = ANY(@ids::uuid[])
+  AND m.project_id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool))
+GROUP BY m.id;

@@ -77,7 +77,7 @@ type projectData struct {
 
 // progressOf counts a milestone's live issues; none counts as zero.
 func progressOf(ctx context.Context, db *q.Queries, id uuid.UUID) (milestone.Progress, error) {
-	rows, err := db.MilestoneProgress(ctx, []uuid.UUID{id})
+	rows, err := db.MilestoneProgress(ctx, q.MilestoneProgressParams{Ids: []uuid.UUID{id}, SeesAll: true})
 	if err != nil {
 		return milestone.Progress{}, fmt.Errorf("milestone progress: %w", err)
 	}
@@ -93,7 +93,7 @@ func progressOf(ctx context.Context, db *q.Queries, id uuid.UUID) (milestone.Pro
 // milestone builds a Project event: the milestone is the payload's project. A
 // removed milestone is built while the row is still there.
 func (b *Builder) milestone(ctx context.Context, db *q.Queries, c event.Change) (webhook.Built, error) {
-	m, err := db.GetMilestone(ctx, c.EntityID)
+	m, err := db.GetMilestone(ctx, q.GetMilestoneParams{ID: c.EntityID, SeesAll: true})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return webhook.Built{}, fmt.Errorf("milestone %s not found", c.EntityID)
 	}

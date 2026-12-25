@@ -190,8 +190,9 @@ func liveIssue(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID
 	return row.Issue, nil
 }
 
-// stateFor returns the given state of the project, or its default state.
-func stateFor(ctx context.Context, tx *q.Queries, projectID uuid.UUID, stateID *uuid.UUID) (q.State, error) {
+// stateFor returns the given state of the project, or its default state; a
+// state of a project v cannot see reads as a missing one.
+func stateFor(ctx context.Context, tx *q.Queries, v access.Viewer, projectID uuid.UUID, stateID *uuid.UUID) (q.State, error) {
 	if stateID == nil {
 		st, err := tx.GetDefaultState(ctx, projectID)
 		if err != nil {
@@ -207,6 +208,11 @@ func stateFor(ctx context.Context, tx *q.Queries, projectID uuid.UUID, stateID *
 		return q.State{}, fmt.Errorf("get state: %w", err)
 	}
 	if st.ProjectID != projectID {
+		if err := access.Check(ctx, tx, v, st.ProjectID); errors.Is(err, kit.ErrNotFound) {
+			return q.State{}, kit.Input("stateId", kit.ReasonNotFound, "no such state")
+		} else if err != nil {
+			return q.State{}, err
+		}
 		return q.State{}, kit.Input("stateId", kit.ReasonWrongProject, "state belongs to another project")
 	}
 	return st, nil
@@ -238,14 +244,15 @@ func checkAssignee(ctx context.Context, tx *q.Queries, projectID uuid.UUID, id *
 	return nil
 }
 
-// checkMilestone validates a milestone of the issue's project (nil is none).
-// The caller holds the project lock, which milestone and state deletes also
-// take, so the milestone cannot disappear between this check and the write.
-func checkMilestone(ctx context.Context, tx *q.Queries, projectID uuid.UUID, id *uuid.UUID) error {
+// checkMilestone validates a milestone of the issue's project (nil is none);
+// one of a project v cannot see is not found. The caller holds the project
+// lock, which milestone and state deletes also take, so the milestone cannot
+// disappear between this check and the write.
+func checkMilestone(ctx context.Context, tx *q.Queries, v access.Viewer, projectID uuid.UUID, id *uuid.UUID) error {
 	if id == nil {
 		return nil
 	}
-	m, err := tx.GetMilestone(ctx, *id)
+	m, err := tx.GetMilestone(ctx, q.GetMilestoneParams{ID: *id, Viewer: v.User, SeesAll: v.All})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return kit.Input("milestoneId", kit.ReasonNotFound, "no such milestone")
 	}
@@ -328,10 +335,10 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 				milestoneID = parent.MilestoneID
 			}
 		}
-		if err := checkMilestone(ctx, tx, projectID, milestoneID); err != nil {
+		if err := checkMilestone(ctx, tx, v, projectID, milestoneID); err != nil {
 			return err
 		}
-		st, err := stateFor(ctx, tx, projectID, in.StateID)
+		st, err := stateFor(ctx, tx, v, projectID, in.StateID)
 		if err != nil {
 			return err
 		}
@@ -536,7 +543,7 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 			next.SortOrder = *p.SortOrder
 		}
 		if p.StateID != nil && *p.StateID != cur.StateID {
-			st, err := stateFor(ctx, tx, cur.ProjectID, p.StateID)
+			st, err := stateFor(ctx, tx, v, cur.ProjectID, p.StateID)
 			if err != nil {
 				return err
 			}
@@ -564,7 +571,7 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 			next.ParentID = p.ParentID.Value
 		}
 		if p.MilestoneID.Set {
-			if err := checkMilestone(ctx, tx, cur.ProjectID, p.MilestoneID.Value); err != nil {
+			if err := checkMilestone(ctx, tx, v, cur.ProjectID, p.MilestoneID.Value); err != nil {
 				return err
 			}
 			next.MilestoneID = p.MilestoneID.Value

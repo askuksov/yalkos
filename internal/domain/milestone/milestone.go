@@ -164,7 +164,7 @@ func (s *Service) lockProject(ctx context.Context, tx *q.Queries, v access.Viewe
 // lock locks the milestone's project (writable), then the milestone row; a
 // milestone of a project v cannot see is not found.
 func (s *Service) lock(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID) (Milestone, error) {
-	m, err := tx.GetMilestone(ctx, id)
+	m, err := tx.GetMilestone(ctx, q.GetMilestoneParams{ID: id, Viewer: v.User, SeesAll: v.All})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Milestone{}, errNotFound
 	}
@@ -331,7 +331,8 @@ func (s *Service) Reorder(ctx context.Context, actor account.User, projectID uui
 		if err := s.lockProject(ctx, tx, access.Of(actor), projectID); err != nil {
 			return err
 		}
-		rows, err := tx.ListProjectMilestones(ctx, projectID)
+		// lockProject has checked the project for the actor.
+		rows, err := tx.ListProjectMilestones(ctx, q.ListProjectMilestonesParams{ProjectID: projectID, SeesAll: true})
 		if err != nil {
 			return fmt.Errorf("list milestones: %w", err)
 		}
@@ -413,9 +414,11 @@ func (s *Service) Delete(ctx context.Context, actor account.User, id uuid.UUID) 
 	})
 }
 
-// Get finds a milestone by id.
+// Get finds a milestone by id; one of a project the context's viewer cannot
+// see is not found.
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (Milestone, error) {
-	m, err := s.q.GetMilestone(ctx, id)
+	v := access.From(ctx)
+	m, err := s.q.GetMilestone(ctx, q.GetMilestoneParams{ID: id, Viewer: v.User, SeesAll: v.All})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Milestone{}, errNotFound
 	}
@@ -425,9 +428,11 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (Milestone, error) {
 	return toMilestone(m), nil
 }
 
-// ByIDs loads milestones in the order of ids; missing ones are omitted.
+// ByIDs loads milestones in the order of ids; missing ones and those of
+// projects the context's viewer cannot see are omitted.
 func (s *Service) ByIDs(ctx context.Context, ids []uuid.UUID) ([]Milestone, error) {
-	rows, err := s.q.ListMilestonesByIDs(ctx, ids)
+	v := access.From(ctx)
+	rows, err := s.q.ListMilestonesByIDs(ctx, q.ListMilestonesByIDsParams{Ids: ids, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("milestones by ids: %w", err)
 	}
@@ -444,10 +449,14 @@ func (s *Service) ByIDs(ctx context.Context, ids []uuid.UUID) ([]Milestone, erro
 	return out, nil
 }
 
-// ListAll returns the milestones of all projects, oldest first; those of
-// archived projects only with includeArchivedProjects.
+// ListAll returns the milestones of all projects the context's viewer can
+// see, oldest first; those of archived projects only with
+// includeArchivedProjects.
 func (s *Service) ListAll(ctx context.Context, includeArchivedProjects bool) ([]Milestone, error) {
-	rows, err := s.q.ListAllMilestones(ctx, includeArchivedProjects)
+	v := access.From(ctx)
+	rows, err := s.q.ListAllMilestones(ctx, q.ListAllMilestonesParams{
+		IncludeArchived: includeArchivedProjects, Viewer: v.User, SeesAll: v.All,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list all milestones: %w", err)
 	}
@@ -459,9 +468,11 @@ func (s *Service) ListAll(ctx context.Context, includeArchivedProjects bool) ([]
 }
 
 // List returns the project's milestones in manual order; without includeDone
-// those whose status is done or canceled are left out.
+// those whose status is done or canceled are left out. A project the
+// context's viewer cannot see has none.
 func (s *Service) List(ctx context.Context, projectID uuid.UUID, includeDone bool) ([]Milestone, error) {
-	rows, err := s.q.ListProjectMilestones(ctx, projectID)
+	v := access.From(ctx)
+	rows, err := s.q.ListProjectMilestones(ctx, q.ListProjectMilestonesParams{ProjectID: projectID, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("list milestones: %w", err)
 	}
@@ -477,9 +488,10 @@ func (s *Service) List(ctx context.Context, projectID uuid.UUID, includeDone boo
 
 // ByProjects returns List of each project, keyed by project id, in one
 // query plus one progress query without includeDone; a project without
-// milestones has no key.
+// milestones, or one the context's viewer cannot see, has no key.
 func (s *Service) ByProjects(ctx context.Context, projectIDs []uuid.UUID, includeDone bool) (map[uuid.UUID][]Milestone, error) {
-	rows, err := s.q.ListMilestonesByProjects(ctx, projectIDs)
+	v := access.From(ctx)
+	rows, err := s.q.ListMilestonesByProjects(ctx, q.ListMilestonesByProjectsParams{ProjectIds: projectIDs, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("milestones by projects: %w", err)
 	}
@@ -517,16 +529,15 @@ func (s *Service) openOnly(ctx context.Context, list []Milestone) ([]Milestone, 
 }
 
 // Progress counts the live issues of each milestone in one query; milestones
-// without issues get a zero Progress.
+// without issues get a zero Progress. Missing milestones and those of
+// projects the context's viewer cannot see have no key.
 func (s *Service) Progress(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Progress, error) {
-	rows, err := s.q.MilestoneProgress(ctx, ids)
+	v := access.From(ctx)
+	rows, err := s.q.MilestoneProgress(ctx, q.MilestoneProgressParams{Ids: ids, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("milestone progress: %w", err)
 	}
-	out := make(map[uuid.UUID]Progress, len(ids))
-	for _, id := range ids {
-		out[id] = Progress{}
-	}
+	out := make(map[uuid.UUID]Progress, len(rows))
 	for _, r := range rows {
 		out[r.MilestoneID] = Progress{Completed: int(r.Completed), Total: int(r.Total), Active: int(r.Active)}
 	}

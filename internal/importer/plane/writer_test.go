@@ -217,7 +217,7 @@ func TestBaseCreatesWithPlaneTimes(t *testing.T) {
 	}
 
 	// Milestones keep Plane's order, dates, lead and status.
-	ms, err := qs.ListMilestonesByProjects(ctx, []uuid.UUID{alp.ID})
+	ms, err := qs.ListMilestonesByProjects(ctx, q.ListMilestonesByProjectsParams{ProjectIds: []uuid.UUID{alp.ID}, SeesAll: true})
 	if err != nil {
 		t.Fatal(err)
 	}

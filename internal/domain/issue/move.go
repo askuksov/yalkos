@@ -34,7 +34,7 @@ func (s *Service) Move(ctx context.Context, actor account.User, id, toProject uu
 		}
 		var explicit *q.State
 		if stateID != nil {
-			st, err := stateFor(ctx, tx, toProject, stateID)
+			st, err := stateFor(ctx, tx, access.Of(actor), toProject, stateID)
 			if err != nil {
 				return err
 			}

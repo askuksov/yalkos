@@ -21,12 +21,9 @@ import (
 )
 
 // Viewer is who a read is done for. The zero value is a user with no
-// memberships and no admin rights: it sees workspace projects only.
-type Viewer struct {
-	User uuid.UUID
-	// All is true for the Owner, Admins and System: they see every project.
-	All bool
-}
+// memberships and no admin rights: it sees workspace projects only. All is
+// true for the Owner, Admins and System: they see every project.
+type Viewer = kit.Viewer
 
 // System sees every project; for paths that act for the workspace, not a user.
 var System = Viewer{All: true}
@@ -34,18 +31,11 @@ var System = Viewer{All: true}
 // Of returns the viewer for u.
 func Of(u account.User) Viewer { return Viewer{User: u.ID, All: u.IsAdmin()} }
 
-type ctxKey struct{}
-
 // WithViewer returns ctx carrying v.
-func WithViewer(ctx context.Context, v Viewer) context.Context {
-	return context.WithValue(ctx, ctxKey{}, v)
-}
+func WithViewer(ctx context.Context, v Viewer) context.Context { return kit.WithViewer(ctx, v) }
 
 // From returns the viewer in ctx, or the zero Viewer when there is none.
-func From(ctx context.Context) Viewer {
-	v, _ := ctx.Value(ctxKey{}).(Viewer)
-	return v
-}
+func From(ctx context.Context) Viewer { return kit.ViewerFrom(ctx) }
 
 // Visibility is who a project is shown to.
 type Visibility string

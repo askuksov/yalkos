@@ -202,8 +202,17 @@ func (q *Queries) ExistingBlobs(ctx context.Context, sums [][]byte) ([][]byte, e
 const getAttachment = `-- name: GetAttachment :one
 SELECT attachments.id, attachments.issue_id, attachments.uploader_id, attachments.blob_sha256, attachments.name, attachments.created_at, b.size, b.content_type
 FROM attachments JOIN blobs b ON b.sha256 = attachments.blob_sha256
+LEFT JOIN issues i ON i.id = attachments.issue_id
+LEFT JOIN projects p ON p.id = i.project_id
 WHERE attachments.id = $1
+  AND (attachments.issue_id IS NULL OR can_see_project(p.id, p.visibility, $2::uuid, $3::bool))
 `
+
+type GetAttachmentParams struct {
+	ID      uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
+}
 
 type GetAttachmentRow struct {
 	Attachment  Attachment
@@ -211,8 +220,10 @@ type GetAttachmentRow struct {
 	ContentType string
 }
 
-func (q *Queries) GetAttachment(ctx context.Context, id uuid.UUID) (GetAttachmentRow, error) {
-	row := q.db.QueryRow(ctx, getAttachment, id)
+// No row when the attachment's issue is in a project the viewer cannot see;
+// a pending upload (no issue) is returned to anyone.
+func (q *Queries) GetAttachment(ctx context.Context, arg GetAttachmentParams) (GetAttachmentRow, error) {
+	row := q.db.QueryRow(ctx, getAttachment, arg.ID, arg.Viewer, arg.SeesAll)
 	var i GetAttachmentRow
 	err := row.Scan(
 		&i.Attachment.ID,
@@ -310,9 +321,17 @@ func (q *Queries) LinkPendingAttachments(ctx context.Context, arg LinkPendingAtt
 const listIssueAttachments = `-- name: ListIssueAttachments :many
 SELECT attachments.id, attachments.issue_id, attachments.uploader_id, attachments.blob_sha256, attachments.name, attachments.created_at, b.size, b.content_type
 FROM attachments JOIN blobs b ON b.sha256 = attachments.blob_sha256
+JOIN issues i ON i.id = attachments.issue_id
 WHERE attachments.issue_id = ANY($1::uuid[])
+  AND i.project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
 ORDER BY attachments.created_at, attachments.id
 `
+
+type ListIssueAttachmentsParams struct {
+	IssueIds []uuid.UUID
+	Viewer   uuid.UUID
+	SeesAll  bool
+}
 
 type ListIssueAttachmentsRow struct {
 	Attachment  Attachment
@@ -320,8 +339,9 @@ type ListIssueAttachmentsRow struct {
 	ContentType string
 }
 
-func (q *Queries) ListIssueAttachments(ctx context.Context, issueIds []uuid.UUID) ([]ListIssueAttachmentsRow, error) {
-	rows, err := q.db.Query(ctx, listIssueAttachments, issueIds)
+// Issues of projects the viewer cannot see have none.
+func (q *Queries) ListIssueAttachments(ctx context.Context, arg ListIssueAttachmentsParams) ([]ListIssueAttachmentsRow, error) {
+	rows, err := q.db.Query(ctx, listIssueAttachments, arg.IssueIds, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}

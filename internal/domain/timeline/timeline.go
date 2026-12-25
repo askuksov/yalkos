@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/page"
 	"github.com/askuksov/yalkos/internal/store/q"
@@ -31,7 +32,8 @@ type Item struct {
 
 const cursorField = "at"
 
-// List returns one page of the issue's timeline, oldest first.
+// List returns one page of the issue's timeline, oldest first; empty when
+// the context's viewer cannot see the issue's project.
 func List(ctx context.Context, db *q.Queries, issueID uuid.UUID, a page.Args) (page.Result[Item], error) {
 	w, err := a.Window()
 	if err != nil {
@@ -54,9 +56,12 @@ func List(ctx context.Context, db *q.Queries, issueID uuid.UUID, a page.Args) (p
 		}
 		at, id = &t, &c.ID
 	}
+	v := access.From(ctx)
 	var items []Item
 	if w.Forward {
-		rows, err := db.TimelineForward(ctx, q.TimelineForwardParams{IssueID: issueID, AfterAt: at, AfterID: id, Lim: int32(w.Limit + 1)})
+		rows, err := db.TimelineForward(ctx, q.TimelineForwardParams{
+			IssueID: issueID, AfterAt: at, AfterID: id, Lim: int32(w.Limit + 1), Viewer: v.User, SeesAll: v.All,
+		})
 		if err != nil {
 			return page.Result[Item]{}, fmt.Errorf("timeline: %w", err)
 		}
@@ -64,7 +69,9 @@ func List(ctx context.Context, db *q.Queries, issueID uuid.UUID, a page.Args) (p
 			items = append(items, Item{Kind: r.Kind, ID: r.ID, At: r.At})
 		}
 	} else {
-		rows, err := db.TimelineBackward(ctx, q.TimelineBackwardParams{IssueID: issueID, BeforeAt: at, BeforeID: id, Lim: int32(w.Limit + 1)})
+		rows, err := db.TimelineBackward(ctx, q.TimelineBackwardParams{
+			IssueID: issueID, BeforeAt: at, BeforeID: id, Lim: int32(w.Limit + 1), Viewer: v.User, SeesAll: v.All,
+		})
 		if err != nil {
 			return page.Result[Item]{}, fmt.Errorf("timeline: %w", err)
 		}

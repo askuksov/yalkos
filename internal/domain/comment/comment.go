@@ -257,7 +257,8 @@ func (s *Service) Delete(ctx context.Context, actor account.User, id uuid.UUID) 
 
 const cursorField = "createdAt"
 
-// List returns the issue's comments, oldest first.
+// List returns the issue's comments, oldest first; none when the context's
+// viewer cannot see the issue's project.
 func (s *Service) List(ctx context.Context, issueID uuid.UUID, a page.Args) (page.Result[Comment], error) {
 	w, err := a.Window()
 	if err != nil {
@@ -280,11 +281,16 @@ func (s *Service) List(ctx context.Context, issueID uuid.UUID, a page.Args) (pag
 		}
 		at, id = &t, &c.ID
 	}
+	v := access.From(ctx)
 	var rows []q.Comment
 	if w.Forward {
-		rows, err = s.q.ListCommentsForward(ctx, q.ListCommentsForwardParams{IssueID: issueID, AfterAt: at, AfterID: id, Lim: int32(w.Limit + 1)})
+		rows, err = s.q.ListCommentsForward(ctx, q.ListCommentsForwardParams{
+			IssueID: issueID, AfterAt: at, AfterID: id, Lim: int32(w.Limit + 1), Viewer: v.User, SeesAll: v.All,
+		})
 	} else {
-		rows, err = s.q.ListCommentsBackward(ctx, q.ListCommentsBackwardParams{IssueID: issueID, BeforeAt: at, BeforeID: id, Lim: int32(w.Limit + 1)})
+		rows, err = s.q.ListCommentsBackward(ctx, q.ListCommentsBackwardParams{
+			IssueID: issueID, BeforeAt: at, BeforeID: id, Lim: int32(w.Limit + 1), Viewer: v.User, SeesAll: v.All,
+		})
 	}
 	if err != nil {
 		return page.Result[Comment]{}, fmt.Errorf("list comments: %w", err)
@@ -299,9 +305,11 @@ func (s *Service) List(ctx context.Context, issueID uuid.UUID, a page.Args) (pag
 	}), nil
 }
 
-// Counts returns the number of comments of each issue (0 for none).
+// Counts returns the number of comments of each issue (0 for none, and for
+// an issue of a project the context's viewer cannot see).
 func (s *Service) Counts(ctx context.Context, issueIDs []uuid.UUID) (map[uuid.UUID]int, error) {
-	rows, err := s.q.CommentCounts(ctx, issueIDs)
+	v := access.From(ctx)
+	rows, err := s.q.CommentCounts(ctx, q.CommentCountsParams{IssueIds: issueIDs, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("comment counts: %w", err)
 	}
@@ -315,9 +323,11 @@ func (s *Service) Counts(ctx context.Context, issueIDs []uuid.UUID) (map[uuid.UU
 	return out, nil
 }
 
-// ByIDs loads comments in the order of ids; missing ones are omitted.
+// ByIDs loads comments in the order of ids; missing ones and those on issues
+// of projects the context's viewer cannot see are omitted.
 func (s *Service) ByIDs(ctx context.Context, ids []uuid.UUID) ([]Comment, error) {
-	rows, err := s.q.ListCommentsByIDs(ctx, ids)
+	v := access.From(ctx)
+	rows, err := s.q.ListCommentsByIDs(ctx, q.ListCommentsByIDsParams{Ids: ids, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("comments by ids: %w", err)
 	}

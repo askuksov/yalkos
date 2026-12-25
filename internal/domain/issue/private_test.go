@@ -427,3 +427,30 @@ func ptrEq(a, b *uuid.UUID) bool {
 	}
 	return *a == *b
 }
+
+// A state of a project the actor cannot see answers like a missing state id;
+// a member of that project still learns it is a state of another project.
+func TestStateOfHiddenProjectReadsAsMissing(t *testing.T) {
+	w := newPrivateWorld(t)
+	ctx := context.Background()
+	o := w.outsider
+	other := w.project(t, "ANO")
+	pState := w.pIssue.StateID
+	missing := uuid.New()
+
+	_, got := w.issues.Create(ctx, o, issue.CreateInput{ProjectID: &w.ylk.ID, StateID: &pState, Title: "t"})
+	_, miss := w.issues.Create(ctx, o, issue.CreateInput{ProjectID: &w.ylk.ID, StateID: &missing, Title: "t"})
+	wantSameError(t, "Create with a P state", got, miss)
+	_, got = w.issues.Update(ctx, o, w.wIssue.ID, issue.Patch{StateID: &pState})
+	_, miss = w.issues.Update(ctx, o, w.wIssue.ID, issue.Patch{StateID: &missing})
+	wantSameError(t, "Update to a P state", got, miss)
+	_, got = w.issues.Move(ctx, o, w.wIssue.ID, other.ID, &pState)
+	_, miss = w.issues.Move(ctx, o, w.wIssue.ID, other.ID, &missing)
+	wantSameError(t, "Move with a P state", got, miss)
+
+	var ie *kit.InputError
+	_, err := w.issues.Update(ctx, w.users.Member, w.wIssue.ID, issue.Patch{StateID: &pState})
+	if !errors.As(err, &ie) || ie.Field != "stateId" || ie.Reason != kit.ReasonWrongProject {
+		t.Errorf("member: Update to a P state = %v, want stateId wrong_project", err)
+	}
+}

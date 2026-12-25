@@ -10,6 +10,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/issue"
+	"github.com/askuksov/yalkos/internal/domain/page"
 	"github.com/askuksov/yalkos/internal/domain/project"
 )
 
@@ -66,9 +67,20 @@ func TestHistoryKeepsDeletedProjectKey(t *testing.T) {
 	if err := e.projects.Delete(ctx, e.users.Owner, a.ID, "AAA"); err != nil {
 		t.Fatal(err)
 	}
-	h := e.history(t, i.ID)
+	// Whether a deleted project was private cannot be told any more: only
+	// the Owner and Admins, who see every project, read its names.
+	r, err := e.audit.List(as(e.users.Owner), i.ID, page.Args{First: ptr(250)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := r.Items
 	if len(h) != 2 {
 		t.Fatalf("history = %+v", h)
+	}
+	for _, n := range e.history(t, i.ID)[1].Names {
+		if n.ID == a.ID && (!n.Hidden || n.Name != "") {
+			t.Errorf("a member reads the deleted project as %+v, want hidden", n)
+		}
 	}
 	// A project is stored by its key, a state by its name.
 	if got := nameOf(h[0], a.ID); got != "AAA" {

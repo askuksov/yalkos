@@ -495,7 +495,7 @@ func (s *Service) emitRemovals(ctx context.Context, ptx pgx.Tx, tx *q.Queries, a
 			return err
 		}
 	}
-	milestones, err := tx.ListProjectMilestones(ctx, id)
+	milestones, err := tx.ListProjectMilestones(ctx, q.ListProjectMilestonesParams{ProjectID: id, SeesAll: true})
 	if err != nil {
 		return fmt.Errorf("list project milestones: %w", err)
 	}
