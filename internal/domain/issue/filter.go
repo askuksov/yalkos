@@ -106,6 +106,9 @@ type Filter struct {
 type where struct {
 	conds []string
 	args  []any
+	// viewer is whose issues are listed: identifiers resolve through the
+	// keys of projects they can see.
+	viewer access.Viewer
 }
 
 func (w *where) arg(v any) string {
@@ -372,6 +375,7 @@ func (w *where) stateType(col string, c *StateTypeCond) {
 // build turns the filter into conditions on issues i, projects p, states st,
 // for issues of projects v can see.
 func (f Filter) build(w *where, v access.Viewer) {
+	w.viewer = v
 	w.conds = append(w.conds, "i.deleted_at IS NULL")
 	w.add("i.project_id IN (SELECT * FROM visible_project_ids(%s::uuid, %s::bool))", v.User, v.All)
 	f.conds(w)
@@ -442,7 +446,7 @@ func (f Filter) selects(w *where) string {
 // group returns f's field conditions as one parenthesized condition, sharing
 // w's placeholder numbering.
 func (f Filter) group(w *where) string {
-	child := where{args: w.args}
+	child := where{args: w.args, viewer: w.viewer}
 	f.conds(&child)
 	w.args = child.args
 	return "(" + child.sql() + ")"
