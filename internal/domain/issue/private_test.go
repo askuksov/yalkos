@@ -454,3 +454,37 @@ func TestStateOfHiddenProjectReadsAsMissing(t *testing.T) {
 		t.Errorf("member: Update to a P state = %v, want stateId wrong_project", err)
 	}
 }
+
+// TestMovedOutIdentifierHidden: an issue moved from a private project into a
+// workspace project is seen by everyone, but its identifiers from the private
+// project (current and former key) resolve and search only for those who see
+// that project.
+func TestMovedOutIdentifierHidden(t *testing.T) {
+	w := newPrivateWorld(t)
+	moved, err := w.issues.Move(context.Background(), w.users.Owner, w.pIssue.ID, w.ylk.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	search := func(s string) issue.Filter { return issue.Filter{Search: &s} }
+	for _, ref := range []string{"PRV-1", "OLD-1"} {
+		if _, err := w.issues.Get(as(w.outsider), ref); !errors.Is(err, kit.ErrNotFound) {
+			t.Errorf("outsider Get(%s) = %v, want not found", ref, err)
+		}
+		if got := listIDs(as(w.outsider), t, w.issues, search(ref)); slices.Contains(got, moved.ID) {
+			t.Errorf("outsider search %s finds the moved issue", ref)
+		}
+		for name, u := range map[string]account.User{"member": w.users.Member, "admin": w.users.Admin} {
+			got, err := w.issues.Get(as(u), ref)
+			if err != nil || got.ID != moved.ID {
+				t.Errorf("%s Get(%s) = %v, %v; want the moved issue", name, ref, got.ID, err)
+			}
+			if ids := listIDs(as(u), t, w.issues, search(ref)); !slices.Contains(ids, moved.ID) {
+				t.Errorf("%s search %s = %v, want the moved issue", name, ref, ids)
+			}
+		}
+	}
+	// Its identifier in the workspace project resolves for everyone.
+	if got, err := w.issues.Get(as(w.outsider), moved.Identifier); err != nil || got.ID != moved.ID {
+		t.Errorf("outsider Get(%s) = %v, %v", moved.Identifier, got.ID, err)
+	}
+}
