@@ -89,6 +89,26 @@ describe('command palette', () => {
     expect(await within(dialog).findByRole('option', { name: 'YLK-1 and its sub-issues will get new identifiers in WEB.' })).toBeInTheDocument()
   })
 
+  it('marks private projects in Go to and Move to project', async () => {
+    serve(
+      handlers({
+        ...signedInAs(owner, [project(), project({ id: 'p2', key: 'SEC', name: 'Secret', visibility: 'PRIVATE' })]),
+        IssuePage: () => ({ issue: pageIssue(1) }),
+        PaletteChildCount: () => ({ issue: { id: 'i1', children: { totalCount: 0 } } }),
+      }),
+    )
+    renderAt('/issue/YLK-1')
+    await screen.findByRole('complementary', { name: 'Properties' })
+    modK()
+    const dialog = await screen.findByRole('dialog', { name: 'Command palette' })
+    const goTo = within(dialog).getByRole('option', { name: 'Private project Secret' })
+    expect(within(goTo).getByRole('img', { name: 'Private project' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('option', { name: 'Yalkos' })).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('option', { name: 'Move to project…' }))
+    const target = await within(dialog).findByRole('option', { name: /Secret/ })
+    expect(within(target).getByRole('img', { name: 'Private project' })).toBeInTheDocument()
+  })
+
   it('Enter in the due date field sets the date instead of removing it', async () => {
     serve(handlers({ IssuePage: () => ({ issue: pageIssue(1, { dueDate: '2026-11-01' }) }), UpdateIssue: () => ({ updateIssue: pageIssue(1) }) }))
     renderAt('/issue/YLK-1')

@@ -12,6 +12,7 @@ import { usePalette } from '../features/command/palette'
 import { useInboxCount } from '../features/inbox/inbox'
 import { useCreateIssue } from '../features/issues/createIssue'
 import { ProjectIcon } from '../features/projects/ProjectIcon'
+import { ProjectName } from '../features/projects/ProjectName'
 import { compareNames } from '../i18n'
 import { shortcutLabel } from '../lib/hotkeys'
 import { ConnectionNote } from '../live/ConnectionNote'
@@ -75,7 +76,9 @@ export function Sidebar() {
                 </button>
                 <NavLink to={base} end className={s.navLink} style={{ flex: 1 }}>
                   <ProjectIcon project={p} />
-                  <span className={s.navLabel}>{p.name}</span>
+                  <span className={s.navLabel}>
+                    <ProjectName project={p} />
+                  </span>
                   <span className={s.projectKey}>{p.key}</span>
                 </NavLink>
               </div>
@@ -87,7 +90,8 @@ export function Sidebar() {
                   <NavLink to={`${base}/milestones`} className={s.navLink}>
                     {t('nav.projectMilestones')}
                   </NavLink>
-                  {isAdmin && (
+                  {/* Members of a private project add others in its settings. */}
+                  {(isAdmin || p.visibility === 'PRIVATE') && (
                     <NavLink to={`${base}/settings`} className={s.navLink}>
                       {t('nav.projectSettings')}
                     </NavLink>

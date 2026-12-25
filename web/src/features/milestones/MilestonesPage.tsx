@@ -3,7 +3,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { GripVertical, Plus } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import as from '../../app/app.module.css'
@@ -17,6 +17,7 @@ import { Avatar } from '../../ui/Avatar'
 import { Button } from '../../ui/Button'
 import { Dialog } from '../../ui/Dialog'
 import { MarkdownEditor } from '../markdown/MarkdownEditor'
+import { ProjectName } from '../projects/ProjectName'
 import { MilestoneProgress } from './MilestoneProgress'
 import s from './milestones.module.css'
 import { MilestoneStatus } from './MilestoneStatus'
@@ -46,7 +47,10 @@ export function MilestonesPage() {
   }, [sp, setSp, wantsNew])
   return (
     <>
-      <PageHeader title={t('milestones.title', { name: project.name })}>
+      <PageHeader
+        title={t('milestones.title', { name: project.name })}
+        heading={<Trans t={t} i18nKey="milestones.heading" values={{ name: project.name }} components={{ name: <ProjectName project={project} /> }} />}
+      >
         {!archived && (
           <Button size="sm" variant="primary" icon={<Plus size={14} aria-hidden />} onClick={() => setCreating(true)}>
             {t('milestones.new')}
