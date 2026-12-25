@@ -280,11 +280,13 @@ func (q *Queries) GetIssue(ctx context.Context, arg GetIssueParams) (GetIssueRow
 const getIssueByIdentifier = `-- name: GetIssueByIdentifier :one
 SELECT issues.id, issues.project_id, issues.number, issues.title, issues.description, issues.state_id, issues.priority, issues.assignee_id, issues.creator_id, issues.parent_id, issues.due_date, issues.sort_order, issues.created_at, issues.updated_at, issues.completed_at, issues.canceled_at, issues.deleted_at, issues.milestone_id, p.key AS project_key
 FROM project_keys k
+JOIN projects kp ON kp.id = k.project_id
 JOIN issue_numbers n ON n.project_id = k.project_id AND n.number = $1
 JOIN issues ON issues.id = n.issue_id
 JOIN projects p ON p.id = issues.project_id
 WHERE k.key = $2 AND issues.deleted_at IS NULL
   AND can_see_project(p.id, p.visibility, $3::uuid, $4::bool)
+  AND can_see_project(kp.id, kp.visibility, $3::uuid, $4::bool)
 `
 
 type GetIssueByIdentifierParams struct {
@@ -300,7 +302,8 @@ type GetIssueByIdentifierRow struct {
 }
 
 // KEY-N through every key and number the issue has had; no row when the
-// viewer cannot see the issue's project.
+// viewer cannot see the issue's project, or the project the key belongs to
+// (an issue moved out of a private project keeps its old identifier hidden).
 func (q *Queries) GetIssueByIdentifier(ctx context.Context, arg GetIssueByIdentifierParams) (GetIssueByIdentifierRow, error) {
 	row := q.db.QueryRow(ctx, getIssueByIdentifier,
 		arg.Number,

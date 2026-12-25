@@ -30,7 +30,9 @@ func searchQuery(s string) (string, bool) {
 }
 
 // search adds the full-text condition; an input that is exactly an identifier
-// (KEY-N, former keys and numbers too) also matches that issue.
+// (KEY-N, former keys and numbers too) also matches that issue, when the
+// viewer can see the project the key belongs to: an issue moved out of a
+// private project does not answer to the identifier it had there.
 func (w *where) search(s string) {
 	s = strings.TrimSpace(s)
 	var conds []string
@@ -40,7 +42,8 @@ func (w *where) search(s string) {
 	if m := identifierRe.FindStringSubmatch(s); m != nil {
 		if n, err := strconv.ParseInt(m[2], 10, 32); err == nil {
 			conds = append(conds, "i.id IN (SELECT n.issue_id FROM project_keys k JOIN issue_numbers n ON n.project_id = k.project_id"+
-				" WHERE k.key = "+w.arg(strings.ToUpper(m[1]))+" AND n.number = "+w.arg(int32(n))+")")
+				" WHERE k.key = "+w.arg(strings.ToUpper(m[1]))+" AND n.number = "+w.arg(int32(n))+
+				" AND k.project_id IN (SELECT * FROM visible_project_ids("+w.arg(w.viewer.User)+"::uuid, "+w.arg(w.viewer.All)+"::bool)))")
 		}
 	}
 	if len(conds) > 0 {

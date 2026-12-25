@@ -24,14 +24,17 @@ FOR UPDATE OF issues;
 
 -- name: GetIssueByIdentifier :one
 -- KEY-N through every key and number the issue has had; no row when the
--- viewer cannot see the issue's project.
+-- viewer cannot see the issue's project, or the project the key belongs to
+-- (an issue moved out of a private project keeps its old identifier hidden).
 SELECT sqlc.embed(issues), p.key AS project_key
 FROM project_keys k
+JOIN projects kp ON kp.id = k.project_id
 JOIN issue_numbers n ON n.project_id = k.project_id AND n.number = @number
 JOIN issues ON issues.id = n.issue_id
 JOIN projects p ON p.id = issues.project_id
 WHERE k.key = @key AND issues.deleted_at IS NULL
-  AND can_see_project(p.id, p.visibility, @viewer::uuid, @sees_all::bool);
+  AND can_see_project(p.id, p.visibility, @viewer::uuid, @sees_all::bool)
+  AND can_see_project(kp.id, kp.visibility, @viewer::uuid, @sees_all::bool);
 
 -- name: ListIssuesByIDs :many
 -- Issues of projects the viewer cannot see are left out.
