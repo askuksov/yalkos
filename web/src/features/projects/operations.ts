@@ -3,7 +3,7 @@ import { graphql } from '../../gql'
 export const BrowseProjectsQuery = graphql(`
   query BrowseProjects($includeArchived: Boolean) {
     projects(includeArchived: $includeArchived, first: 100) {
-      nodes { id key name description icon color archivedAt isMember members { id } }
+      nodes { id key name description icon color archivedAt isMember visibility members { id } }
     }
   }
 `)
@@ -16,7 +16,14 @@ export const CreateProjectMutation = graphql(`
 
 export const UpdateProjectMutation = graphql(`
   mutation UpdateProject($id: ID!, $input: UpdateProjectInput!) {
-    updateProject(id: $id, input: $input) { id key name description icon color }
+    updateProject(id: $id, input: $input) { id key name description icon color visibility }
+  }
+`)
+
+// What turning the project to a visibility takes away; Owners and Admins only.
+export const ProjectAccessImpactQuery = graphql(`
+  query ProjectAccessImpact($id: String!, $visibility: ProjectVisibility!) {
+    project(id: $id) { id accessImpact(visibility: $visibility) { usersLosingAccess issuesUnassigned } }
   }
 `)
 

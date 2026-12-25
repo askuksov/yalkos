@@ -4,12 +4,15 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
 import { errorMessage, GraphQLRequestError, request } from '../../api/client'
+import { useIsAdmin } from '../../api/hooks'
+import type { ProjectVisibility } from '../../gql/graphql'
 import { Button } from '../../ui/Button'
 import { Dialog } from '../../ui/Dialog'
 import { keyPattern, normalizeKey, suggestKey } from './keySuggest'
 import { CreateProjectMutation } from './operations'
 import s from './projects.module.css'
 import { useInvalidateProjects } from './useInvalidateProjects'
+import { VisibilityChoice } from './VisibilitySetting'
 
 type Props = { open: boolean; onClose: () => void; takenKeys: Set<string> }
 
@@ -26,16 +29,21 @@ function CreateForm({ onClose, takenKeys }: Omit<Props, 'open'>) {
   const { t } = useTranslation(['projects', 'common'])
   const navigate = useNavigate()
   const invalidate = useInvalidateProjects()
-  const ids = { name: useId(), key: useId(), desc: useId(), keyHint: useId() }
+  const isAdmin = useIsAdmin()
+  const ids = { name: useId(), key: useId(), desc: useId(), keyHint: useId(), visibility: useId() }
   const [name, setName] = useState('')
   const [key, setKey] = useState('')
   const [keyEdited, setKeyEdited] = useState(false)
   const [description, setDescription] = useState('')
+  const [visibility, setVisibility] = useState<ProjectVisibility>('WORKSPACE')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const shownKey = keyEdited ? key : suggestKey(name, takenKeys)
   const keyOk = keyPattern.test(shownKey)
   const create = useMutation({
-    mutationFn: () => request(CreateProjectMutation, { input: { name, key: shownKey, ...(description.trim() ? { description } : {}) } }),
+    mutationFn: () =>
+      request(CreateProjectMutation, {
+        input: { name, key: shownKey, ...(description.trim() ? { description } : {}), ...(visibility === 'PRIVATE' ? { visibility } : {}) },
+      }),
     onSuccess: (d) => {
       void invalidate()
       onClose()
@@ -78,6 +86,12 @@ function CreateForm({ onClose, takenKeys }: Omit<Props, 'open'>) {
         </div>
         <label htmlFor={ids.desc}>{t('create.description')}</label>
         <textarea id={ids.desc} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+        {isAdmin && (
+          <>
+            <span id={ids.visibility}>{t('visibility.label')}</span>
+            <VisibilityChoice value={visibility} onChange={setVisibility} labelledBy={ids.visibility} />
+          </>
+        )}
       </div>
       {errors.form && <p role="alert" className={s.error}>{errors.form}</p>}
       <div className={s.actions}>

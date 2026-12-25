@@ -129,7 +129,7 @@ export const SendTestEmailMutation = graphql(`
 export const ProjectsQuery = graphql(`
   query Projects($includeArchived: Boolean) {
     projects(includeArchived: $includeArchived, first: 250) {
-      nodes { id key name icon color archivedAt isMember }
+      nodes { id key name icon color archivedAt isMember visibility }
     }
   }
 `)
@@ -137,7 +137,7 @@ export const ProjectsQuery = graphql(`
 export const ProjectQuery = graphql(`
   query Project($id: String!) {
     project(id: $id) {
-      id key name description icon color archivedAt isMember
+      id key name description icon color archivedAt isMember visibility
       states { id name type color position isDefault }
       members { id name }
     }

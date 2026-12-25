@@ -13,7 +13,7 @@ export const states = [
 
 export function project(over: Record<string, unknown> = {}) {
   return {
-    id: 'p1', key: 'YLK', name: 'Yalkos', description: '', icon: null, color: null, archivedAt: null, isMember: true,
+    id: 'p1', key: 'YLK', name: 'Yalkos', description: '', icon: null, color: null, archivedAt: null, isMember: true, visibility: 'WORKSPACE',
     states, members: [{ id: owner.id, name: owner.name }, { id: member.id, name: member.name }],
     ...over,
   }
