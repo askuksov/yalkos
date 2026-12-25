@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
@@ -76,6 +77,8 @@ func wait(oldest, newest, now time.Time) time.Duration {
 // snoozes the job while the notifications are not quiet yet; endBatch then
 // decides whether the job is done.
 func (s *Service) runBatch(ctx context.Context, job *river.Job[BatchArgs]) error {
+	// Jobs act for the workspace; each recipient is checked on its own.
+	ctx = access.WithViewer(ctx, access.System)
 	user := job.Args.UserID
 	var snooze time.Duration
 	err := kit.InTxWith(ctx, s.pool, s.q, func(tx pgx.Tx, db *q.Queries) error {

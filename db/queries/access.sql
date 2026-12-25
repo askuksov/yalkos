@@ -22,3 +22,16 @@ WHERE p.visibility = 'private';
 
 -- name: AdminUserIDs :many
 SELECT id FROM users WHERE role IN ('owner', 'admin');
+
+-- name: UnassignHidden :many
+-- Clears the assignee of live issues of the given projects (only issue_ids,
+-- unless all_issues) when the assignee cannot see the issue's project. Each
+-- row names the issue and the assignee it had.
+UPDATE issues i SET assignee_id = NULL, updated_at = @now
+FROM projects p, users u
+WHERE p.id = i.project_id AND u.id = i.assignee_id
+  AND i.project_id = ANY(@project_ids::uuid[])
+  AND (@all_issues::bool OR i.id = ANY(@issue_ids::uuid[]))
+  AND i.deleted_at IS NULL
+  AND NOT can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
+RETURNING i.id AS issue_id, i.project_id, u.id AS user_id;

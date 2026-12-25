@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
 
@@ -22,6 +23,8 @@ const dateLayout = "2006-01-02"
 // date is today in UTC. Each issue is handled in its own transaction, so a
 // failure leaves the others done and the failed one to the next check.
 func (s *Service) CheckDue(ctx context.Context) error {
+	// Jobs act for the workspace; each recipient is checked on its own.
+	ctx = access.WithViewer(ctx, access.System)
 	now := s.opts.Now().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	issues, err := s.q.DueIssues(ctx, today)

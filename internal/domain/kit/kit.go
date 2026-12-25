@@ -69,6 +69,9 @@ const (
 	ReasonMismatch      Reason = "mismatch"
 	ReasonTooMany       Reason = "too_many"
 	ReasonTooLarge      Reason = "too_large"
+	// ReasonNotMember: the user cannot see the private project (not a member
+	// and not an Admin).
+	ReasonNotMember Reason = "not_member"
 )
 
 // InputError reports an invalid input field. Msg is an English fallback;

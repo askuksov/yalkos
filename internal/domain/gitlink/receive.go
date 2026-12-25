@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/githost"
 	"github.com/askuksov/yalkos/internal/store/q"
@@ -74,6 +75,8 @@ func cleanText(v string, limit int) string {
 // verified event of a handled type is queued; the request is answered before
 // it is processed.
 func (s *Service) Receive(ctx context.Context, connID uuid.UUID, h http.Header, body []byte) (ReceiveResult, error) {
+	// A git host acts for the workspace: it sees every project.
+	ctx = access.WithViewer(ctx, access.System)
 	var res ReceiveResult
 	// The hourly note is spent only by a transaction that commits: a token
 	// taken by an attempt that rolled back is given back.

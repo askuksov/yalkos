@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/githost"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
@@ -33,6 +34,8 @@ const (
 // process applies a received event in one transaction. Whatever goes wrong
 // marks the event failed with the reason; nothing is retried by itself.
 func (s *Service) process(ctx context.Context, id uuid.UUID) error {
+	// Mentions resolve in every project, as the workspace.
+	ctx = access.WithViewer(ctx, access.System)
 	err := s.inTx(ctx, func(tx *q.Queries) error { return s.apply(ctx, tx, id) })
 	if err == nil {
 		return nil
@@ -289,7 +292,8 @@ func (a applier) link(ctx context.Context, t target, ms []Mention) error {
 		switch m.Kind {
 		case MentionIssue:
 			var row q.GetIssueByIdentifierRow
-			row, err = a.tx.GetIssueByIdentifier(ctx, q.GetIssueByIdentifierParams{Key: m.Key, Number: int32(m.Number)})
+			// Git events act for the workspace: issues of every project resolve.
+			row, err = a.tx.GetIssueByIdentifier(ctx, q.GetIssueByIdentifierParams{Key: m.Key, Number: int32(m.Number), SeesAll: true})
 			p.IssueID = &row.Issue.ID
 		case MentionComment:
 			var id uuid.UUID

@@ -139,7 +139,7 @@ func TestCreatedEventsMatchNativeCreate(t *testing.T) {
 		MilestoneID: &m.ID, LabelIDs: labelIDs, DueDate: &due,
 	})
 	must(err)
-	iRow, err := db.GetIssue(ctx, i.ID)
+	iRow, err := db.GetIssue(ctx, q.GetIssueParams{ID: i.ID})
 	must(err)
 	storedCreate(t, pool, i.ID).sameAs(t, "issue", issue.CreatedEvent(iRow.Issue, p.Key, i.LabelIDs, actor))
 

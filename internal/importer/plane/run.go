@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/askuksov/yalkos/internal/blob"
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/store/q"
@@ -59,6 +60,8 @@ type RunOptions struct {
 // with one live reset, so open browsers reload instead of getting an event
 // per row; a reset that fails is logged and does not fail the run.
 func Run(ctx context.Context, opts RunOptions) (*Report, error) {
+	// The import acts for the workspace: it sees every project.
+	ctx = access.WithViewer(ctx, access.System)
 	now := opts.Now
 	if now == nil {
 		now = time.Now

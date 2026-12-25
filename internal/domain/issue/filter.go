@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/project"
 )
 
@@ -368,9 +369,11 @@ func (w *where) stateType(col string, c *StateTypeCond) {
 	}
 }
 
-// build turns the filter into conditions on issues i, projects p, states st.
-func (f Filter) build(w *where) {
+// build turns the filter into conditions on issues i, projects p, states st,
+// for issues of projects v can see.
+func (f Filter) build(w *where, v access.Viewer) {
 	w.conds = append(w.conds, "i.deleted_at IS NULL")
+	w.add("i.project_id IN (SELECT * FROM visible_project_ids(%s::uuid, %s::bool))", v.User, v.All)
 	f.conds(w)
 	switch {
 	case f.IncludeArchived || f.selectsAll():

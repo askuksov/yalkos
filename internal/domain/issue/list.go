@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/page"
 	"github.com/askuksov/yalkos/internal/store/q"
@@ -132,10 +133,11 @@ const issueColumns = `i.id, i.project_id, i.number, i.title, i.description, i.st
 	i.assignee_id, i.creator_id, i.parent_id, i.due_date, i.sort_order, i.created_at, i.updated_at,
 	i.completed_at, i.canceled_at, i.deleted_at, i.milestone_id, p.key`
 
-// Count returns the number of live issues matching f.
+// Count returns the number of live issues matching f, in projects the
+// context's viewer can see.
 func (s *Service) Count(ctx context.Context, f Filter) (int, error) {
 	var wh where
-	f.build(&wh)
+	f.build(&wh, access.From(ctx))
 	sql := `SELECT count(*) FROM issues i JOIN projects p ON p.id = i.project_id JOIN states st ON st.id = i.state_id WHERE ` + wh.sql()
 	var n int
 	if err := s.pool.QueryRow(ctx, sql, wh.args...).Scan(&n); err != nil {
@@ -249,14 +251,15 @@ func scanListed(r pgx.CollectableRow, lead ...any) (listedIssue, error) {
 	return listedIssue{issue: toIssue(i, projectKey), key: k}, err
 }
 
-// List returns live issues matching f in order o, one Relay page at a time.
+// List returns live issues matching f in order o, one Relay page at a time,
+// in projects the context's viewer can see.
 func (s *Service) List(ctx context.Context, f Filter, o Order, a page.Args) (page.Result[Issue], error) {
 	p, err := planList(o, a)
 	if err != nil {
 		return page.Result[Issue]{}, err
 	}
 	var wh where
-	f.build(&wh)
+	f.build(&wh, access.From(ctx))
 	p.cursorCond(&wh)
 	rows, err := s.pool.Query(ctx, p.selectSQL(&wh), wh.args...)
 	if err != nil {
@@ -272,7 +275,8 @@ func (s *Service) List(ctx context.Context, f Filter, o Order, a page.Args) (pag
 // ChildrenOf returns one page of the live sub-issues of each parent (archived
 // projects included), as List does for a Parent filter, in one statement: the
 // order, the page size and the cursor apply to each parent on its own. Every
-// given parent has an entry, empty when it has no sub-issues.
+// given parent has an entry, empty when it has no sub-issues (or none in a
+// project the context's viewer can see).
 func (s *Service) ChildrenOf(ctx context.Context, parents []uuid.UUID, o Order, a page.Args) (map[uuid.UUID]page.Result[Issue], error) {
 	p, err := planList(o, a)
 	if err != nil {
@@ -281,7 +285,7 @@ func (s *Service) ChildrenOf(ctx context.Context, parents []uuid.UUID, o Order, 
 	ids := kit.Distinct(parents)
 	var wh where
 	parentsArg := wh.arg(ids)
-	Filter{IncludeArchived: true}.build(&wh)
+	Filter{IncludeArchived: true}.build(&wh, access.From(ctx))
 	wh.conds = append(wh.conds, "i.parent_id = par.id")
 	p.cursorCond(&wh)
 	sql := fmt.Sprintf("SELECT par.id, x.* FROM unnest(%s::uuid[]) AS par (id) CROSS JOIN LATERAL (%s) x", parentsArg, p.selectSQL(&wh))
@@ -314,9 +318,11 @@ func (s *Service) ChildrenOf(ctx context.Context, parents []uuid.UUID, o Order, 
 }
 
 // CountByProjects counts live issues per project (archived projects
-// included); projects without issues are absent from the map.
+// included); projects without issues, and those the context's viewer cannot
+// see, are absent from the map.
 func (s *Service) CountByProjects(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error) {
-	rows, err := s.q.CountIssuesByProjects(ctx, ids)
+	v := access.From(ctx)
+	rows, err := s.q.CountIssuesByProjects(ctx, q.CountIssuesByProjectsParams{Ids: ids, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("count issues by projects: %w", err)
 	}
@@ -327,10 +333,11 @@ func (s *Service) CountByProjects(ctx context.Context, ids []uuid.UUID) (map[uui
 	return out, nil
 }
 
-// CountByCreators counts live issues per creator; users without issues are
-// absent from the map.
+// CountByCreators counts live issues per creator in projects the context's
+// viewer can see; users without such issues are absent from the map.
 func (s *Service) CountByCreators(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int, error) {
-	rows, err := s.q.CountIssuesByCreators(ctx, ids)
+	v := access.From(ctx)
+	rows, err := s.q.CountIssuesByCreators(ctx, q.CountIssuesByCreatorsParams{Ids: ids, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("count issues by creators: %w", err)
 	}

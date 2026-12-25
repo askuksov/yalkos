@@ -22,7 +22,9 @@ import (
 // Move moves an issue with all its live descendants to another project. Each
 // moved issue gets the target's next number; old identifiers keep resolving.
 // stateID (a target state) applies to the moved issue only; otherwise, and
-// always for descendants, the state maps by name, then by type.
+// always for descendants, the state maps by name, then by type. A moved issue
+// whose assignee cannot see the target loses the assignee; the assignee's
+// subscription stays.
 func (s *Service) Move(ctx context.Context, actor account.User, id, toProject uuid.UUID, stateID *uuid.UUID) (Issue, error) {
 	var out Issue
 	err := s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
@@ -51,6 +53,7 @@ func (s *Service) Move(ctx context.Context, actor account.User, id, toProject uu
 		// History entries of the whole subtree are written at the end, in one
 		// names lookup and one insert.
 		events := make([]audit.Event, 0, len(ids))
+		changes := make([]event.Change, 0, len(ids))
 		for n, issueID := range ids {
 			row, err := tx.GetIssueForUpdate(ctx, issueID)
 			if err != nil {
@@ -86,20 +89,45 @@ func (s *Service) Move(ctx context.Context, actor account.User, id, toProject uu
 				return fmt.Errorf("move issue: %w", err)
 			}
 			after := toIssue(moved, target.Key)
-			changes := audit.Diff(snapshot(before), snapshot(after))
-			events = append(events, issueEvent(actor, after, "update", changes, now))
-			if err := s.emit(ctx, ptx, event.Change{
+			diff := audit.Diff(snapshot(before), snapshot(after))
+			events = append(events, issueEvent(actor, after, "update", diff, now))
+			changes = append(changes, event.Change{
 				Resource: event.Issue, Action: event.Update, EntityID: issueID,
 				ProjectIDs: []uuid.UUID{before.ProjectID, toProject}, ActorID: actor.ID, At: now,
-				Diff: changes, PrevUpdatedAt: before.UpdatedAt,
-			}); err != nil {
-				return err
-			}
+				Diff: diff, PrevUpdatedAt: before.UpdatedAt,
+			})
 			if n == 0 {
 				out = after
 			}
 		}
-		return audit.RecordMany(ctx, tx, events)
+		if err := audit.RecordMany(ctx, tx, events); err != nil {
+			return err
+		}
+		// The unassignment has its own history entry; the change reported
+		// for each moved issue carries both.
+		unassigned, err := access.UnassignHidden(ctx, tx, []uuid.UUID{toProject}, ids, &actor.ID, now)
+		if err != nil {
+			return err
+		}
+		lost := make(map[uuid.UUID]uuid.UUID, len(unassigned))
+		for _, u := range unassigned {
+			lost[u.IssueID] = u.UserID
+		}
+		if _, ok := lost[out.ID]; ok {
+			out.AssigneeID = nil
+		}
+		for _, c := range changes {
+			if user, ok := lost[c.EntityID]; ok {
+				if c.Diff == nil {
+					c.Diff = map[string]audit.Change{}
+				}
+				c.Diff["assigneeId"] = audit.Change{From: user, To: nil}
+			}
+			if err := s.emit(ctx, ptx, c); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return Issue{}, err
@@ -110,9 +138,10 @@ func (s *Service) Move(ctx context.Context, actor account.User, id, toProject uu
 // lockForMove locks source and target projects in UUID order (no deadlock
 // between opposite moves), then the issue row. Both projects must be writable.
 // An issue moved meanwhile starts the transaction over (errMovedMeanwhile).
-// Both projects must be ones v can see.
+// Both projects must be ones v can see: an issue of a hidden project is not
+// found, a hidden target reads as a missing projectId.
 func (s *Service) lockForMove(ctx context.Context, tx *q.Queries, v access.Viewer, id, toProject uuid.UUID) (q.Issue, q.Project, error) {
-	row, err := tx.GetIssue(ctx, id)
+	row, err := getIssue(ctx, tx, v, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return q.Issue{}, q.Project{}, errNotFound
 	}
@@ -129,6 +158,15 @@ func (s *Service) lockForMove(ctx context.Context, tx *q.Queries, v access.Viewe
 	}
 	var target q.Project
 	for _, pid := range ids {
+		if pid == source {
+			// Seen just now; it can only have turned hidden meanwhile.
+			if _, err := s.projects.LockWritable(ctx, tx, v, pid); errors.Is(err, kit.ErrNotFound) {
+				return q.Issue{}, q.Project{}, errNotFound
+			} else if err != nil {
+				return q.Issue{}, q.Project{}, err
+			}
+			continue
+		}
 		p, err := s.lockProject(ctx, tx, v, pid)
 		if err != nil {
 			return q.Issue{}, q.Project{}, err
