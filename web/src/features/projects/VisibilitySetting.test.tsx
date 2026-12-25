@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { conn, member, owner, project, signedInAs } from '../../test/fixtures'
 import { renderAt } from '../../test/render'
-import { callsOf, mocked, serve } from '../../test/serve'
+import { callsOf, deferred, mocked, serve } from '../../test/serve'
 
 vi.mock('../../api/client', async (orig) => {
   const actual = await orig<typeof import('../../api/client')>()
@@ -51,6 +51,24 @@ describe('project visibility', () => {
     expect(
       await within(dialog).findByText("1 workspace member who isn't in this project will lose access · 1 issue will be unassigned."),
     ).toBeInTheDocument()
+  })
+
+  it('asks for fresh counts on every opening, also while an earlier request still runs', async () => {
+    const answers = [deferred<unknown>(), deferred<unknown>()]
+    serve({ ...signedInAs(owner), ProjectAccessImpact: () => answers[callsOf('ProjectAccessImpact').length - 1].promise })
+    renderAt('/p/YLK/settings')
+    await userEvent.click(await screen.findByRole('radio', { name: 'Private' }))
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Make project private' })).getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'Private' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Make project private' })
+    await waitFor(() => expect(callsOf('ProjectAccessImpact')).toHaveLength(2))
+    expect(within(dialog).getByRole('button', { name: 'Make private' })).toBeDisabled()
+    answers[0].resolve(impact(3, 12)())
+    answers[1].resolve(impact(1, 1)())
+    expect(
+      await within(dialog).findByText("1 workspace member who isn't in this project will lose access · 1 issue will be unassigned."),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Make private' })).toBeEnabled()
   })
 
   it('cancel keeps the visibility', async () => {

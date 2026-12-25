@@ -57,18 +57,25 @@ function usersWhoSee<U extends WorkspaceUser>(users: U[], project: { visibility:
 
 /**
  * Workspace users who can see the project (UUID or key), for assignee and
- * mention pickers; undefined while loading (for a private project, until its
- * members load).
+ * mention pickers; undefined while loading. A project missing from the loaded
+ * list is looked up by itself, never taken for a workspace one. When its
+ * visibility or members cannot be loaded, only Owners, Admins and the viewer
+ * are offered: they can see it either way.
  */
 export function useProjectUsers(projectId: string | null | undefined) {
   const users = useMembers().data
-  const projects = useProjects({ includeArchived: true }).data
-  const listed = projectId ? projects?.find((p) => p.id === projectId || p.key === projectId) : undefined
-  const isPrivate = listed?.visibility === 'PRIVATE'
-  // By key: the cache entry project pages already hold.
-  const detail = useProject(isPrivate ? listed.key : undefined).data
-  if (!users || (projectId && !projects)) return undefined
-  if (!isPrivate) return users
-  if (!detail) return undefined
-  return usersWhoSee(users, detail)
+  const viewerId = useViewer().data?.id
+  const projects = useProjects({ includeArchived: true })
+  const listed = projectId ? projects.data?.find((p) => p.id === projectId || p.key === projectId) : undefined
+  // Listed and private: by key, the cache entry project pages already hold.
+  // Not listed (or no list): by the given ref.
+  let lookup: string | undefined
+  if (listed) lookup = listed.visibility === 'PRIVATE' ? listed.key : undefined
+  else if (projectId && !projects.isPending) lookup = projectId
+  const detail = useProject(lookup)
+  if (!users) return undefined
+  if (!projectId || (listed && listed.visibility !== 'PRIVATE')) return users
+  if (detail.data) return usersWhoSee(users, detail.data)
+  if (detail.isError || detail.data === null) return users.filter((u) => u.role === 'OWNER' || u.role === 'ADMIN' || u.id === viewerId)
+  return undefined
 }
