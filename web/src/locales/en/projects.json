@@ -34,6 +34,22 @@
     "save": "Save",
     "saved": "Saved"
   },
+  "visibility": {
+    "label": "Visibility",
+    "workspace": "Workspace",
+    "workspaceHint": "Everyone in the workspace can see and join",
+    "private": "Private",
+    "privateHint": "Only project members, Owners and Admins",
+    "toPrivateTitle": "Make project private",
+    "toPrivateBody_one": "{{count}} workspace member who isn't in this project will lose access · $t(projects:visibility.issuesUnassigned, {\"count\": {{issues}} })",
+    "toPrivateBody_other": "{{count}} workspace members who aren't in this project will lose access · $t(projects:visibility.issuesUnassigned, {\"count\": {{issues}} })",
+    "issuesUnassigned_one": "{{count}} issue will be unassigned.",
+    "issuesUnassigned_other": "{{count}} issues will be unassigned.",
+    "toPrivateConfirm": "Make private",
+    "toWorkspaceTitle": "Make project visible",
+    "toWorkspaceBody": "Everyone in the workspace will see this project and its issues.",
+    "toWorkspaceConfirm": "Make visible"
+  },
   "states": {
     "title": "States",
     "name": "Name of {{name}}",

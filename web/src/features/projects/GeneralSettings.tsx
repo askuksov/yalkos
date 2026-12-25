@@ -14,8 +14,9 @@ import { keyPattern, normalizeKey } from './keySuggest'
 import { UpdateProjectMutation } from './operations'
 import s from './projects.module.css'
 import { useInvalidateProjects } from './useInvalidateProjects'
+import { VisibilitySetting } from './VisibilitySetting'
 
-/** Name, key, description, icon, color; a key change moves to the new URL. */
+/** Name, key, description, icon, color, visibility; a key change moves to the new URL. */
 export function GeneralSettings({ project, readOnly }: { project: CurrentProject; readOnly: boolean }) {
   const { t } = useTranslation(['projects', 'common'])
   const navigate = useNavigate()
@@ -91,6 +92,10 @@ export function GeneralSettings({ project, readOnly }: { project: CurrentProject
           </div>
         )}
       </form>
+      {/* Outside the form: a visibility change is confirmed and saved on its own, not with Save. */}
+      <div className={s.form}>
+        <VisibilitySetting project={project} readOnly={readOnly} />
+      </div>
     </section>
   )
 }

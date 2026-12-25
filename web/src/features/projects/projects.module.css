@@ -77,6 +77,9 @@
   inline-size: 100%;
   margin: 0;
 }
+.form input[type='radio'] {
+  inline-size: auto;
+}
 .field {
   display: flex;
   flex-direction: column;
@@ -89,6 +92,15 @@
 }
 .hint {
   color: var(--fg-muted);
+}
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+/* Under the choice's text, past the radio. */
+.choiceHint {
+  padding-inline-start: 20px;
 }
 .actions {
   display: flex;
