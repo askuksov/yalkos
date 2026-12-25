@@ -508,26 +508,37 @@ const matchWebhooks = `-- name: MatchWebhooks :many
 SELECT id, workspace_id, name, url, secret, project_id, resources, enabled, disabled_reason, disabled_at, created_by, created_at, updated_at FROM webhooks
 WHERE enabled
   AND $1::text = ANY (resources)
-  AND (project_id IS NULL OR $2::boolean OR project_id = ANY ($3::uuid[]))
+  AND ($2::boolean
+       OR (NOT $3::boolean AND (project_id IS NULL OR project_id = ANY ($4::uuid[])))
+       OR project_id = ($4::uuid[])[cardinality($4::uuid[])])
 ORDER BY created_at, id
 FOR KEY SHARE
 `
 
 type MatchWebhooksParams struct {
-	Resource   string
-	AnyScope   bool
-	ProjectIds []uuid.UUID
+	Resource     string
+	AnyScope     bool
+	ScopePrivate bool
+	ProjectIds   []uuid.UUID
 }
 
 // Enabled webhooks subscribed to the resource whose scope covers the event:
 // all projects, one of the given projects, or any scope (workspace-wide events).
+// When the event's resulting project (the last of the given ones) is private,
+// scope_private is set and only webhooks scoped to that project match: a
+// workspace-wide webhook, or one of the project a move left, must not see it.
 // FOR KEY SHARE, the lock the delivery insert's foreign key takes anyway, makes
 // the match wait for a deletion in progress and then skip the deleted webhook
 // instead of failing the insert. It does not block edits or recording a
 // delivery (no key change). It runs after any project row lock the caller
 // holds, and locks the rows in created_at, id order.
 func (q *Queries) MatchWebhooks(ctx context.Context, arg MatchWebhooksParams) ([]Webhook, error) {
-	rows, err := q.db.Query(ctx, matchWebhooks, arg.Resource, arg.AnyScope, arg.ProjectIds)
+	rows, err := q.db.Query(ctx, matchWebhooks,
+		arg.Resource,
+		arg.AnyScope,
+		arg.ScopePrivate,
+		arg.ProjectIds,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -553,6 +564,31 @@ func (q *Queries) MatchWebhooks(ctx context.Context, arg MatchWebhooksParams) ([
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const privateProjectIDs = `-- name: PrivateProjectIDs :many
+SELECT id FROM projects WHERE id = ANY ($1::uuid[]) AND visibility = 'private'
+`
+
+// The private projects among the given ones; missing ones are left out.
+func (q *Queries) PrivateProjectIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, privateProjectIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -56,13 +57,25 @@ type envelope struct {
 // An error must fail the change so that no event is lost.
 func (s *Service) Emit(ctx context.Context, tx pgx.Tx, c event.Change) error {
 	db := s.q.WithTx(tx)
+	// Labels are workspace-wide: their events go to every scope.
+	anyScope := c.Resource == event.Label
+	private := map[uuid.UUID]bool{}
+	if !anyScope && len(c.ProjectIDs) > 0 {
+		ids, err := db.PrivateProjectIDs(ctx, c.ProjectIDs)
+		if err != nil {
+			return fmt.Errorf("private projects: %w", err)
+		}
+		for _, id := range ids {
+			private[id] = true
+		}
+	}
 	// The match key-shares the webhook rows, the lock the delivery insert's
 	// foreign key takes later, so a webhook being deleted is skipped.
 	hooks, err := db.MatchWebhooks(ctx, q.MatchWebhooksParams{
-		Resource:   string(c.Resource),
-		ProjectIds: c.ProjectIDs,
-		// Labels are workspace-wide: their events go to every scope.
-		AnyScope: c.Resource == event.Label,
+		Resource:     string(c.Resource),
+		ProjectIds:   c.ProjectIDs,
+		AnyScope:     anyScope,
+		ScopePrivate: len(c.ProjectIDs) > 0 && private[c.ProjectIDs[len(c.ProjectIDs)-1]],
 	})
 	if err != nil {
 		return fmt.Errorf("match webhooks: %w", err)
@@ -73,12 +86,25 @@ func (s *Service) Emit(ctx context.Context, tx pgx.Tx, c event.Change) error {
 	if s.opts.Builder == nil || s.opts.Queue == nil {
 		return errors.New("webhook: builder and queue are required")
 	}
-	built, err := s.opts.Builder.Build(ctx, db, c)
-	if err != nil {
-		return fmt.Errorf("build payload: %w", err)
-	}
+	// A move out of a private project reaches webhooks not scoped to it built
+	// from a change that does not name it. Each form is built once, when needed;
+	// forms is keyed by whether the project left is hidden.
+	source := movedOutOfPrivate(c, private)
+	forms := make(map[bool]Built, 2)
 	jobs := make([]river.InsertManyParams, 0, len(hooks))
 	for _, h := range hooks {
+		hide := source != nil && (h.ProjectID == nil || *h.ProjectID != *source)
+		built, ok := forms[hide]
+		if !ok {
+			change := c
+			if hide {
+				change = withoutSource(c)
+			}
+			if built, err = s.opts.Builder.Build(ctx, db, change); err != nil {
+				return fmt.Errorf("build payload: %w", err)
+			}
+			forms[hide] = built
+		}
 		payload, err := json.Marshal(envelope{
 			Action: c.Action, Type: built.Type, Actor: built.Actor, CreatedAt: c.At.UTC().Format(dateTimeLayout),
 			Data: built.Data, URL: built.URL, UpdatedFrom: built.UpdatedFrom,
@@ -100,4 +126,28 @@ func (s *Service) Emit(ctx context.Context, tx pgx.Tx, c event.Change) error {
 		return fmt.Errorf("queue deliveries: %w", err)
 	}
 	return nil
+}
+
+// movedOutOfPrivate is the private project a move left; nil for any other change.
+func movedOutOfPrivate(c event.Change, private map[uuid.UUID]bool) *uuid.UUID {
+	if len(c.ProjectIDs) != 2 || c.ProjectIDs[0] == c.ProjectIDs[1] || !private[c.ProjectIDs[0]] {
+		return nil
+	}
+	return &c.ProjectIDs[0]
+}
+
+// sourceKeys are the diff keys of a moved issue whose previous values belong
+// to the project it left: the project, its number there, its state, its
+// milestone and its parent.
+var sourceKeys = []string{"projectId", "number", "stateId", "milestoneId", "parentId"}
+
+// withoutSource is a move without the previous values that name the project
+// the issue left.
+func withoutSource(c event.Change) event.Change {
+	diff := maps.Clone(c.Diff)
+	for _, k := range sourceKeys {
+		delete(diff, k)
+	}
+	c.Diff = diff
+	return c
 }
