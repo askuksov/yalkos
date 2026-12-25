@@ -163,29 +163,30 @@ func (q *Queries) MoveImpactUnassigned(ctx context.Context, arg MoveImpactUnassi
 	return items, nil
 }
 
-const privateProjectMembers = `-- name: PrivateProjectMembers :many
-SELECT p.id AS project_id, m.user_id
-FROM projects p LEFT JOIN project_members m ON m.project_id = p.id
-WHERE p.visibility = 'private'
+const projectAccess = `-- name: ProjectAccess :many
+SELECT p.id AS project_id, p.visibility, m.user_id
+FROM projects p LEFT JOIN project_members m ON m.project_id = p.id AND p.visibility = 'private'
 `
 
-type PrivateProjectMembersRow struct {
-	ProjectID uuid.UUID
-	UserID    *uuid.UUID
+type ProjectAccessRow struct {
+	ProjectID  uuid.UUID
+	Visibility string
+	UserID     *uuid.UUID
 }
 
-// One row per member of each private project; a private project with no
-// members has one row with a NULL user.
-func (q *Queries) PrivateProjectMembers(ctx context.Context) ([]PrivateProjectMembersRow, error) {
-	rows, err := q.db.Query(ctx, privateProjectMembers)
+// Every project with its visibility: one row for a workspace project, one row
+// per member of a private project, and one row with a NULL user for a private
+// project without members. One statement, so that it is consistent.
+func (q *Queries) ProjectAccess(ctx context.Context) ([]ProjectAccessRow, error) {
+	rows, err := q.db.Query(ctx, projectAccess)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []PrivateProjectMembersRow
+	var items []ProjectAccessRow
 	for rows.Next() {
-		var i PrivateProjectMembersRow
-		if err := rows.Scan(&i.ProjectID, &i.UserID); err != nil {
+		var i ProjectAccessRow
+		if err := rows.Scan(&i.ProjectID, &i.Visibility, &i.UserID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
