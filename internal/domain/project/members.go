@@ -144,6 +144,11 @@ func (s *Service) unassignHidden(ctx context.Context, ptx pgx.Tx, tx *q.Queries,
 // only then are the user's issues read: an assignment, a member removal or a
 // visibility change runs under its project's lock, so it either commits
 // before this and is seen here, or waits and then sees the new role.
+//
+// Lock order: the user row is locked before the projects, so no writer
+// holding a project lock may lock a user row in a mode that conflicts with
+// NO KEY UPDATE. A project created after the lock snapshot can still get a
+// stale assignee (a narrow window, not a leak).
 func (s *Service) UnassignDemoted(ctx context.Context, ptx pgx.Tx, tx *q.Queries, userID, actor uuid.UUID) error {
 	if _, err := tx.LockAllProjects(ctx); err != nil {
 		return fmt.Errorf("lock projects: %w", err)

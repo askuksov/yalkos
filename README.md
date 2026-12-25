@@ -126,7 +126,7 @@ const mine = await client.issues({ filter: { assignee: { isMe: { eq: true } } } 
 
 ### Projects and issues
 
-Projects, workflow states and issues (with sub-issues) are available through the Yalkos API at `POST /api/graphql`; the schema is in `api/graphql/native/` and introspection is on. Owners and Admins manage projects and states; every user works with the issues of the projects they see and can join or leave a workspace project (`addProjectMember` / `removeProjectMember` with their own id). API keys can do both.
+Projects, workflow states and issues (with sub-issues) are available through the Yalkos API at `POST /api/graphql`; the schema is in `api/graphql/native/` and introspection is on. Owners and Admins manage projects and states; every user works with the issues of the projects they see and can join a workspace project and leave any project (`addProjectMember` / `removeProjectMember` with their own id). API keys can do both.
 
 ```sh
 API=http://localhost:8080/api/graphql

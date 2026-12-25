@@ -6,6 +6,8 @@ All dates and times in notifications are UTC.
 
 ## What you are told about
 
+Only people who can see an issue are notified about it; see [Private projects](private-projects.md).
+
 | Category | Events |
 | :--- | :--- |
 | Assignments | an issue is assigned to you, or taken from you |
