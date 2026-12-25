@@ -278,8 +278,8 @@ func (q *Queries) ImportCreateMilestone(ctx context.Context, arg ImportCreateMil
 }
 
 const importCreateProject = `-- name: ImportCreateProject :one
-INSERT INTO projects (workspace_id, key, name, description, created_by, created_at, updated_at)
-VALUES ((SELECT id FROM workspaces LIMIT 1), $1, $2, $3, $4, $5, $6)
+INSERT INTO projects (workspace_id, key, name, description, visibility, created_by, created_at, updated_at)
+VALUES ((SELECT id FROM workspaces LIMIT 1), $1, $2, $3, $4, $5, $6, $7)
 RETURNING id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility
 `
 
@@ -287,6 +287,7 @@ type ImportCreateProjectParams struct {
 	Key         string
 	Name        string
 	Description string
+	Visibility  string
 	CreatedBy   *uuid.UUID
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
@@ -297,6 +298,7 @@ func (q *Queries) ImportCreateProject(ctx context.Context, arg ImportCreateProje
 		arg.Key,
 		arg.Name,
 		arg.Description,
+		arg.Visibility,
 		arg.CreatedBy,
 		arg.CreatedAt,
 		arg.UpdatedAt,

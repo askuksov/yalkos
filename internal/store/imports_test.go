@@ -27,7 +27,7 @@ func TestImportCreateIssueKeepsTimes(t *testing.T) {
 
 	projectAt := utc(2025, 1, 2, 3, 4)
 	p, err := qs.ImportCreateProject(ctx, q.ImportCreateProjectParams{
-		Key: "ALP", Name: "Alpha", CreatedBy: &users.Owner.ID, CreatedAt: projectAt, UpdatedAt: projectAt,
+		Key: "ALP", Name: "Alpha", Visibility: "workspace", CreatedBy: &users.Owner.ID, CreatedAt: projectAt, UpdatedAt: projectAt,
 	})
 	if err != nil {
 		t.Fatalf("ImportCreateProject: %v", err)
@@ -65,7 +65,7 @@ func TestRaiseSequenceCounterNeverLowers(t *testing.T) {
 	qs := q.New(pool)
 
 	at := utc(2025, 1, 2, 3, 4)
-	p, err := qs.ImportCreateProject(ctx, q.ImportCreateProjectParams{Key: "BET", Name: "Beta", CreatedAt: at, UpdatedAt: at})
+	p, err := qs.ImportCreateProject(ctx, q.ImportCreateProjectParams{Key: "BET", Name: "Beta", Visibility: "workspace", CreatedAt: at, UpdatedAt: at})
 	if err != nil {
 		t.Fatalf("ImportCreateProject: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestIssueNumberTaken(t *testing.T) {
 	qs := q.New(pool)
 
 	at := utc(2025, 1, 2, 3, 4)
-	p, err := qs.ImportCreateProject(ctx, q.ImportCreateProjectParams{Key: "ALP", Name: "Alpha", CreatedAt: at, UpdatedAt: at})
+	p, err := qs.ImportCreateProject(ctx, q.ImportCreateProjectParams{Key: "ALP", Name: "Alpha", Visibility: "workspace", CreatedAt: at, UpdatedAt: at})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -27,6 +27,7 @@
       {
         "id": "p-alp",
         "identifier": "ALP",
+        "network": 2,
         "name": "Alpha",
         "description_html": "<p>The alpha product.</p>",
         "description": "Plain alpha text that the HTML wins over.",
@@ -41,6 +42,7 @@
       {
         "id": "p-bet",
         "identifier": "BET",
+        "network": 2,
         "name": "Beta",
         "description_html": null,
         "description": "Beta keeps *plain* text.\nSecond line.",
@@ -55,6 +57,7 @@
       {
         "id": "p-old",
         "identifier": "OLD",
+        "network": 2,
         "name": "Old",
         "description_html": {"type": "doc", "content": []},
         "workspace": "ws-acme",
@@ -68,6 +71,7 @@
       {
         "id": "p-gam",
         "identifier": "GAM",
+        "network": 2,
         "name": "Gamma",
         "description_html": "",
         "workspace": "ws-acme",

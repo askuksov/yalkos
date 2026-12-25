@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"math"
 	"time"
+
+	"github.com/askuksov/yalkos/internal/domain/access"
 )
 
 // Member is a workspace member as listed by Plane.
@@ -31,22 +33,48 @@ type Project struct {
 	// listed because it is public); nil when Plane does not say.
 	IsMember    *bool `json:"is_member"`
 	TotalCycles int   `json:"total_cycles"`
+	// Network is Plane's project visibility: 0 secret, 2 public; nil when
+	// Plane does not report it.
+	Network *int `json:"network"`
+}
+
+const (
+	networkSecret = 0
+	networkPublic = 2
+)
+
+// visibility is the Yalkos visibility of the project. reported is false when
+// Plane names neither of its two networks; the project is then private.
+func (p Project) visibility() (v access.Visibility, reported bool) {
+	switch {
+	case p.Network != nil && *p.Network == networkPublic:
+		return access.Workspace, true
+	case p.Network != nil && *p.Network == networkSecret:
+		return access.Private, true
+	}
+	return access.Private, false
 }
 
 // UnmarshalJSON accepts description_html and description as any JSON value,
-// as Module does, so one odd project cannot fail the whole project list.
+// as Module does, and a network that is not an integer as unreported, so one
+// odd project cannot fail the whole project list.
 func (p *Project) UnmarshalJSON(data []byte) error {
 	type plain Project
 	// The raw fields sit above the embedded ones, so they take the values.
 	aux := struct {
 		*plain
-		HTML json.RawMessage `json:"description_html"`
-		Text json.RawMessage `json:"description"`
+		HTML    json.RawMessage `json:"description_html"`
+		Text    json.RawMessage `json:"description"`
+		Network json.RawMessage `json:"network"`
 	}{plain: (*plain)(p)}
 	if err := json.Unmarshal(data, &aux); err != nil {
 		return err
 	}
 	p.DescriptionHTML, p.Description = jsonString(aux.HTML), jsonString(aux.Text)
+	var network *int
+	if json.Unmarshal(aux.Network, &network) == nil {
+		p.Network = network
+	}
 	return nil
 }
 
