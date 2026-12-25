@@ -33,13 +33,18 @@ func TestJobClientRescuesEveryKind(t *testing.T) {
 		"kind_without_worker_test": "nobody",
 	}
 	// The next retry of a rescued job is hours away, so no worker runs it
-	// (the workers have no services here): River's default retry policy puts
-	// attempt 10 hours ahead, and the delivery and email workers, which pick
-	// their own retry time, wait a day. An hour since the attempt is past
-	// every worker's timeout and the rescue threshold.
+	// (the workers have no services here): River's default retry policy counts
+	// recorded errors, not attempts, so each job carries nine earlier errors
+	// and its tenth retry waits 10^4 s; the delivery and email workers, which
+	// pick their own retry time, wait a day. Without the errors the default
+	// retry came after about a second and the scheduler made the job available
+	// again before the check. An hour since the attempt is past every worker's
+	// timeout and the rescue threshold.
 	for kind, queue := range kinds {
-		if _, err := pool.Exec(ctx, `INSERT INTO river_job (args, attempt, attempted_at, attempted_by, kind,
-			max_attempts, queue, state) VALUES ('{}', 10, now() - interval '1 hour', ARRAY['killed-client'], $1, 25, $2, 'running')`,
+		if _, err := pool.Exec(ctx, `INSERT INTO river_job (args, attempt, attempted_at, attempted_by, errors, kind,
+			max_attempts, queue, state) VALUES ('{}', 10, now() - interval '1 hour', ARRAY['killed-client'],
+			array_fill(jsonb_build_object('at', now() - interval '2 hours', 'attempt', 1, 'error', 'earlier failure', 'trace', ''), ARRAY[9]),
+			$1, 25, $2, 'running')`,
 			kind, queue); err != nil {
 			t.Fatal(err)
 		}
