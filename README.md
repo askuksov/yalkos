@@ -82,7 +82,7 @@ Tools:
 
 | Tool | Does |
 | :--- | :--- |
-| `list_projects` | Projects with their keys; archived ones on request |
+| `list_projects` | Projects you can see, with keys and visibility; archived ones on request |
 | `list_states` | Workflow states of a project in board order, with their type |
 | `list_milestones` | Milestones of a project with status, progress, target date and lead |
 | `list_labels` | Issue types and labels, with label groups |
