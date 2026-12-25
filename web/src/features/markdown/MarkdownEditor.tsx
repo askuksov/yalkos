@@ -3,7 +3,7 @@ import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useEffect, use
 import { useTranslation } from 'react-i18next'
 
 import { errorMessage, GraphQLRequestError } from '../../api/client'
-import { useMembers } from '../../api/hooks'
+import { useProjectUsers } from '../../api/hooks'
 import { compareNames, i18n } from '../../i18n'
 import { Avatar } from '../../ui/Avatar'
 import { Picker } from '../../ui/Picker'
@@ -21,6 +21,8 @@ type Props = {
   label: string
   /** Uploads attach to this issue; without it they stay pending. */
   issueId?: string
+  /** Mentions offer only users who can see this project (UUID or key); without it, every workspace user. */
+  projectId?: string
   /** Ids of the pending uploads made here, for attachmentIds on save. */
   onAttachmentsChange?: (ids: string[]) => void
   /** True while uploads run: saving then would keep a placeholder instead of the file. */
@@ -42,7 +44,7 @@ function linkFor(r: UploadResult): string {
  * upload at once and their Markdown replaces a placeholder at the cursor;
  * typing @ at the start of a word picks a member and inserts a mention.
  */
-export function MarkdownEditor({ value, onChange, label, issueId, onAttachmentsChange, onBusyChange, placeholder, autoFocus, rows = 8, id, onKeyDown }: Props) {
+export function MarkdownEditor({ value, onChange, label, issueId, projectId, onAttachmentsChange, onBusyChange, placeholder, autoFocus, rows = 8, id, onKeyDown }: Props) {
   const { t } = useTranslation('issue')
   const [tab, setTab] = useState<'write' | 'preview'>('write')
   const [error, setError] = useState<string | null>(null)
@@ -55,7 +57,7 @@ export function MarkdownEditor({ value, onChange, label, issueId, onAttachmentsC
   // Uploads finish after later edits: always rewrite the newest text.
   const latest = useRef(value)
   const uploaded = useRef<string[]>([])
-  const users = useMembers().data ?? []
+  const users = useProjectUsers(projectId) ?? []
   const maxMb = useMaxUploadMb()
   const upload = useMutation({ mutationFn: (file: File) => uploadFile(file, issueId) })
   // Uploads outlive a save or a remount: their results must not reach a later editor.

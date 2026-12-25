@@ -164,4 +164,37 @@ group('history', () => {
       expect(named([['projectId', 'p-gone', 'p2'], ['number', 12, 3]], [])).toEqual(['Olga moved the issue from another project to WEB (was another project-12)'])
     })
   })
+
+  group('names the viewer cannot see', () => {
+    // The API masks a hidden id (and the number in a hidden project) as null with fromHidden/toHidden set.
+    type Masked = [field: string, from: unknown, to: unknown, hide?: 'from' | 'to' | 'both']
+    const masked = (changes: Masked[], names: HistoryEntry['names'] = [{ id: null, name: null, type: false, hidden: true }]): HistoryEntry => ({
+      ...entry(changes.map(([f, a, b]) => [f, a, b]), 'update', olga, names),
+      changes: changes.map(([field, from, to, hide]) => ({
+        field, from: j(from), to: j(to), fromHidden: hide === 'from' || hide === 'both', toHidden: hide === 'to' || hide === 'both',
+      })),
+    })
+
+    it('names a hidden project "Private project" and leaves out its number', () => {
+      expect(describe(masked([['projectId', null, 'p2', 'from'], ['number', null, 3, 'from']]), ctx)).toEqual(['Olga moved the issue from Private project to WEB'])
+      expect(describe(masked([['projectId', 'p1', null, 'to'], ['number', 12, null, 'to']]), ctx)).toEqual(['Olga moved the issue from YLK to Private project (was YLK-12)'])
+    })
+
+    it('does not take the walked-back number for a hidden source', () => {
+      const e = masked([['projectId', null, 'p2', 'from']])
+      expect(describe(e, { ...ctx, numberAt: new Map([['h', 7]]) })).toEqual(['Olga moved the issue from Private project to WEB'])
+    })
+
+    it('uses placeholders for hidden states, milestones and parents', () => {
+      expect(describe(masked([['stateId', null, null, 'both']]), ctx)).toEqual(['Olga changed state from a hidden state to a hidden state'])
+      expect(describe(masked([['milestoneId', null, null, 'to']]), ctx)).toEqual(['Olga added the issue to milestone a hidden milestone'])
+      expect(describe(masked([['milestoneId', null, null, 'from']]), ctx)).toEqual(['Olga removed it from milestone a hidden milestone'])
+      expect(describe(masked([['parentId', null, null, 'to']]), ctx)).toEqual(['Olga made this a sub-issue of a hidden issue'])
+      expect(describe(masked([['parentId', null, null, 'from']]), ctx)).toEqual(['Olga removed the parent'])
+    })
+
+    it('control: a hidden name in the list does not hide a visible value', () => {
+      expect(describe(masked([['stateId', 's-todo', 's-done']]), ctx)).toEqual(['Olga changed state from Todo to Done'])
+    })
+  })
 })

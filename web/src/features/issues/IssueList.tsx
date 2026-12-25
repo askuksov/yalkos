@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useLocation } from 'react-router'
 import { useTranslation } from 'react-i18next'
 
+import { useProjectUsers } from '../../api/hooks'
 import type { IssueFilter, IssueOrder, StateType } from '../../gql/graphql'
 import { StateIcon } from '../../ui/StateIcon'
 import type { PickerUser } from '../pickers/AssigneePicker'
@@ -37,6 +38,9 @@ type Props = {
 export function IssueList({ scope, params, users, viewerId, empty, groupAction }: Props) {
   const { t } = useTranslation(['issues', 'common'])
   const container = useRef<HTMLDivElement>(null)
+  // Bulk assignment in a project offers only users who can see it.
+  const projectUsers = useProjectUsers(scope.kind === 'project' ? scope.projectId : null)
+  const assignable = scope.kind === 'project' ? (projectUsers ?? []) : users
   const archived = scope.kind === 'project' && scope.archived
   const { key: entryKey } = useLocation()
   const remembered = viewMemory.get(entryKey)
@@ -133,7 +137,7 @@ export function IssueList({ scope, params, users, viewerId, empty, groupAction }
         {!loaded && <Skeleton />}
       </div>
       {sel.checked.size > 0 && !archived && (
-        <BulkBar ids={[...sel.checked]} states={scope.kind === 'project' ? scope.states : undefined} users={users} viewerId={viewerId} onDone={sel.clear} />
+        <BulkBar ids={[...sel.checked]} states={scope.kind === 'project' ? scope.states : undefined} users={assignable} viewerId={viewerId} onDone={sel.clear} />
       )}
     </SelectionContext.Provider>
   )

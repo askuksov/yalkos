@@ -19,6 +19,12 @@ export const MoveIssueMutation = graphql(`
   }
 `)
 
+export const IssueMoveImpactQuery = graphql(`
+  query IssueMoveImpact($issueId: ID!, $projectId: ID!) {
+    issueMoveImpact(issueId: $issueId, projectId: $projectId) { unassigned { id name } followersLosingAccess }
+  }
+`)
+
 export const IssueTimelineQuery = graphql(`
   query IssueTimeline($id: String!, $before: String) {
     issue(id: $id) {
@@ -27,7 +33,7 @@ export const IssueTimelineQuery = graphql(`
         nodes {
           __typename
           ... on Comment { id body createdAt editedAt url author { id name } development { id kind number sha branch url } }
-          ... on HistoryEntry { id action actor { id name } changes { field from to } names { id name type } createdAt }
+          ... on HistoryEntry { id action actor { id name } changes { field from to fromHidden toHidden } names { id name type hidden } createdAt }
         }
         pageInfo { hasPreviousPage startCursor }
       }

@@ -156,7 +156,7 @@ export function NewMilestone({ projectId, projectKey, onClose }: { projectId: st
           </select>
         </label>
       </div>
-      <MarkdownEditor label={t('milestones.description')} rows={5} value={description} onChange={setDescription} onBusyChange={setUploading} />
+      <MarkdownEditor label={t('milestones.description')} rows={5} value={description} onChange={setDescription} onBusyChange={setUploading} projectId={projectId} />
       {create.error && <p role="alert">{errorMessage(create.error)}</p>}
       <div className={s.actions}>
         <Button onClick={onClose}>{t('common:actions.cancel')}</Button>

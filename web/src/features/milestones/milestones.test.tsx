@@ -219,6 +219,34 @@ describe('milestones', () => {
     expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Connect *banks* and cards')
   })
 
+  describe('in a private project', () => {
+    // Andrii (member fixture) is a workspace member outside the project.
+    const privateHandlers = () => handlers(signedInAs(owner, [project({ visibility: 'PRIVATE', members: [{ id: owner.id, name: owner.name }] })]))
+    const mentionNames = async () => {
+      // The mention picker's list, next to its search field (the page has other listboxes).
+      const input = await screen.findByPlaceholderText('Mention someone')
+      const list = input.parentElement?.querySelector<HTMLElement>('[role="listbox"]') as HTMLElement
+      await waitFor(() => expect(within(list).queryByRole('option', { name: 'Andrii' })).toBeNull())
+      return within(list).getAllByRole('option').map((o) => o.querySelector('span:last-of-type')?.textContent)
+    }
+
+    it('offers for mentions in the description only users who can see the project', async () => {
+      serve(privateHandlers())
+      renderAt('/p/YLK/milestones/m1')
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit description' }))
+      await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), ' @')
+      expect(await mentionNames()).toEqual(['Olga'])
+    })
+
+    it('does the same in a new milestone', async () => {
+      serve(privateHandlers())
+      renderAt('/p/YLK/milestones?new=1')
+      const dialog = await screen.findByRole('dialog', { name: 'New milestone' })
+      await userEvent.type(within(dialog).getByRole('textbox', { name: 'Description' }), '@')
+      expect(await mentionNames()).toEqual(['Olga'])
+    })
+  })
+
   it('shows milestone issues as a list with a fixed filter', async () => {
     serve(handlers())
     renderAt('/p/YLK/milestones/m1')

@@ -178,7 +178,7 @@ function MilestoneView({ milestone: m }: { milestone: View }) {
         </div>
         {editing ? (
           <div className={s.form}>
-            <MarkdownEditor label={t('milestones.description')} autoFocus rows={6} value={draft} onChange={setDraft} onBusyChange={setUploading} />
+            <MarkdownEditor label={t('milestones.description')} autoFocus rows={6} value={draft} onChange={setDraft} onBusyChange={setUploading} projectId={project.id} />
             <div className={s.actions}>
               <Button size="sm" onClick={() => setEditing(false)}>
                 {t('common:actions.cancel')}

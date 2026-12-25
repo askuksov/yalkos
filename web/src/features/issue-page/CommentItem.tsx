@@ -34,8 +34,10 @@ type CommentNode = {
  * mention it; the author edits, the author or Owner/Admin delete, everybody
  * copies its link.
  */
-export function CommentItem({ issueId, comment: c, readOnly }: {
+export function CommentItem({ issueId, projectId, comment: c, readOnly }: {
   issueId: string
+  /** The issue's project: mentions offer only users who can see it. */
+  projectId: string
   comment: CommentNode
   readOnly: boolean
 }) {
@@ -114,6 +116,7 @@ export function CommentItem({ issueId, comment: c, readOnly }: {
             value={draft}
             onChange={setDraft}
             issueId={issueId}
+            projectId={projectId}
             onBusyChange={setUploading}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
