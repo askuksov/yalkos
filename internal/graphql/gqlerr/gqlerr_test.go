@@ -62,6 +62,10 @@ func TestInputErrorExtensions(t *testing.T) {
 	if !reflect.DeepEqual(e.Extensions["params"], map[string]any{"max": 255}) {
 		t.Fatalf("params = %#v", e.Extensions["params"])
 	}
+	e = gqlerr.From(context.Background(), kit.Input("assigneeId", kit.ReasonNotMember, "cannot see the project"))
+	if e.Extensions["code"] != "INVALID_INPUT" || e.Extensions["field"] != "assigneeId" || e.Extensions["reason"] != "not_member" {
+		t.Fatalf("not_member: %v", e.Extensions)
+	}
 	e = gqlerr.From(context.Background(), kit.Input("title", kit.ReasonRequired, "required"))
 	if _, ok := e.Extensions["params"]; ok {
 		t.Fatalf("params present without params: %v", e.Extensions)

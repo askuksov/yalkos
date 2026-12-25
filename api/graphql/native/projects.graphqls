@@ -8,6 +8,12 @@ enum StateType {
   CANCELED
 }
 
+"Who sees a project: everyone in the workspace, or only its members and the Owner and Admins."
+enum ProjectVisibility {
+  WORKSPACE
+  PRIVATE
+}
+
 type Project {
   id: ID!
   key: String!
@@ -24,6 +30,28 @@ type Project {
   members: [User!]!
   "Whether the viewer is a member."
   isMember: Boolean!
+  visibility: ProjectVisibility!
+  """
+  What a change would take away, before it is made: the project turned to
+  visibility (omitted: as it is) and without removeUserId (omitted: no one).
+  visibility needs an Owner or Admin; removeUserId alone also a member.
+  """
+  accessImpact(visibility: ProjectVisibility, removeUserId: ID): AccessImpact!
+}
+
+type AccessImpact {
+  "Active users who see the project now and would not after the change."
+  usersLosingAccess: Int!
+  "Live issues whose assignee would not see the project and would be unassigned."
+  issuesUnassigned: Int!
+}
+
+"What moving an issue with its sub-issues would take away."
+type MoveImpact {
+  "Assignees of the issue or its sub-issues who would not see the target project and would be unassigned; each once, by name."
+  unassigned: [User!]!
+  "Other followers of the issue or its sub-issues who see them now and would not see the target project; each counted once."
+  followersLosingAccess: Int!
 }
 
 type ProjectEdge {
@@ -53,6 +81,8 @@ input CreateProjectInput {
   description: String
   icon: String
   color: String
+  "Owners and admins only; omitted means WORKSPACE."
+  visibility: ProjectVisibility
 }
 
 "Omitted fields stay; explicit null clears icon and color."
@@ -62,6 +92,8 @@ input UpdateProjectInput {
   description: String
   icon: String
   color: String
+  "Owners and admins only. Turning private keeps the members and adds the acting user."
+  visibility: ProjectVisibility
 }
 
 input CreateStateInput {
@@ -80,6 +112,8 @@ extend type Query {
   projects(includeArchived: Boolean = false, first: Int, after: String, last: Int, before: String): ProjectConnection!
   "UUID, current key or former key."
   project(id: String!): Project!
+  "What moving the issue with its sub-issues into the project would take away; an archived project is refused as moveIssue refuses it."
+  issueMoveImpact(issueId: ID!, projectId: ID!): MoveImpact!
 }
 
 extend type Mutation {
@@ -88,9 +122,18 @@ extend type Mutation {
   archiveProject(id: ID!): Project!
   unarchiveProject(id: ID!): Project!
   deleteProject(id: ID!, confirmKey: String!): Boolean!
-  "Owners and admins add anyone; every user may add themselves (join)."
+  """
+  Workspace project: owners and admins add anyone; every user may add
+  themselves (join). Private project: everyone who sees it adds anyone; others
+  cannot join and get NOT_FOUND.
+  """
   addProjectMember(projectId: ID!, userId: ID!): Project!
-  "Owners and admins remove anyone; every user may remove themselves (leave)."
+  """
+  Owners and admins remove anyone; every user may remove themselves (leave),
+  the last member too. Users who no longer see a private project are
+  unassigned from its issues. After leaving a private project the leaver gets
+  the project as it was (its own fields) and loses sight of it.
+  """
   removeProjectMember(projectId: ID!, userId: ID!): Project!
   createState(projectId: ID!, input: CreateStateInput!): State!
   updateState(id: ID!, input: UpdateStateInput!): State!

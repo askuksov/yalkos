@@ -185,3 +185,38 @@ func (s *Service) MemberIDsByProjects(ctx context.Context, projectIDs []uuid.UUI
 	}
 	return out, nil
 }
+
+// AccessImpact returns what turning the project to visibility (nil: as it is)
+// and removing removeUser (nil: no one) would take away, for the dialogs that
+// confirm such a change. A project the actor cannot see is not found; a new
+// visibility is for the Owner and Admins only, a removal also for members.
+func (s *Service) AccessImpact(ctx context.Context, actor account.User, projectID uuid.UUID, visibility *string, removeUser *uuid.UUID) (access.Loss, error) {
+	v := access.Of(actor)
+	p, err := s.q.GetProject(ctx, q.GetProjectParams{ID: projectID, Viewer: v.User, SeesAll: v.All})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return access.Loss{}, kit.NotFoundError{Entity: "Project"}
+	}
+	if err != nil {
+		return access.Loss{}, fmt.Errorf("get project: %w", err)
+	}
+	target := p.Visibility
+	if visibility != nil {
+		if err := checkVisibility(*visibility); err != nil {
+			return access.Loss{}, err
+		}
+		if !actor.IsAdmin() {
+			return access.Loss{}, kit.ErrForbidden
+		}
+		target = *visibility
+	}
+	if !actor.IsAdmin() {
+		members, err := s.MemberIDs(ctx, projectID)
+		if err != nil {
+			return access.Loss{}, err
+		}
+		if !slices.Contains(members, actor.ID) {
+			return access.Loss{}, kit.ErrForbidden
+		}
+	}
+	return access.Impact(ctx, s.q, projectID, access.Visibility(target), removeUser)
+}

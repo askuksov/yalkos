@@ -23,6 +23,13 @@ type AcceptInviteInput struct {
 	Password string `json:"password"`
 }
 
+type AccessImpact struct {
+	// Active users who see the project now and would not after the change.
+	UsersLosingAccess int `json:"usersLosingAccess"`
+	// Live issues whose assignee would not see the project and would be unassigned.
+	IssuesUnassigned int `json:"issuesUnassigned"`
+}
+
 type APIKey struct {
 	ID            string     `json:"id"`
 	Name          string     `json:"name"`
@@ -108,6 +115,8 @@ type CreateProjectInput struct {
 	Description graphql.Omittable[*string] `json:"description,omitempty"`
 	Icon        graphql.Omittable[*string] `json:"icon,omitempty"`
 	Color       graphql.Omittable[*string] `json:"color,omitempty"`
+	// Owners and admins only; omitted means WORKSPACE.
+	Visibility graphql.Omittable[*ProjectVisibility] `json:"visibility,omitempty"`
 }
 
 type CreateStateInput struct {
@@ -175,6 +184,10 @@ type FieldChange struct {
 	Field string  `json:"field"`
 	From  *string `json:"from,omitempty"`
 	To    *string `json:"to,omitempty"`
+	// from was a project, state, milestone or issue the viewer cannot see, or the issue's number in such a project; from is null.
+	FromHidden bool `json:"fromHidden"`
+	// to was a project, state, milestone or issue the viewer cannot see, or the issue's number in such a project; to is null.
+	ToHidden bool `json:"toHidden"`
 }
 
 // CI of a commit: the worst status of its workflows and the link to that run.
@@ -249,9 +262,13 @@ type HistoryEdge struct {
 
 // A label, milestone, state or project named by a history entry (a project by its key); type is true for a label of the type group.
 type HistoryName struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Type bool   `json:"type"`
+	// Null when hidden.
+	ID *string `json:"id,omitempty"`
+	// Null when hidden.
+	Name *string `json:"name,omitempty"`
+	Type bool    `json:"type"`
+	// A milestone, state or project of a project the viewer cannot see: neither id nor name is given.
+	Hidden bool `json:"hidden"`
 }
 
 // in: [] matches nothing; neq and nin keep issues where the field is empty.
@@ -338,6 +355,14 @@ type LabelComparator struct {
 
 type Limits struct {
 	MaxUploadMb int `json:"maxUploadMb"`
+}
+
+// What moving an issue with its sub-issues would take away.
+type MoveImpact struct {
+	// Assignees of the issue or its sub-issues who would not see the target project and would be unassigned; each once, by name.
+	Unassigned []User `json:"unassigned"`
+	// Other followers of the issue or its sub-issues who see them now and would not see the target project; each counted once.
+	FollowersLosingAccess int `json:"followersLosingAccess"`
 }
 
 type Mutation struct {
@@ -500,6 +525,8 @@ type UpdateProjectInput struct {
 	Description graphql.Omittable[*string] `json:"description,omitempty"`
 	Icon        graphql.Omittable[*string] `json:"icon,omitempty"`
 	Color       graphql.Omittable[*string] `json:"color,omitempty"`
+	// Owners and admins only. Turning private keeps the members and adds the acting user.
+	Visibility graphql.Omittable[*ProjectVisibility] `json:"visibility,omitempty"`
 }
 
 type UpdateStateInput struct {
@@ -1253,6 +1280,62 @@ func (e *OrderDirection) UnmarshalJSON(b []byte) error {
 }
 
 func (e OrderDirection) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// Who sees a project: everyone in the workspace, or only its members and the Owner and Admins.
+type ProjectVisibility string
+
+const (
+	ProjectVisibilityWorkspace ProjectVisibility = "WORKSPACE"
+	ProjectVisibilityPrivate   ProjectVisibility = "PRIVATE"
+)
+
+var AllProjectVisibility = []ProjectVisibility{
+	ProjectVisibilityWorkspace,
+	ProjectVisibilityPrivate,
+}
+
+func (e ProjectVisibility) IsValid() bool {
+	switch e {
+	case ProjectVisibilityWorkspace, ProjectVisibilityPrivate:
+		return true
+	}
+	return false
+}
+
+func (e ProjectVisibility) String() string {
+	return string(e)
+}
+
+func (e *ProjectVisibility) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = ProjectVisibility(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid ProjectVisibility", str)
+	}
+	return nil
+}
+
+func (e ProjectVisibility) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *ProjectVisibility) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e ProjectVisibility) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

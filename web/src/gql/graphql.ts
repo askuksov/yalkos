@@ -72,6 +72,8 @@ export type CreateProjectInput = {
   icon?: string | null | undefined;
   key: string;
   name: string;
+  /** Owners and admins only; omitted means WORKSPACE. */
+  visibility?: ProjectVisibility | null | undefined;
 };
 
 export type CreateStateInput = {
@@ -229,6 +231,11 @@ export type OrderDirection =
   | 'ASC'
   | 'DESC';
 
+/** Who sees a project: everyone in the workspace, or only its members and the Owner and Admins. */
+export type ProjectVisibility =
+  | 'PRIVATE'
+  | 'WORKSPACE';
+
 export type Role =
   | 'ADMIN'
   | 'MEMBER'
@@ -321,6 +328,8 @@ export type UpdateProjectInput = {
   icon?: string | null | undefined;
   key?: string | null | undefined;
   name?: string | null | undefined;
+  /** Owners and admins only. Turning private keeps the members and adds the acting user. */
+  visibility?: ProjectVisibility | null | undefined;
 };
 
 export type UpdateStateInput = {
@@ -773,7 +782,7 @@ export type IssueTimelineQueryVariables = Exact<{
 
 export type IssueTimelineQuery = { issue: { id: string, timeline: { nodes: Array<
         | { __typename: 'Comment', id: string, body: string, createdAt: string, editedAt: string | null, url: string, author: { id: string, name: string }, development: Array<{ id: string, kind: GitItemKind, number: number | null, sha: string | null, branch: string | null, url: string }> }
-        | { __typename: 'HistoryEntry', id: string, action: string, createdAt: string, actor: { id: string, name: string } | null, changes: Array<{ field: string, from: string | null, to: string | null }>, names: Array<{ id: string, name: string, type: boolean }> }
+        | { __typename: 'HistoryEntry', id: string, action: string, createdAt: string, actor: { id: string, name: string } | null, changes: Array<{ field: string, from: string | null, to: string | null }>, names: Array<{ id: string | null, name: string | null, type: boolean }> }
       >, pageInfo: { hasPreviousPage: boolean, startCursor: string | null } } } };
 
 export type IssueAttachmentsQueryVariables = Exact<{

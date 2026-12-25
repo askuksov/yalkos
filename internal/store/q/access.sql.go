@@ -12,6 +12,43 @@ import (
 	"github.com/google/uuid"
 )
 
+const accessImpact = `-- name: AccessImpact :one
+WITH users_after AS (
+    SELECT u.id, u.disabled,
+           can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin')) AS sees_now,
+           can_see_project(p.id, $2::text,
+               CASE WHEN u.id = $3::uuid THEN NULL ELSE u.id END,
+               u.role IN ('owner', 'admin')) AS sees_after
+    FROM users u JOIN projects p ON p.id = $1
+)
+SELECT
+    (SELECT count(*) FROM users_after a WHERE NOT a.disabled AND a.sees_now AND NOT a.sees_after)::int AS users_losing_access,
+    (SELECT count(*) FROM issues i JOIN users_after a ON a.id = i.assignee_id
+     WHERE i.project_id = $1 AND i.deleted_at IS NULL AND NOT a.sees_after)::int AS issues_unassigned
+`
+
+type AccessImpactParams struct {
+	ProjectID   uuid.UUID
+	Visibility  string
+	RemovedUser *uuid.UUID
+}
+
+type AccessImpactRow struct {
+	UsersLosingAccess int32
+	IssuesUnassigned  int32
+}
+
+// What turning the project to @visibility and removing removed_user (NULL:
+// no one) from its members would take away: the active users who see it now
+// and would not after, and its live issues whose assignee would not see it.
+// The removed user is judged as a viewer with no membership.
+func (q *Queries) AccessImpact(ctx context.Context, arg AccessImpactParams) (AccessImpactRow, error) {
+	row := q.db.QueryRow(ctx, accessImpact, arg.ProjectID, arg.Visibility, arg.RemovedUser)
+	var i AccessImpactRow
+	err := row.Scan(&i.UsersLosingAccess, &i.IssuesUnassigned)
+	return i, err
+}
+
 const adminUserIDs = `-- name: AdminUserIDs :many
 SELECT id FROM users WHERE role IN ('owner', 'admin')
 `
@@ -53,6 +90,77 @@ func (q *Queries) CanSeeProject(ctx context.Context, arg CanSeeProjectParams) (b
 	var visible bool
 	err := row.Scan(&visible)
 	return visible, err
+}
+
+const moveImpactFollowers = `-- name: MoveImpactFollowers :one
+SELECT count(DISTINCT u.id)::int FROM issue_subscriptions s
+JOIN users u ON u.id = s.user_id
+JOIN issues i ON i.id = s.issue_id
+JOIN projects src ON src.id = i.project_id
+JOIN projects t ON t.id = $1
+WHERE s.issue_id = ANY($2::uuid[]) AND i.deleted_at IS NULL AND s.subscribed AND NOT u.disabled
+  AND can_see_project(src.id, src.visibility, u.id, u.role IN ('owner', 'admin'))
+  AND NOT can_see_project(t.id, t.visibility, u.id, u.role IN ('owner', 'admin'))
+  AND u.id NOT IN (
+      SELECT a.assignee_id FROM issues a
+      WHERE a.id = ANY($2::uuid[]) AND a.deleted_at IS NULL AND a.assignee_id IS NOT NULL
+  )
+`
+
+type MoveImpactFollowersParams struct {
+	ToProject uuid.UUID
+	IssueIds  []uuid.UUID
+}
+
+// How many distinct active followers of the live issues issue_ids see the
+// issue they follow now and cannot see project to_project; the issues'
+// assignees are left out (they are counted as unassigned).
+func (q *Queries) MoveImpactFollowers(ctx context.Context, arg MoveImpactFollowersParams) (int32, error) {
+	row := q.db.QueryRow(ctx, moveImpactFollowers, arg.ToProject, arg.IssueIds)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const moveImpactUnassigned = `-- name: MoveImpactUnassigned :many
+SELECT DISTINCT u.id, u.name FROM issues i
+JOIN users u ON u.id = i.assignee_id
+JOIN projects t ON t.id = $1
+WHERE i.id = ANY($2::uuid[]) AND i.deleted_at IS NULL
+  AND NOT can_see_project(t.id, t.visibility, u.id, u.role IN ('owner', 'admin'))
+ORDER BY u.name, u.id
+`
+
+type MoveImpactUnassignedParams struct {
+	ToProject uuid.UUID
+	IssueIds  []uuid.UUID
+}
+
+type MoveImpactUnassignedRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// The users who would be unassigned when the live issues issue_ids move into
+// project to_project: assignees who cannot see it, each once, by name.
+func (q *Queries) MoveImpactUnassigned(ctx context.Context, arg MoveImpactUnassignedParams) ([]MoveImpactUnassignedRow, error) {
+	rows, err := q.db.Query(ctx, moveImpactUnassigned, arg.ToProject, arg.IssueIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MoveImpactUnassignedRow
+	for rows.Next() {
+		var i MoveImpactUnassignedRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const privateProjectMembers = `-- name: PrivateProjectMembers :many

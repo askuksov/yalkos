@@ -139,6 +139,9 @@ func archivedErr() error {
 	return kit.Input("projectId", kit.ReasonArchived, "project is archived")
 }
 
+// ArchivedErr is the error a write into an archived project gets.
+func ArchivedErr() error { return archivedErr() }
+
 func keyTakenErr() error { return kit.Input("key", kit.ReasonTaken, "key is already used") }
 
 // checkVisibility requires v to name a visibility.

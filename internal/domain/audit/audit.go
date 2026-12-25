@@ -256,10 +256,29 @@ func Diff(before, after map[string]any) map[string]Change {
 	return out
 }
 
-// FieldChange is a stored change; From/To are JSON values.
+// FieldChange is a stored change; From/To are JSON values. FromHidden and
+// ToHidden: the value was the id of a project, state, milestone or issue of a
+// project the reader cannot see, or an issue's number in such a project; it
+// reads as JSON null.
 type FieldChange struct {
-	Field    string
-	From, To json.RawMessage
+	Field                string
+	From, To             json.RawMessage
+	FromHidden, ToHidden bool
+}
+
+// refFields are the change fields that hold the id of a project, a state, a
+// milestone or an issue, which a reader who cannot see its project must not
+// get.
+var refFields = map[string]bool{"projectId": true, "stateId": true, "milestoneId": true, "parentId": true}
+
+// refID returns the id a ref field value holds, if it is one.
+func refID(raw json.RawMessage) (uuid.UUID, bool) {
+	var s string
+	if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &s) != nil {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(s)
+	return id, err == nil
 }
 
 // Name is a label, milestone, state or project (by its key) named by an event,
@@ -397,46 +416,83 @@ func window(a page.Args) (page.Window, *time.Time, *uuid.UUID, error) {
 	return w, &t, &c.ID, nil
 }
 
-// entries decodes rows, hiding the names the context's viewer may not see.
+// entries decodes rows, hiding the names and the ids the context's viewer may
+// not see.
 func (s *Service) entries(ctx context.Context, rows []q.AuditEvent) ([]Entry, error) {
 	stored := make([]map[uuid.UUID]storedName, len(rows))
+	changes := make([][]FieldChange, len(rows))
+	var unnamed []uuid.UUID
 	for i, r := range rows {
-		if r.Names == nil {
-			continue
+		if r.Names != nil {
+			if err := json.Unmarshal(r.Names, &stored[i]); err != nil {
+				return nil, fmt.Errorf("audit: decode names: %w", err)
+			}
 		}
-		if err := json.Unmarshal(r.Names, &stored[i]); err != nil {
-			return nil, fmt.Errorf("audit: decode names: %w", err)
+		var err error
+		if changes[i], err = decodeChanges(r.Changes); err != nil {
+			return nil, err
+		}
+		for _, c := range changes[i] {
+			if !refFields[c.Field] {
+				continue
+			}
+			for _, raw := range []json.RawMessage{c.From, c.To} {
+				if id, ok := refID(raw); ok {
+					if _, named := stored[i][id]; !named {
+						unnamed = append(unnamed, id)
+					}
+				}
+			}
 		}
 	}
-	hide, err := s.nameFilter(ctx, stored)
+	hide, err := s.nameFilter(ctx, stored, unnamed)
 	if err != nil {
 		return nil, err
 	}
 	entries := make([]Entry, 0, len(rows))
 	for i, r := range rows {
-		e, err := toEntry(r, stored[i], hide)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, e)
+		entries = append(entries, toEntry(r, changes[i], stored[i], hide))
 	}
 	return entries, nil
 }
 
-// nameFilter returns whether a stored name is hidden from the context's
-// viewer. A milestone, state or project is hidden when the viewer cannot see
-// the project stored with it; a project that no longer exists counts as
-// hidden. A name stored without its project is shown only when a live row
-// confirms it: a label, or a milestone, state or project of a project the
-// viewer can see; a type label is always shown. Labels are workspace-wide
-// and never hidden. One statement, none when the viewer sees every project or
-// nothing needs checking.
-func (s *Service) nameFilter(ctx context.Context, stored []map[uuid.UUID]storedName) (func(uuid.UUID, storedName) bool, error) {
+// decodeChanges reads a changes column, sorted by field.
+func decodeChanges(raw []byte) ([]FieldChange, error) {
+	var m map[string]struct {
+		From json.RawMessage `json:"from"`
+		To   json.RawMessage `json:"to"`
+	}
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, fmt.Errorf("audit: decode changes: %w", err)
+	}
+	changes := make([]FieldChange, 0, len(m))
+	for f, c := range m {
+		changes = append(changes, FieldChange{Field: f, From: c.From, To: c.To})
+	}
+	sort.Slice(changes, func(i, j int) bool { return changes[i].Field < changes[j].Field })
+	return changes, nil
+}
+
+// hider reports whether the id of an entry is hidden from the reader; named
+// tells whether the entry stores a name for it (n).
+type hider func(id uuid.UUID, n storedName, named bool) bool
+
+// nameFilter returns whether a stored name, or an id that a ref field holds
+// without a stored name (unnamed), is hidden from the context's viewer. A
+// milestone, state or project is hidden when the viewer cannot see the
+// project stored with it; a project that no longer exists counts as hidden.
+// A name stored without its project, and an unnamed id, is shown only when a
+// live row confirms it: a label, or a milestone, state, project or issue of a
+// project the viewer can see; a type label is always shown. Labels are
+// workspace-wide and never hidden. One statement, none when the viewer sees
+// every project or nothing needs checking.
+func (s *Service) nameFilter(ctx context.Context, stored []map[uuid.UUID]storedName, unnamed []uuid.UUID) (hider, error) {
 	v := kit.ViewerFrom(ctx)
 	if v.All {
-		return func(uuid.UUID, storedName) bool { return false }, nil
+		return func(uuid.UUID, storedName, bool) bool { return false }, nil
 	}
-	var projects, unknown []uuid.UUID
+	var projects []uuid.UUID
+	unknown := unnamed
 	for _, names := range stored {
 		for id, n := range names {
 			switch {
@@ -460,8 +516,10 @@ func (s *Service) nameFilter(ctx context.Context, stored []map[uuid.UUID]storedN
 			visible[id] = true
 		}
 	}
-	return func(id uuid.UUID, n storedName) bool {
+	return func(id uuid.UUID, n storedName, named bool) bool {
 		switch {
+		case !named:
+			return !visible[id]
 		case n.Kind == "label" || (n.Kind == "" && n.Type):
 			return false
 		case n.Project != nil:
@@ -477,31 +535,57 @@ func entryCursor(e Entry) string {
 	return page.Encode(page.Cursor{F: cursorField, D: "asc", V: v, ID: e.ID})
 }
 
-// toEntry builds the entry of r from its decoded names; a hidden name keeps
-// only its id and Hidden.
-func toEntry(r q.AuditEvent, stored map[uuid.UUID]storedName, hidden func(uuid.UUID, storedName) bool) (Entry, error) {
-	var m map[string]struct {
-		From json.RawMessage `json:"from"`
-		To   json.RawMessage `json:"to"`
+// toEntry builds the entry of r from its decoded changes and names. A hidden
+// name keeps only its id and Hidden; a hidden id in a ref field reads as JSON
+// null with FromHidden or ToHidden set.
+func toEntry(r q.AuditEvent, changes []FieldChange, stored map[uuid.UUID]storedName, hidden hider) Entry {
+	isHidden := func(raw json.RawMessage) bool {
+		id, ok := refID(raw)
+		if !ok {
+			return false
+		}
+		n, named := stored[id]
+		return hidden(id, n, named)
 	}
-	if err := json.Unmarshal(r.Changes, &m); err != nil {
-		return Entry{}, fmt.Errorf("audit: decode changes: %w", err)
+	for i, c := range changes {
+		if !refFields[c.Field] {
+			continue
+		}
+		if isHidden(c.From) {
+			changes[i].From, changes[i].FromHidden = nil, true
+		}
+		if isHidden(c.To) {
+			changes[i].To, changes[i].ToHidden = nil, true
+		}
 	}
-	changes := make([]FieldChange, 0, len(m))
-	for f, c := range m {
-		changes = append(changes, FieldChange{Field: f, From: c.From, To: c.To})
+	// The number an issue had in a hidden project is hidden with it.
+	var from, to bool
+	for _, c := range changes {
+		if c.Field == "projectId" {
+			from, to = c.FromHidden, c.ToHidden
+		}
 	}
-	sort.Slice(changes, func(i, j int) bool { return changes[i].Field < changes[j].Field })
+	for i, c := range changes {
+		if c.Field != "number" {
+			continue
+		}
+		if from {
+			changes[i].From, changes[i].FromHidden = nil, true
+		}
+		if to {
+			changes[i].To, changes[i].ToHidden = nil, true
+		}
+	}
 	names := make([]Name, 0, len(stored))
 	for id, n := range stored {
-		if hidden(id, n) {
+		if hidden(id, n, true) {
 			names = append(names, Name{ID: id, Hidden: true})
 			continue
 		}
 		names = append(names, Name{ID: id, Name: n.Name, Type: n.Type})
 	}
 	sort.Slice(names, func(i, j int) bool { return names[i].ID.String() < names[j].ID.String() })
-	return Entry{ID: r.ID, ActorID: r.ActorID, Action: r.Action, Changes: changes, Names: names, At: r.CreatedAt}, nil
+	return Entry{ID: r.ID, ActorID: r.ActorID, Action: r.Action, Changes: changes, Names: names, At: r.CreatedAt}
 }
 
 // DeleteProject removes the events of a project, its states and the issues

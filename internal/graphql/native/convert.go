@@ -8,6 +8,7 @@ import (
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/google/uuid"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/kit"
@@ -24,6 +25,7 @@ type Project struct {
 	ArchivedAt  *time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	Visibility  ProjectVisibility
 
 	uid uuid.UUID
 }
@@ -43,8 +45,22 @@ type State struct {
 func projectOut(p project.Project) *Project {
 	return &Project{
 		ID: p.ID.String(), Key: p.Key, Name: p.Name, Description: p.Description, Icon: p.Icon, Color: p.Color,
-		ArchivedAt: p.ArchivedAt, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, uid: p.ID,
+		ArchivedAt: p.ArchivedAt, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+		Visibility: visibilityOut(p.Visibility), uid: p.ID,
 	}
+}
+
+func visibilityOut(v access.Visibility) ProjectVisibility {
+	return ProjectVisibility(strings.ToUpper(string(v)))
+}
+
+// visibilityIn maps an optional visibility input to the domain's value.
+func visibilityIn(v *ProjectVisibility) *string {
+	if v == nil {
+		return nil
+	}
+	s := strings.ToLower(string(*v))
+	return &s
 }
 
 func stateOut(s project.State) *State {
@@ -219,11 +235,19 @@ func jsonText(raw json.RawMessage) *string {
 func historyEntryOut(e audit.Entry) *HistoryEntry {
 	changes := make([]FieldChange, 0, len(e.Changes))
 	for _, c := range e.Changes {
-		changes = append(changes, FieldChange{Field: c.Field, From: jsonText(c.From), To: jsonText(c.To)})
+		changes = append(changes, FieldChange{
+			Field: c.Field, From: jsonText(c.From), To: jsonText(c.To), FromHidden: c.FromHidden, ToHidden: c.ToHidden,
+		})
 	}
 	names := make([]HistoryName, 0, len(e.Names))
 	for _, n := range e.Names {
-		names = append(names, HistoryName{ID: n.ID.String(), Name: n.Name, Type: n.Type})
+		if n.Hidden {
+			// Neither the id nor the name of what the viewer cannot see.
+			names = append(names, HistoryName{Hidden: true})
+			continue
+		}
+		id, name := n.ID.String(), n.Name
+		names = append(names, HistoryName{ID: &id, Name: &name, Type: n.Type})
 	}
 	return &HistoryEntry{ID: e.ID.String(), Action: e.Action, Changes: changes, Names: names, CreatedAt: e.At, actorID: e.ActorID}
 }
