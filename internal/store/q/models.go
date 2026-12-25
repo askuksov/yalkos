@@ -335,6 +335,7 @@ type Project struct {
 	ArchivedAt      *time.Time
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	Visibility      string
 }
 
 type ProjectKey struct {

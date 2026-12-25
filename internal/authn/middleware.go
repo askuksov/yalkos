@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/askuksov/yalkos/internal/auth"
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 )
 
@@ -82,7 +83,7 @@ func ClearSessionCookie(ctx context.Context) {
 	}
 }
 
-// Middleware puts the caller (if any) into the request context.
+// Middleware puts the caller (if any) and its access.Viewer into the request context.
 // An Authorization header always wins: an invalid key means "anonymous", the cookie
 // is not consulted. Cookie-authenticated unsafe requests from a foreign Origin
 // get 403 (CSRF defence on top of SameSite=Lax; also surfaces a wrong BASE_URL).
@@ -128,6 +129,7 @@ func Middleware(a Authenticator, baseURL *url.URL, logger *slog.Logger, trusted 
 			}
 			if actor != nil {
 				ctx = context.WithValue(ctx, actorKey, actor)
+				ctx = access.WithViewer(ctx, access.Of(actor.User))
 			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})

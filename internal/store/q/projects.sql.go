@@ -15,7 +15,7 @@ import (
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (workspace_id, key, name, description, icon, color, created_by, created_at, updated_at)
 VALUES ((SELECT id FROM workspaces LIMIT 1), $1, $2, $3, $4, $5, $6, $7, $7)
-RETURNING id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at
+RETURNING id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility
 `
 
 type CreateProjectParams struct {
@@ -52,6 +52,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Visibility,
 	)
 	return i, err
 }
@@ -66,7 +67,7 @@ func (q *Queries) DeleteProject(ctx context.Context, id uuid.UUID) error {
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at FROM projects WHERE id = $1
+SELECT id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility FROM projects WHERE id = $1
 `
 
 func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -85,12 +86,13 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Visibility,
 	)
 	return i, err
 }
 
 const getProjectByKey = `-- name: GetProjectByKey :one
-SELECT p.id, p.workspace_id, p.key, p.name, p.description, p.icon, p.color, p.sequence_counter, p.created_by, p.archived_at, p.created_at, p.updated_at FROM projects p JOIN project_keys k ON k.project_id = p.id WHERE k.key = $1
+SELECT p.id, p.workspace_id, p.key, p.name, p.description, p.icon, p.color, p.sequence_counter, p.created_by, p.archived_at, p.created_at, p.updated_at, p.visibility FROM projects p JOIN project_keys k ON k.project_id = p.id WHERE k.key = $1
 `
 
 // Current or former key.
@@ -110,12 +112,13 @@ func (q *Queries) GetProjectByKey(ctx context.Context, key string) (Project, err
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Visibility,
 	)
 	return i, err
 }
 
 const getProjectForUpdate = `-- name: GetProjectForUpdate :one
-SELECT id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at FROM projects WHERE id = $1 FOR UPDATE
+SELECT id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility FROM projects WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetProjectForUpdate(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -134,6 +137,7 @@ func (q *Queries) GetProjectForUpdate(ctx context.Context, id uuid.UUID) (Projec
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Visibility,
 	)
 	return i, err
 }
@@ -188,7 +192,7 @@ func (q *Queries) ListProjectLiveIssueIDs(ctx context.Context, projectID uuid.UU
 }
 
 const listProjectsBackward = `-- name: ListProjectsBackward :many
-SELECT projects.id, projects.workspace_id, projects.key, projects.name, projects.description, projects.icon, projects.color, projects.sequence_counter, projects.created_by, projects.archived_at, projects.created_at, projects.updated_at, lower(name)::text AS sort_name FROM projects
+SELECT projects.id, projects.workspace_id, projects.key, projects.name, projects.description, projects.icon, projects.color, projects.sequence_counter, projects.created_by, projects.archived_at, projects.created_at, projects.updated_at, projects.visibility, lower(name)::text AS sort_name FROM projects
 WHERE ($1::bool OR archived_at IS NULL)
   AND ($2::text IS NULL OR (lower(name), id) < ($2::text, $3::uuid))
 ORDER BY lower(name) DESC, id DESC
@@ -234,6 +238,7 @@ func (q *Queries) ListProjectsBackward(ctx context.Context, arg ListProjectsBack
 			&i.Project.ArchivedAt,
 			&i.Project.CreatedAt,
 			&i.Project.UpdatedAt,
+			&i.Project.Visibility,
 			&i.SortName,
 		); err != nil {
 			return nil, err
@@ -247,7 +252,7 @@ func (q *Queries) ListProjectsBackward(ctx context.Context, arg ListProjectsBack
 }
 
 const listProjectsByIDs = `-- name: ListProjectsByIDs :many
-SELECT id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at FROM projects WHERE id = ANY($1::uuid[])
+SELECT id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility FROM projects WHERE id = ANY($1::uuid[])
 `
 
 func (q *Queries) ListProjectsByIDs(ctx context.Context, ids []uuid.UUID) ([]Project, error) {
@@ -272,6 +277,7 @@ func (q *Queries) ListProjectsByIDs(ctx context.Context, ids []uuid.UUID) ([]Pro
 			&i.ArchivedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Visibility,
 		); err != nil {
 			return nil, err
 		}
@@ -284,7 +290,7 @@ func (q *Queries) ListProjectsByIDs(ctx context.Context, ids []uuid.UUID) ([]Pro
 }
 
 const listProjectsForward = `-- name: ListProjectsForward :many
-SELECT projects.id, projects.workspace_id, projects.key, projects.name, projects.description, projects.icon, projects.color, projects.sequence_counter, projects.created_by, projects.archived_at, projects.created_at, projects.updated_at, lower(name)::text AS sort_name FROM projects
+SELECT projects.id, projects.workspace_id, projects.key, projects.name, projects.description, projects.icon, projects.color, projects.sequence_counter, projects.created_by, projects.archived_at, projects.created_at, projects.updated_at, projects.visibility, lower(name)::text AS sort_name FROM projects
 WHERE ($1::bool OR archived_at IS NULL)
   AND ($2::text IS NULL OR (lower(name), id) > ($2::text, $3::uuid))
 ORDER BY lower(name), id
@@ -330,6 +336,7 @@ func (q *Queries) ListProjectsForward(ctx context.Context, arg ListProjectsForwa
 			&i.Project.ArchivedAt,
 			&i.Project.CreatedAt,
 			&i.Project.UpdatedAt,
+			&i.Project.Visibility,
 			&i.SortName,
 		); err != nil {
 			return nil, err
@@ -379,7 +386,7 @@ func (q *Queries) NextIssueNumber(ctx context.Context, id uuid.UUID) (int32, err
 }
 
 const setProjectArchived = `-- name: SetProjectArchived :one
-UPDATE projects SET archived_at = $1, updated_at = $2 WHERE id = $3 RETURNING id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at
+UPDATE projects SET archived_at = $1, updated_at = $2 WHERE id = $3 RETURNING id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility
 `
 
 type SetProjectArchivedParams struct {
@@ -404,6 +411,7 @@ func (q *Queries) SetProjectArchived(ctx context.Context, arg SetProjectArchived
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Visibility,
 	)
 	return i, err
 }
@@ -412,7 +420,7 @@ const updateProject = `-- name: UpdateProject :one
 UPDATE projects
 SET key = $1, name = $2, description = $3, icon = $4, color = $5, updated_at = $6
 WHERE id = $7
-RETURNING id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at
+RETURNING id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility
 `
 
 type UpdateProjectParams struct {
@@ -449,6 +457,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.ArchivedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Visibility,
 	)
 	return i, err
 }

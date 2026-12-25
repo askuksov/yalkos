@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 )
 
@@ -66,6 +67,39 @@ func TestActorFromAPIKeyBearerAndBare(t *testing.T) {
 		if a == nil || a.User.ID != keyUser.ID || a.Via != "api_key" {
 			t.Errorf("%q → actor %+v", h, a)
 		}
+	}
+}
+
+func TestMiddlewarePutsViewer(t *testing.T) {
+	admin := account.User{ID: uuid.New(), Role: account.RoleAdmin}
+	member := account.User{ID: uuid.New(), Role: account.RoleMember}
+	u, _ := url.Parse("http://localhost:8080")
+	mw := Middleware(fakeAuth{
+		keys:     map[string]account.User{"yal_api_member": member},
+		sessions: map[string]account.User{"sess-admin": admin},
+	}, u, quiet)
+	viewer := func(req *http.Request) access.Viewer {
+		var v access.Viewer
+		mw(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			v = access.From(r.Context())
+		})).ServeHTTP(httptest.NewRecorder(), req)
+		return v
+	}
+
+	req := httptest.NewRequest("POST", "/api/graphql", nil)
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: "sess-admin"})
+	if v := viewer(req); v != (access.Viewer{User: admin.ID, All: true}) {
+		t.Errorf("admin session → viewer %+v", v)
+	}
+
+	req = httptest.NewRequest("POST", "/graphql", nil)
+	req.Header.Set("Authorization", "Bearer yal_api_member")
+	if v := viewer(req); v != (access.Viewer{User: member.ID}) {
+		t.Errorf("member key → viewer %+v", v)
+	}
+
+	if v := viewer(httptest.NewRequest("POST", "/graphql", nil)); v != (access.Viewer{}) {
+		t.Errorf("anonymous → viewer %+v", v)
 	}
 }
 

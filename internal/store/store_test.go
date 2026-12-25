@@ -91,6 +91,23 @@ func TestRollbackRevertsLatest(t *testing.T) {
 		t.Error("email tables or invites.email are missing after migrating")
 	}
 	if v, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || v != latest {
+		t.Fatalf("Rollback of the project visibility migration = %d, %v; want %d", v, err, latest)
+	}
+	var visibilityLeft bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+			WHERE table_name = 'projects' AND column_name = 'visibility')
+		OR EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('can_see_project', 'visible_project_ids'))
+		OR to_regclass('public.project_members_user') IS NOT NULL`).Scan(&visibilityLeft); err != nil {
+		t.Fatal(err)
+	}
+	if visibilityLeft {
+		t.Error("projects.visibility, its functions or project_members_user still exist after rolling back its migration")
+	}
+	if !tableExists("notifications") {
+		t.Error("earlier tables are gone after rolling back the project visibility migration")
+	}
+	latest--
+	if v, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || v != latest {
 		t.Fatalf("Rollback of the notifications migration = %d, %v; want %d", v, err, latest)
 	}
 	for _, table := range []string{"issue_subscriptions", "notifications", "notification_channels", "notification_prefs",
@@ -125,8 +142,8 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MigrationStatus: %v", err)
 	}
-	if current != latest-1 || last != latest+1 {
-		t.Errorf("status = current %d, latest %d; want %d, %d", current, last, latest-1, latest+1)
+	if current != latest-1 || last != latest+2 {
+		t.Errorf("status = current %d, latest %d; want %d, %d", current, last, latest-1, latest+2)
 	}
 	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-1 {
 		t.Fatalf("second Rollback = %d, %v; want %d", version, err, latest-1)
@@ -196,8 +213,8 @@ func TestCIKindBackfill(t *testing.T) {
 	if err := store.Migrate(ctx, pool, db.Migrations()); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	// The notifications migration first, then the one under test.
-	for range 2 {
+	// The project visibility and notifications migrations first, then the one under test.
+	for range 3 {
 		if _, err := store.Rollback(ctx, pool, db.Migrations()); err != nil {
 			t.Fatalf("Rollback: %v", err)
 		}
