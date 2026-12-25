@@ -112,6 +112,7 @@ type Documents = {
     "\n  mutation CreateProject($input: CreateProjectInput!) {\n    createProject(input: $input) { id key }\n  }\n": typeof types.CreateProjectDocument,
     "\n  mutation UpdateProject($id: ID!, $input: UpdateProjectInput!) {\n    updateProject(id: $id, input: $input) { id key name description icon color visibility }\n  }\n": typeof types.UpdateProjectDocument,
     "\n  query ProjectAccessImpact($id: String!, $visibility: ProjectVisibility!) {\n    project(id: $id) { id accessImpact(visibility: $visibility) { usersLosingAccess issuesUnassigned } }\n  }\n": typeof types.ProjectAccessImpactDocument,
+    "\n  query ProjectRemovalImpact($id: String!, $userId: ID!) {\n    project(id: $id) { id accessImpact(removeUserId: $userId) { usersLosingAccess issuesUnassigned } }\n  }\n": typeof types.ProjectRemovalImpactDocument,
     "\n  mutation ArchiveProject($id: ID!) {\n    archiveProject(id: $id) { id archivedAt }\n  }\n": typeof types.ArchiveProjectDocument,
     "\n  mutation DeleteProject($id: ID!, $confirmKey: String!) {\n    deleteProject(id: $id, confirmKey: $confirmKey)\n  }\n": typeof types.DeleteProjectDocument,
     "\n  mutation AddProjectMember($projectId: ID!, $userId: ID!) {\n    addProjectMember(projectId: $projectId, userId: $userId) { id isMember }\n  }\n": typeof types.AddProjectMemberDocument,
@@ -221,6 +222,7 @@ const documents: Documents = {
     "\n  mutation CreateProject($input: CreateProjectInput!) {\n    createProject(input: $input) { id key }\n  }\n": types.CreateProjectDocument,
     "\n  mutation UpdateProject($id: ID!, $input: UpdateProjectInput!) {\n    updateProject(id: $id, input: $input) { id key name description icon color visibility }\n  }\n": types.UpdateProjectDocument,
     "\n  query ProjectAccessImpact($id: String!, $visibility: ProjectVisibility!) {\n    project(id: $id) { id accessImpact(visibility: $visibility) { usersLosingAccess issuesUnassigned } }\n  }\n": types.ProjectAccessImpactDocument,
+    "\n  query ProjectRemovalImpact($id: String!, $userId: ID!) {\n    project(id: $id) { id accessImpact(removeUserId: $userId) { usersLosingAccess issuesUnassigned } }\n  }\n": types.ProjectRemovalImpactDocument,
     "\n  mutation ArchiveProject($id: ID!) {\n    archiveProject(id: $id) { id archivedAt }\n  }\n": types.ArchiveProjectDocument,
     "\n  mutation DeleteProject($id: ID!, $confirmKey: String!) {\n    deleteProject(id: $id, confirmKey: $confirmKey)\n  }\n": types.DeleteProjectDocument,
     "\n  mutation AddProjectMember($projectId: ID!, $userId: ID!) {\n    addProjectMember(projectId: $projectId, userId: $userId) { id isMember }\n  }\n": types.AddProjectMemberDocument,
@@ -638,6 +640,10 @@ export function graphql(source: "\n  mutation UpdateProject($id: ID!, $input: Up
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  query ProjectAccessImpact($id: String!, $visibility: ProjectVisibility!) {\n    project(id: $id) { id accessImpact(visibility: $visibility) { usersLosingAccess issuesUnassigned } }\n  }\n"): (typeof documents)["\n  query ProjectAccessImpact($id: String!, $visibility: ProjectVisibility!) {\n    project(id: $id) { id accessImpact(visibility: $visibility) { usersLosingAccess issuesUnassigned } }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query ProjectRemovalImpact($id: String!, $userId: ID!) {\n    project(id: $id) { id accessImpact(removeUserId: $userId) { usersLosingAccess issuesUnassigned } }\n  }\n"): (typeof documents)["\n  query ProjectRemovalImpact($id: String!, $userId: ID!) {\n    project(id: $id) { id accessImpact(removeUserId: $userId) { usersLosingAccess issuesUnassigned } }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

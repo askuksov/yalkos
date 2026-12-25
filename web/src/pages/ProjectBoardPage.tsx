@@ -11,6 +11,7 @@ import { useLabels } from '../features/labels/useLabels'
 import { useMilestones } from '../features/milestones/useMilestones'
 import { toSearch } from '../features/issues/filters'
 import { useViewParams } from '../features/issues/useViewParams'
+import { ProjectName } from '../features/projects/ProjectName'
 import { ArchivedBanner } from './ProjectIssuesPage'
 
 export function ProjectBoardPage() {
@@ -30,7 +31,7 @@ export function ProjectBoardPage() {
   }
   return (
     <>
-      <PageHeader title={project.name}>
+      <PageHeader title={project.name} heading={<ProjectName project={project} />}>
         <FilterBar {...scope} />
         <DisplayMenu params={params} onChange={setParams} onView={onView} />
       </PageHeader>

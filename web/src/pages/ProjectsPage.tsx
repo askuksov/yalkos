@@ -10,13 +10,19 @@ import { UnarchiveProjectMutation } from '../features/issues/fragments'
 import { CreateProjectDialog } from '../features/projects/CreateProjectDialog'
 import { AddProjectMemberMutation, BrowseProjectsQuery, RemoveProjectMemberMutation } from '../features/projects/operations'
 import { ProjectIcon } from '../features/projects/ProjectIcon'
+import { ProjectName } from '../features/projects/ProjectName'
+import { RemoveMemberDialog } from '../features/projects/RemoveMemberDialog'
 import s from '../features/projects/projects.module.css'
 import { useInvalidateProjects } from '../features/projects/useInvalidateProjects'
 import { compareNames } from '../i18n'
 import { Button } from '../ui/Button'
 import { useToast } from '../ui/useToast'
 
-/** All projects: join/leave; admins create projects and see the archived ones. */
+/**
+ * All projects the viewer sees: join/leave; admins create projects and see the
+ * archived ones. Only Owners and Admins join a private project (members are
+ * added by others); leaving one asks first.
+ */
 export function ProjectsPage() {
   const { t } = useTranslation(['projects', 'common'])
   const isAdmin = useIsAdmin()
@@ -24,6 +30,7 @@ export function ProjectsPage() {
   const toast = useToast()
   const invalidate = useInvalidateProjects()
   const [creating, setCreating] = useState(false)
+  const [leaving, setLeaving] = useState<{ id: string; name: string } | null>(null)
   const projects = useQuery({
     queryKey: ['browseProjects'],
     queryFn: () => request(BrowseProjectsQuery, { includeArchived: true }),
@@ -62,12 +69,26 @@ export function ProjectsPage() {
                 <ProjectIcon project={p} />
                 <span className={s.key}>{p.key}</span>
                 <span className={s.name}>
-                  <Link to={`/p/${p.key}`}>{p.name}</Link>
+                  <Link to={`/p/${p.key}`}>
+                    <ProjectName project={p} />
+                  </Link>
                 </span>
                 <span className={s.muted}>{t('browse.members', { count: p.members.length })}</span>
-                <Button size="sm" variant={p.isMember ? 'secondary' : 'primary'} disabled={membership.isPending} onClick={() => membership.mutate({ projectId: p.id, join: !p.isMember })}>
-                  {p.isMember ? t('browse.leave') : t('browse.join')}
-                </Button>
+                {p.isMember && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={membership.isPending}
+                    onClick={() => (p.visibility === 'PRIVATE' ? setLeaving(p) : membership.mutate({ projectId: p.id, join: false }))}
+                  >
+                    {t('browse.leave')}
+                  </Button>
+                )}
+                {!p.isMember && (isAdmin || p.visibility !== 'PRIVATE') && (
+                  <Button size="sm" variant="primary" disabled={membership.isPending} onClick={() => membership.mutate({ projectId: p.id, join: true })}>
+                    {t('browse.join')}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
@@ -81,7 +102,9 @@ export function ProjectsPage() {
                   <ProjectIcon project={p} />
                   <span className={s.key}>{p.key}</span>
                   <span className={s.name}>
-                    <Link to={`/p/${p.key}`}>{p.name}</Link>
+                    <Link to={`/p/${p.key}`}>
+                      <ProjectName project={p} />
+                    </Link>
                   </span>
                   <Button size="sm" disabled={unarchive.isPending} onClick={() => unarchive.mutate(p.id)}>
                     {t('browse.unarchive')}
@@ -92,6 +115,7 @@ export function ProjectsPage() {
           </section>
         )}
       </div>
+      {leaving && viewer && <RemoveMemberDialog project={leaving} user={viewer} self onClose={() => setLeaving(null)} onRemoved={() => void invalidate()} />}
       <CreateProjectDialog open={creating} onClose={() => setCreating(false)} takenKeys={new Set(all.map((p) => p.key))} />
     </>
   )

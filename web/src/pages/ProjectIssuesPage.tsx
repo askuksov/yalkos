@@ -17,6 +17,7 @@ import { IssueList } from '../features/issues/IssueList'
 import s from '../features/issues/issues.module.css'
 import { toSearch } from '../features/issues/filters'
 import { useViewParams } from '../features/issues/useViewParams'
+import { ProjectName } from '../features/projects/ProjectName'
 import { Button } from '../ui/Button'
 import { useToast } from '../ui/useToast'
 
@@ -39,7 +40,7 @@ export function ProjectIssuesPage() {
   useCreateDefaults(archived ? null : { projectId: project.id })
   return (
     <>
-      <PageHeader title={project.name}>
+      <PageHeader title={project.name} heading={<ProjectName project={project} />}>
         <FilterBar {...scope} />
         <DisplayMenu params={params} onChange={setParams} onView={onView} />
       </PageHeader>

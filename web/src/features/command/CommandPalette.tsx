@@ -17,6 +17,7 @@ import { StateIcon } from '../../ui/StateIcon'
 import { useToast } from '../../ui/useToast'
 import { useCreateIssue } from '../issues/createIssue'
 import { ProjectIcon } from '../projects/ProjectIcon'
+import { ProjectName } from '../projects/ProjectName'
 import s from './command.module.css'
 import { type PaletteApi, PaletteContext, type PalettePage } from './palette'
 import { AssigneePage, DeletePage, DuePage, GoMilestonePage, LabelsPage, MilestonePage, MovePage, ParentPage, PriorityPage, StatePage, TypePage } from './pages'
@@ -157,13 +158,20 @@ function RootPage({ q, targets, searchOnly, push, close, onHelp }: RootProps) {
   const results = text ? (found.data?.issues.nodes ?? []).filter((i) => i.id !== exactHit?.id) : []
   const recent = text ? [] : getRecent()
 
-  type Item = { key: string; label: string; icon?: ReactNode; run: () => void }
+  // content, when set, is shown instead of label; label still matches the query.
+  type Item = { key: string; label: string; content?: ReactNode; icon?: ReactNode; run: () => void }
   const goTo: Item[] = [
     { key: 'my', label: t('goTo.myIssues'), run: () => go('/my-issues') },
     ...projects
       .filter((p) => p.isMember)
       .sort((a, b) => compareNames(a.name, b.name))
-      .map((p) => ({ key: `p-${p.id}`, label: t('goTo.project', { name: p.name }), icon: <ProjectIcon project={p} />, run: () => go(`/p/${p.key}`) })),
+      .map((p) => ({
+        key: `p-${p.id}`,
+        label: t('goTo.project', { name: p.name }),
+        content: <ProjectName project={p} />,
+        icon: <ProjectIcon project={p} />,
+        run: () => go(`/p/${p.key}`),
+      })),
     { key: 'milestones', label: t('goTo.milestone'), run: () => push('goMilestone') },
     { key: 'browse', label: t('goTo.browseProjects'), run: () => go('/projects') },
     { key: 'members', label: t('goTo.members'), run: () => go('/settings/members') },
@@ -257,7 +265,7 @@ function RootPage({ q, targets, searchOnly, push, close, onHelp }: RootProps) {
           {goTo.map((i) => (
             <Command.Item key={i.key} value={i.key} onSelect={i.run}>
               {i.icon}
-              <span className={s.label}>{i.label}</span>
+              <span className={s.label}>{i.content ?? i.label}</span>
             </Command.Item>
           ))}
         </Command.Group>

@@ -27,6 +27,13 @@ export const ProjectAccessImpactQuery = graphql(`
   }
 `)
 
+// What removing a user takes away; members ask it too.
+export const ProjectRemovalImpactQuery = graphql(`
+  query ProjectRemovalImpact($id: String!, $userId: ID!) {
+    project(id: $id) { id accessImpact(removeUserId: $userId) { usersLosingAccess issuesUnassigned } }
+  }
+`)
+
 export const ArchiveProjectMutation = graphql(`
   mutation ArchiveProject($id: ID!) {
     archiveProject(id: $id) { id archivedAt }
