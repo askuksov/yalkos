@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Private projects: Owners and Admins can make a project visible only to its members, Owners and Admins, who alone see it and its issues in the app, the APIs, MCP, notifications, live updates and webhooks; any member can invite others. See [docs/private-projects.md](docs/private-projects.md).
+- The Yalkos API has `Project.visibility` and `Project.accessImpact`; the Linear-compatible API reports private projects as private teams.
+
+### Changed
+
+- `yalkos import plane` imports secret Plane projects as private.
+- Mentioning or assigning someone who cannot see an issue no longer subscribes them to it.
+- A Member who changes the membership of others in a project that does not exist gets "not found" instead of "forbidden".
+
 ## [0.1.8] - 2026-12-24
 
 ### Added
