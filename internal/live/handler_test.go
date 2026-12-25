@@ -94,7 +94,7 @@ func newEventsApp(t *testing.T, s *sessions, o opts) eventsApp {
 	}
 	pool, users, _ := testfx.New(t)
 	s.user = users.Member
-	h := start(t, live.NewHub(connector(pool.Config().ConnString()), live.NewNames(q.New(pool)), quiet))
+	h := start(t, live.NewHub(connector(pool.Config().ConnString()), live.NewNames(q.New(pool)), quiet, live.NewAccess(q.New(pool))))
 	base, _ := url.Parse("http://yalkos.test")
 	auth := authn.Middleware(s, base, quiet)
 	srv := httptest.NewUnstartedServer(auth(live.HandlerWith(h.Hub, s, o.heartbeat, o.writeTimeout, o.checkTimeout, quiet)))

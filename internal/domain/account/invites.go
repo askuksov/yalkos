@@ -268,6 +268,10 @@ func (s *Service) AcceptInvite(ctx context.Context, token, name, email, password
 		if err := tx.MarkInviteUsed(ctx, q.MarkInviteUsedParams{ID: inv.ID, UsedBy: &u.ID, Now: s.now()}); err != nil {
 			return err
 		}
+		// An invited Admin sees every project from the start.
+		if err := s.notifyAccess(ctx, tx); err != nil {
+			return err
+		}
 		user = toUser(u)
 		session, err = s.newSession(ctx, tx, u.ID)
 		return err

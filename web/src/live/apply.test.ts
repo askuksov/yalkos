@@ -157,6 +157,19 @@ describe('createApplier', () => {
     a.dispose()
   })
 
+  it('access event invalidates every active query, like a reset', async () => {
+    const fns = [watch(['labels']), watch(['projects']), watch(['issue', 'YLK-1'], { issue: { id: 'i1' } })]
+    const changed = vi.fn()
+    await vi.advanceTimersByTimeAsync(0)
+    const a = createApplier(qc)
+    a.onFlush(changed)
+    a.push(ev({ kind: 'access', id: '' }))
+    await vi.advanceTimersByTimeAsync(150)
+    for (const fn of fns) expect(fn).toHaveBeenCalledTimes(2)
+    expect(changed).not.toHaveBeenCalled()
+    a.dispose()
+  })
+
   it('paused applier holds until resume', async () => {
     const labels = watch(['labels'])
     await vi.advanceTimersByTimeAsync(0)

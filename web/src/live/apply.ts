@@ -163,8 +163,8 @@ function invalidate(qc: QueryClient, batch: LiveEvent[]): Promise<unknown> {
  * Turns live messages into query invalidations, batched: applied 150 ms after
  * the last message, but no later than 1 s after the first one held, so a
  * steady flow still applies. Invalidation
- * refetches active queries and marks the rest stale. A reset invalidates
- * everything. Events this tab caused still invalidate, since another change
+ * refetches active queries and marks the rest stale. A reset, or an access
+ * event, invalidates everything. Events this tab caused still invalidate, since another change
  * may have landed in between, but are not reported to onFlush listeners.
  */
 export function createApplier(qc: QueryClient, opts: { delayMs?: number; maxWaitMs?: number } = {}): Applier {
@@ -201,7 +201,8 @@ export function createApplier(qc: QueryClient, opts: { delayMs?: number; maxWait
   return {
     push(m) {
       if (disposed || m.type === 'status') return
-      if (m.type === 'reset') reset = true
+      // An access event means what this user sees may have changed: reload it all.
+      if (m.type === 'reset' || m.event.kind === 'access') reset = true
       else events.push(m.event)
       const at = Date.now()
       firstAt ??= at

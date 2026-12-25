@@ -73,6 +73,13 @@ func (s *Service) changeMembers(ctx context.Context, actor account.User, project
 		if err != nil || !changed {
 			return err
 		}
+		if private {
+			// Who sees the project changed: the events below already go by
+			// the new member list.
+			if err := s.publishAccess(ctx, tx, actor.ID); err != nil {
+				return err
+			}
+		}
 		now := s.now()
 		if err := audit.Record(ctx, tx, audit.Event{
 			EntityType: "project", Action: "update", EntityID: projectID, ProjectID: &projectID, ActorID: &actor.ID,

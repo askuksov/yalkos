@@ -105,6 +105,9 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	projects := project.New(pool, time.Now)
 	// A demoted Admin is unassigned from the private projects they no longer see.
 	accounts.SetDemotionHook(projects.UnassignDemoted)
+	// A role change tells the live hub, which then resets the streams of
+	// the user whose view of the private projects it changed.
+	accounts.SetAccessNotifier(live.Access)
 	issues := issue.New(pool, projects, time.Now)
 
 	if cfg.DataDir == "" {
@@ -206,7 +209,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	projects.SetLive(liveNotifier)
 	attachments.SetLive(liveNotifier)
 	// One connection listens for the live events and hands them to the open
-	// streams; Close at shutdown ends the streams.
+	// streams that can see their projects; Close at shutdown ends the streams.
 	hub := live.NewHub(func(ctx context.Context) (*pgx.Conn, error) {
 		c, err := pgx.ParseConfig(cfg.DatabaseURL)
 		if err != nil {
@@ -214,7 +217,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		}
 		c.RuntimeParams["application_name"] = liveListenApp
 		return pgx.ConnectConfig(ctx, c)
-	}, live.NewNames(q.New(pool)), logger)
+	}, live.NewNames(q.New(pool)), logger, live.NewAccess(q.New(pool)))
 	hubDone := make(chan struct{})
 	go func() {
 		defer close(hubDone)

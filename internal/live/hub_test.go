@@ -166,7 +166,7 @@ func seqs(es []live.Envelope) []uint64 {
 
 func TestHubNumbersAndFansOut(t *testing.T) {
 	pool, users, _ := testfx.New(t)
-	h := start(t, live.NewHub(connector(pool.Config().ConnString()), live.NewNames(q.New(pool)), quiet))
+	h := start(t, live.NewHub(connector(pool.Config().ConnString()), live.NewNames(q.New(pool)), quiet, noPrivate{}))
 	s1 := subscribe(t, h.Hub, users.Member.ID, "")
 	s2 := subscribe(t, h.Hub, users.Admin.ID, "")
 	if s1.Reset || len(s1.Replay) != 0 {
@@ -204,7 +204,7 @@ func TestHubNumbersAndFansOut(t *testing.T) {
 
 func TestHubNameFailureKeepsEvent(t *testing.T) {
 	dbURL, pool := testdb.New(t)
-	h := start(t, live.NewHub(connector(dbURL), fakeNames{err: errors.New("boom")}, quiet))
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{err: errors.New("boom")}, quiet, noPrivate{}))
 	s := subscribe(t, h.Hub, uuid.New(), "")
 	actor := uuid.New()
 	e := label()
@@ -225,7 +225,7 @@ func TestHubNameFailureKeepsEvent(t *testing.T) {
 
 func TestHubResume(t *testing.T) {
 	dbURL, pool := testdb.New(t)
-	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet))
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, noPrivate{}))
 	publish(t, pool, label(), label(), label())
 	h.waitSeq(t, 3)
 
@@ -256,7 +256,7 @@ func inboxFor(user uuid.UUID) live.Event {
 
 func TestHubUserEventOnlyToTarget(t *testing.T) {
 	dbURL, pool := testdb.New(t)
-	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet))
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, noPrivate{}))
 	a, b := uuid.New(), uuid.New()
 	sa := subscribe(t, h.Hub, a, "")
 	sb := subscribe(t, h.Hub, b, "")
@@ -286,7 +286,7 @@ func TestHubUserEventOnlyToTarget(t *testing.T) {
 
 func TestHubReplaySkipsOtherUsersEvents(t *testing.T) {
 	dbURL, pool := testdb.New(t)
-	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet))
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, noPrivate{}))
 	a, b := uuid.New(), uuid.New()
 	publish(t, pool, label(), inboxFor(a), inboxFor(b), label())
 	h.waitSeq(t, 4)
@@ -303,7 +303,7 @@ func TestHubReplaySkipsOtherUsersEvents(t *testing.T) {
 
 func TestHubResumeUnknownEpoch(t *testing.T) {
 	dbURL, pool := testdb.New(t)
-	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet))
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, noPrivate{}))
 	publish(t, pool, label())
 	h.waitSeq(t, 1)
 
@@ -320,7 +320,7 @@ func TestHubResumeUnknownEpoch(t *testing.T) {
 
 func TestHubResumeTooOld(t *testing.T) {
 	dbURL, pool := testdb.New(t)
-	hub := live.NewHub(connector(dbURL), fakeNames{}, quiet)
+	hub := live.NewHub(connector(dbURL), fakeNames{}, quiet, noPrivate{})
 	live.SetRingSize(hub, 2)
 	h := start(t, hub)
 	publish(t, pool, label(), label(), label(), label())
@@ -338,7 +338,7 @@ func TestHubResumeTooOld(t *testing.T) {
 
 func TestHubReconnectSendsReset(t *testing.T) {
 	dbURL, pool := testdb.New(t)
-	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet))
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, noPrivate{}))
 	s := subscribe(t, h.Hub, uuid.New(), "")
 	publish(t, pool, label())
 	if got := next(t, s); got.Seq != 1 {
@@ -376,7 +376,7 @@ func terminate(t *testing.T, pool *pgxpool.Pool) {
 
 func TestHubResumeAfterReconnectReset(t *testing.T) {
 	dbURL, pool := testdb.New(t)
-	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet))
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, noPrivate{}))
 	s := subscribe(t, h.Hub, uuid.New(), "")
 	publish(t, pool, label())
 	if got := next(t, s); got.Seq != 1 {
@@ -427,7 +427,7 @@ func TestHubOutageCursorNeedsReset(t *testing.T) {
 			return nil, errors.New("database down")
 		}
 		return connect(ctx)
-	}, fakeNames{}, quiet))
+	}, fakeNames{}, quiet, noPrivate{}))
 	s := subscribe(t, h.Hub, uuid.New(), "")
 	publish(t, pool, label())
 	if got := next(t, s); got.Seq != 1 {
@@ -469,7 +469,7 @@ func TestHubOutageCursorNeedsReset(t *testing.T) {
 
 func TestHubSlowSubscriber(t *testing.T) {
 	dbURL, pool := testdb.New(t)
-	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet))
+	h := start(t, live.NewHub(connector(dbURL), fakeNames{}, quiet, noPrivate{}))
 	user := uuid.New()
 	slow := subscribe(t, h.Hub, user, "")
 	es := make([]live.Event, 300)
@@ -507,7 +507,7 @@ func TestHubSlowSubscriber(t *testing.T) {
 }
 
 func TestHubStreamCap(t *testing.T) {
-	h := live.NewHub(noDB, fakeNames{}, quiet)
+	h := live.NewHub(noDB, fakeNames{}, quiet, noPrivate{})
 	t.Cleanup(h.Close)
 	user := uuid.New()
 	var first *live.Sub
@@ -527,7 +527,7 @@ func TestHubStreamCap(t *testing.T) {
 }
 
 func TestHubCloseEndsSubs(t *testing.T) {
-	h := live.NewHub(noDB, fakeNames{}, quiet)
+	h := live.NewHub(noDB, fakeNames{}, quiet, noPrivate{})
 	var subs []*live.Sub
 	for range 3 {
 		subs = append(subs, subscribe(t, h, uuid.New(), ""))

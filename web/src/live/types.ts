@@ -1,6 +1,7 @@
 /** A change as the server describes it: ids only, never contents. */
 export type LiveEvent = {
-  kind: 'issue' | 'comment' | 'label' | 'milestone' | 'state' | 'project' | 'attachment' | 'gitlink' | 'inbox'
+  /** access: who can see which project changed; the server keeps it to itself, a tab treats it as a reset. */
+  kind: 'issue' | 'comment' | 'label' | 'milestone' | 'state' | 'project' | 'attachment' | 'gitlink' | 'inbox' | 'access'
   action?: 'create' | 'update' | 'remove'
   /** Empty for inbox events, which have no entity of their own. */
   id: string

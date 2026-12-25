@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/askuksov/yalkos/db"
+	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/comment"
 	"github.com/askuksov/yalkos/internal/domain/event"
 	"github.com/askuksov/yalkos/internal/domain/event/eventtest"
@@ -17,6 +20,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/project"
 	"github.com/askuksov/yalkos/internal/live"
+	"github.com/askuksov/yalkos/internal/store"
 	"github.com/askuksov/yalkos/internal/store/q"
 	"github.com/askuksov/yalkos/internal/testdb"
 	"github.com/askuksov/yalkos/internal/testfx"
@@ -190,6 +194,120 @@ func TestLiveEmitMapsChange(t *testing.T) {
 	if _, has := m["issueId"]; has || m["action"] != "remove" {
 		t.Errorf("removed comment payload = %v", m)
 	}
+}
+
+// TestCommentEventsNameTheProject checks that every comment event names the
+// project of its issue, a removed comment's too: the hub sends an event
+// without projects to everyone.
+func TestCommentEventsNameTheProject(t *testing.T) {
+	pool, users, clock := testfx.New(t)
+	conn := listen(t, pool.Config().ConnString())
+	ctx := context.Background()
+	projects := project.New(pool, clock)
+	issues := issue.New(pool, projects, clock)
+	comments := comment.New(pool, issues, nil, clock)
+	comments.SetEmitter(live.NewPublisher(fixedNow))
+	p, err := projects.Create(ctx, users.Admin, project.CreateInput{Key: "SEC", Name: "Secret", Visibility: "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	is, err := issues.Create(ctx, users.Admin, issue.CreateInput{ProjectID: &p.ID, Title: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := comments.Create(ctx, users.Admin, is.ID, "hello", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := comments.Update(ctx, users.Admin, c.ID, "hello again"); err != nil {
+		t.Fatal(err)
+	}
+	if err := comments.Delete(ctx, users.Admin, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"create", "update", "remove"} {
+		m, ok := waitNote(t, conn, 2*time.Second)
+		if !ok {
+			t.Fatalf("no notification for %s", action)
+		}
+		if m["kind"] != "comment" || m["action"] != action || mustJSON(t, m["projectIds"]) != mustJSON(t, []string{p.ID.String()}) {
+			t.Errorf("%s payload = %v", action, m)
+		}
+	}
+}
+
+// TestRoleChangePublishesAccess checks the role change wiring: the hub
+// learns that what the user sees changed.
+func TestRoleChangePublishesAccess(t *testing.T) {
+	pool, users, _ := testfx.New(t)
+	conn := listen(t, pool.Config().ConnString())
+	ctx := context.Background()
+	accounts := account.New(pool, time.Now, "http://yalkos.test")
+	accounts.SetAccessNotifier(live.Access)
+	if err := accounts.UpdateMemberRole(ctx, users.Owner, users.Admin.ID, account.RoleMember); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := waitNote(t, conn, 2*time.Second)
+	if !ok {
+		t.Fatal("no notification")
+	}
+	if m["kind"] != "access" {
+		t.Errorf("payload = %v", m)
+	}
+	for _, k := range []string{"action", "id", "projectIds"} {
+		if _, has := m[k]; has {
+			t.Errorf("access event has %s: %v", k, m)
+		}
+	}
+	noNote(t, conn)
+}
+
+// wantAccessNote checks that the next notification is an access event.
+func wantAccessNote(t *testing.T, conn *pgx.Conn) {
+	t.Helper()
+	m, ok := waitNote(t, conn, 2*time.Second)
+	if !ok {
+		t.Fatal("no notification")
+	}
+	if m["kind"] != "access" {
+		t.Errorf("payload = %v, want an access event", m)
+	}
+}
+
+// TestNewAdminPublishesAccess checks that the hub hears of an Owner or Admin
+// who did not exist before: the Owner made at setup, an Admin who accepts an
+// invite.
+func TestNewAdminPublishesAccess(t *testing.T) {
+	_, pool := testdb.New(t)
+	ctx := context.Background()
+	if err := store.Migrate(ctx, pool, db.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	conn := listen(t, pool.Config().ConnString())
+	accounts := account.New(pool, time.Now, "http://yalkos.test")
+	accounts.SetAccessNotifier(live.Access)
+	if err := accounts.RefreshSetupCode(ctx); err != nil {
+		t.Fatal(err)
+	}
+	owner, _, err := accounts.Setup(ctx, account.SetupInput{
+		Code: accounts.SetupCode(), WorkspaceName: "Acme", Name: "Owner",
+		Email: "owner@example.com", Password: "owner-password",
+	}, "203.0.113.7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAccessNote(t, conn)
+
+	inv, err := accounts.CreateInvite(ctx, owner, account.RoleAdmin, 7, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := strings.TrimPrefix(inv.URL, "http://yalkos.test/invite/")
+	if _, _, err := accounts.AcceptInvite(ctx, token, "Admin", "admin@example.com", "admin-password"); err != nil {
+		t.Fatal(err)
+	}
+	wantAccessNote(t, conn)
+	noNote(t, conn)
 }
 
 func mustJSON(t *testing.T, v any) string {

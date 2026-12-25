@@ -74,6 +74,14 @@ func (s *Service) publish(ctx context.Context, tx *q.Queries, actor uuid.UUID, e
 	return nil
 }
 
+// publishAccess tells the live hub, through the live publisher, that who can
+// see which project changed. Send it before the events the change applies
+// to, and after those of a private project that is deleted: the hub judges
+// every event by the members the projects had when it reads it.
+func (s *Service) publishAccess(ctx context.Context, tx *q.Queries, actor uuid.UUID) error {
+	return s.publish(ctx, tx, actor, live.Event{Kind: live.KindAccess})
+}
+
 // publishProject sends a live event about project id.
 func (s *Service) publishProject(ctx context.Context, tx *q.Queries, actor uuid.UUID, action string, id uuid.UUID) error {
 	return s.publish(ctx, tx, actor, live.Event{Kind: live.KindProject, Action: action, ID: id, ProjectIDs: []uuid.UUID{id}})
@@ -257,6 +265,11 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 		if err := audit.Record(ctx, tx, CreatedEvent(p, []uuid.UUID{actor.ID}, &actor.ID)); err != nil {
 			return err
 		}
+		if visibility == string(access.Private) {
+			if err := s.publishAccess(ctx, tx, actor.ID); err != nil {
+				return err
+			}
+		}
 		return s.publishProject(ctx, tx, actor.ID, "create", p.ID)
 	})
 	if err != nil {
@@ -361,6 +374,11 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 		}
 		if next.Key != p.Key {
 			if err := ClaimKey(ctx, tx, next.Key, p.ID); err != nil {
+				return err
+			}
+		}
+		if next.Visibility != p.Visibility {
+			if err := s.publishAccess(ctx, tx, actor.ID); err != nil {
 				return err
 			}
 		}
@@ -472,7 +490,14 @@ func (s *Service) Delete(ctx context.Context, actor account.User, id uuid.UUID, 
 		}); err != nil {
 			return err
 		}
-		return s.publishProject(ctx, tx, actor.ID, "remove", id)
+		if err := s.publishProject(ctx, tx, actor.ID, "remove", id); err != nil {
+			return err
+		}
+		if p.Visibility == string(access.Private) {
+			// Last: the removals above still go to the members only.
+			return s.publishAccess(ctx, tx, actor.ID)
+		}
+		return nil
 	})
 }
 

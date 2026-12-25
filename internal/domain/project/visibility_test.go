@@ -13,6 +13,7 @@ import (
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/page"
 	"github.com/askuksov/yalkos/internal/domain/project"
+	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/store/q"
 	"github.com/askuksov/yalkos/internal/testfx"
 )
@@ -165,7 +166,7 @@ func TestMakePrivateAddsActor(t *testing.T) {
 	if !slices.Equal(from, []uuid.UUID{e.users.Owner.ID}) || !slices.Equal(to, members) {
 		t.Errorf("members change = %v → %v, want [Owner] → %v", from, to, members)
 	}
-	wantEvents(t, l.Take(t), w.ID, e.users.Admin, "project update "+w.ID.String())
+	wantAccessThen(t, l.Take(t), w.ID, e.users.Admin, "project update "+w.ID.String())
 
 	// Only admins change visibility, members of the project included.
 	if err := e.svc.AddMember(ctx, e.users.Admin, w.ID, e.users.Member.ID); err != nil {
@@ -189,7 +190,7 @@ func TestMakePrivateAddsActor(t *testing.T) {
 	if after, _ := e.svc.MemberIDs(ctx, w.ID); !slices.Equal(after, members) {
 		t.Fatalf("members = %v, want %v", after, members)
 	}
-	wantEvents(t, l.Take(t), w.ID, e.users.Admin, "project update "+w.ID.String())
+	wantAccessThen(t, l.Take(t), w.ID, e.users.Admin, "project update "+w.ID.String())
 
 	// An actor who is a member already: only the visibility changes.
 	if _, err := e.svc.Update(ctx, e.users.Owner, w.ID, project.UpdateInput{Visibility: ptr("private")}); err != nil {
@@ -202,7 +203,17 @@ func TestMakePrivateAddsActor(t *testing.T) {
 	if after, _ := e.svc.MemberIDs(ctx, w.ID); !slices.Equal(after, members) {
 		t.Fatalf("members = %v, want %v", after, members)
 	}
-	wantEvents(t, l.Take(t), w.ID, e.users.Owner, "project update "+w.ID.String())
+	wantAccessThen(t, l.Take(t), w.ID, e.users.Owner, "project update "+w.ID.String())
+}
+
+// wantAccessThen checks that got is an access event, which tells the live hub
+// that who sees a project changed, followed by want.
+func wantAccessThen(t *testing.T, got []live.Event, p uuid.UUID, actor account.User, want ...string) {
+	t.Helper()
+	if len(got) == 0 || got[0].Kind != live.KindAccess || len(got[0].ProjectIDs) != 0 {
+		t.Fatalf("events = %q, want an access event first", describe(got))
+	}
+	wantEvents(t, got[1:], p, actor, want...)
 }
 
 func TestWriteIntoHiddenProjectNotFound(t *testing.T) {
