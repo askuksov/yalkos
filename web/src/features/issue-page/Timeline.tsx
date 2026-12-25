@@ -83,7 +83,7 @@ export function Timeline({ issue, readOnly }: { issue: PageIssue; readOnly: bool
       <ol className={s.activityList}>
         {nodes.flatMap((n) =>
           n.__typename === 'Comment'
-            ? [<CommentItem key={n.id} issueId={issue.id} comment={n} readOnly={readOnly} />]
+            ? [<CommentItem key={n.id} issueId={issue.id} projectId={issue.project.id} comment={n} readOnly={readOnly} />]
             : describe(n as HistoryEntry, ctx).map((line, i) => (
                 <li key={`${n.id}-${i}`}>
                   <span>{line}</span>
@@ -94,7 +94,7 @@ export function Timeline({ issue, readOnly }: { issue: PageIssue; readOnly: bool
               )),
         )}
       </ol>
-      {!readOnly && <CommentComposer issueId={issue.id} />}
+      {!readOnly && <CommentComposer issueId={issue.id} projectId={issue.project.id} />}
     </section>
   )
 }

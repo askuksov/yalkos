@@ -164,6 +164,19 @@ describe('new webhook', () => {
     })
   })
 
+  it('says workspace-wide webhooks skip private projects while no project is chosen', async () => {
+    const user = userEvent.setup()
+    serve(handlers({ Webhooks: () => ({ webhooks: [] }) }))
+    renderAt('/settings/webhooks')
+    await user.click(await screen.findByRole('button', { name: 'New webhook' }))
+    const dialog = await screen.findByRole('dialog', { name: 'New webhook' })
+    const select = await within(dialog).findByLabelText('Project')
+    expect(select).toHaveAccessibleDescription('Workspace-wide webhooks skip private projects.')
+    await user.selectOptions(select, 'Yalkos')
+    expect(within(dialog).queryByText('Workspace-wide webhooks skip private projects.')).toBeNull()
+    expect(select).not.toHaveAccessibleDescription()
+  })
+
   it('cancel closes the dialog without creating', async () => {
     const user = userEvent.setup()
     serve(handlers({ Webhooks: () => ({ webhooks: [] }) }))

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { i18n } from '../../i18n'
-import { comment, event, labelsData, member, milestone, owner, pageIssue, signedInAs, timeline } from '../../test/fixtures'
+import { comment, event, labelsData, member, milestone, owner, pageIssue, project, signedInAs, timeline } from '../../test/fixtures'
 import { renderAt } from '../../test/render'
 import { callsOf, mocked, serve } from '../../test/serve'
 import { uploadFile } from '../markdown/upload'
@@ -68,6 +68,61 @@ describe('issue timeline', () => {
     ])
     expect(within(items[1]).getByText('Andrii')).toBeInTheDocument()
     expect(within(items[1]).getByText('comment').tagName).toBe('STRONG')
+  })
+
+  it('names a project the viewer cannot see "Private project"', async () => {
+    const moved = {
+      ...event('h1', []),
+      changes: [
+        { field: 'projectId', from: null, to: '"p1"', fromHidden: true, toHidden: false },
+        { field: 'number', from: null, to: '1', fromHidden: true, toHidden: false },
+      ],
+      names: [{ id: null, name: null, type: false, hidden: true }],
+    }
+    serve(handlers({ IssueTimeline: () => timeline([moved]) }))
+    const activity = await openIssue()
+    expect(await within(activity).findByText('Olga moved the issue from Private project to YLK')).toBeInTheDocument()
+  })
+
+  describe('in a private project', () => {
+    const admin = { id: 'u3', name: 'Bohdan', email: 'b@example.com', role: 'ADMIN' }
+    const dana = { id: 'u4', name: 'Dana', email: 'd@example.com', role: 'MEMBER' }
+    // Option labels without the avatar initials.
+    const names = (list: HTMLElement) => within(list).getAllByRole('option').map((o) => o.querySelector('span:last-of-type')?.textContent)
+    // Andrii (u2) is a workspace member outside the project; Bohdan is an Admin outside it.
+    const privateHandlers = (visibility = 'PRIVATE') => {
+      const base = signedInAs(owner, [project({ visibility, members: [{ id: owner.id, name: owner.name }, { id: dana.id, name: dana.name }] })])
+      return handlers({ ...base, Members: () => ({ members: [owner, member, admin, dana].map((u) => ({ ...u, disabled: false })) }) })
+    }
+
+    it('offers as assignee only users who can see the project', async () => {
+      serve(privateHandlers())
+      renderAt('/issue/YLK-1')
+      const props = await screen.findByRole('complementary', { name: 'Properties' })
+      await userEvent.click(within(props).getByRole('button', { name: 'No assignee' }))
+      const list = await screen.findByRole('listbox')
+      await waitFor(() => expect(within(list).queryByRole('option', { name: 'Andrii' })).toBeNull())
+      expect(names(list)).toEqual(['Me', 'Bohdan', 'Dana', 'No assignee'])
+    })
+
+    it('offers for mentions only users who can see the project', async () => {
+      serve(privateHandlers())
+      const activity = await openIssue()
+      const box = within(activity).getByRole('textbox', { name: 'Comment' })
+      await userEvent.type(box, '@')
+      const list = await screen.findByRole('listbox')
+      await waitFor(() => expect(within(list).queryByRole('option', { name: 'Andrii' })).toBeNull())
+      expect(names(list)).toEqual(['Bohdan', 'Dana', 'Olga'])
+    })
+
+    it('control: a workspace project offers every user', async () => {
+      serve(privateHandlers('WORKSPACE'))
+      renderAt('/issue/YLK-1')
+      const props = await screen.findByRole('complementary', { name: 'Properties' })
+      await userEvent.click(within(props).getByRole('button', { name: 'No assignee' }))
+      const list = await screen.findByRole('listbox')
+      await waitFor(() => expect(names(list)).toEqual(['Me', 'Andrii', 'Bohdan', 'Dana', 'No assignee']))
+    })
   })
 
   it('posts a comment with Cmd+Enter and clears the draft', async () => {

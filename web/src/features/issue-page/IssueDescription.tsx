@@ -84,6 +84,7 @@ export function IssueDescription({ issue, readOnly, editing, setEditing }: Props
             value={draft}
             onChange={setDraft}
             issueId={issue.id}
+            projectId={issue.project.id}
             onBusyChange={setUploading}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {

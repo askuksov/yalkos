@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
 import { errorMessage, GraphQLRequestError, request } from '../../api/client'
-import { useMembers, useProject, useViewer } from '../../api/hooks'
+import { useMembers, useProject, useProjectUsers, useViewer } from '../../api/hooks'
 import { graphql } from '../../gql'
 import type { CreateIssueInput } from '../../gql/graphql'
 import { useHotkey } from '../../lib/hotkeys'
@@ -94,6 +94,9 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
 
   const [projectId, setProjectId] = useState(opts.projectId ?? (opts.parentId ? undefined : lastProject()))
   const project = useProject(projectId).data
+  // Assignee and mention choices: users who can see the chosen project.
+  const projectUsers = useProjectUsers(projectId)
+  const assignable = projectUsers ?? []
   const [stateId, setStateId] = useState<string | undefined>(opts.stateId)
   const labels = useLabels().data
   // undefined: the workspace's default type (until the user picks one).
@@ -110,6 +113,8 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
   const milestoneChoice = useRef(0)
   const [priority, setPriority] = useState(0)
   const [assigneeId, setAssigneeId] = useState<string | null>(null)
+  // A project change to one the assignee cannot see drops the assignee.
+  if (assigneeId && projectUsers && !projectUsers.some((u) => u.id === assigneeId)) setAssigneeId(null)
   const [dueDate, setDueDate] = useState('')
   const [parent, setParent] = useState<Parent>(opts.parentId ? { id: opts.parentId, identifier: opts.parentIdentifier ?? '' } : null)
   const [title, setTitle] = useState('')
@@ -277,6 +282,7 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
         onChange={setDescription}
         onAttachmentsChange={setAttachmentIds}
         onBusyChange={setUploading}
+        projectId={projectId}
       />
       {errors.description && (
         <p role="alert" className={s.fieldError}>
@@ -437,7 +443,7 @@ function CreateForm({ opts, onClose }: { opts: CreateIssueOptions; onClose: () =
         )}
         {open === 'assignee' && viewer && (
           <AssigneePicker
-            users={users}
+            users={assignable}
             viewerId={viewer.id}
             value={assigneeId}
             onClose={close}

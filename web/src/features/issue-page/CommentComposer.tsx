@@ -37,7 +37,8 @@ function writeDraft(issueId: string, text: string) {
 }
 
 /** New comment: Markdown with uploads; Cmd/Ctrl+Enter posts; the draft survives a reload. */
-export function CommentComposer({ issueId }: { issueId: string }) {
+/** projectId: the issue's project; mentions offer only users who can see it. */
+export function CommentComposer({ issueId, projectId }: { issueId: string; projectId: string }) {
   const { t } = useTranslation('issue')
   const qc = useQueryClient()
   const toast = useToast()
@@ -73,6 +74,7 @@ export function CommentComposer({ issueId }: { issueId: string }) {
       <MarkdownEditor
         key={round}
         label={t('comments.label')}
+        projectId={projectId}
         rows={3}
         placeholder={t('comments.placeholder')}
         value={body}

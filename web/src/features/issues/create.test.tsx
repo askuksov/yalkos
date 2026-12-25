@@ -502,6 +502,41 @@ describe('create issue dialog', () => {
     expect(input).not.toHaveProperty('milestoneId')
   })
 
+  it('clears an assignee who cannot see the private project chosen afterwards', async () => {
+    localStorage.setItem('yalkos.lastProject', 'p1')
+    // SEC is private and Andrii (u2) is not in it.
+    const sec = project({ id: 'p2', key: 'SEC', name: 'Secret', visibility: 'PRIVATE', members: [{ id: owner.id, name: owner.name }] })
+    serve(handlers({ ...signedInAs(owner, [project(), sec]) }))
+    renderAt('/my-issues')
+    await userEvent.click(await screen.findByRole('button', { name: /New issue/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'New issue' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Assignee' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Andrii' }))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Assignee' })).toHaveTextContent('Andrii'))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Project' }))
+    await userEvent.click(await screen.findByRole('option', { name: /SEC/ }))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Assignee' })).not.toHaveTextContent('Andrii'))
+    const input = await submitTitled(dialog, 'Quiet')
+    expect(input).toMatchObject({ projectId: 'p2' })
+    expect(input).not.toHaveProperty('assigneeId')
+  })
+
+  it('control: keeps an assignee who can see the newly chosen project', async () => {
+    localStorage.setItem('yalkos.lastProject', 'p1')
+    const sec = project({ id: 'p2', key: 'SEC', name: 'Secret', visibility: 'PRIVATE' })
+    serve(handlers({ ...signedInAs(owner, [project(), sec]) }))
+    renderAt('/my-issues')
+    await userEvent.click(await screen.findByRole('button', { name: /New issue/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'New issue' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Assignee' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Andrii' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Project' }))
+    await userEvent.click(await screen.findByRole('option', { name: /SEC/ }))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Project' })).toHaveTextContent('SEC'))
+    const input = await submitTitled(dialog, 'Shared')
+    expect(input).toMatchObject({ projectId: 'p2', assigneeId: 'u2' })
+  })
+
   it('shows a server field error under the field', async () => {
     serve(
       handlers({
