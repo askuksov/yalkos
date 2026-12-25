@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
@@ -123,7 +124,7 @@ func (s *Service) Create(ctx context.Context, actor account.User, issueID uuid.U
 	}
 	var out Comment
 	err = s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
-		i, err := s.issues.LockForWrite(ctx, tx, issueID)
+		i, err := s.issues.LockForWrite(ctx, tx, access.Of(actor), issueID)
 		if err != nil {
 			return err
 		}
@@ -151,7 +152,7 @@ func (s *Service) Create(ctx context.Context, actor account.User, issueID uuid.U
 }
 
 // lock locks the comment's issue (live, writable project) and the comment.
-func (s *Service) lock(ctx context.Context, tx *q.Queries, id uuid.UUID) (Comment, issue.Issue, error) {
+func (s *Service) lock(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID) (Comment, issue.Issue, error) {
 	c, err := tx.GetComment(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Comment{}, issue.Issue{}, errNotFound
@@ -159,7 +160,7 @@ func (s *Service) lock(ctx context.Context, tx *q.Queries, id uuid.UUID) (Commen
 	if err != nil {
 		return Comment{}, issue.Issue{}, fmt.Errorf("get comment: %w", err)
 	}
-	i, err := s.issues.LockForWrite(ctx, tx, c.IssueID)
+	i, err := s.issues.LockForWrite(ctx, tx, v, c.IssueID)
 	if errors.Is(err, kit.ErrNotFound) {
 		return Comment{}, issue.Issue{}, errNotFound
 	}
@@ -184,7 +185,7 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 	}
 	var out Comment
 	err = s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
-		cur, i, err := s.lock(ctx, tx, id)
+		cur, i, err := s.lock(ctx, tx, access.Of(actor), id)
 		if err != nil {
 			return err
 		}
@@ -226,7 +227,7 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 // history keeps that a comment was deleted.
 func (s *Service) Delete(ctx context.Context, actor account.User, id uuid.UUID) error {
 	return s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
-		cur, i, err := s.lock(ctx, tx, id)
+		cur, i, err := s.lock(ctx, tx, access.Of(actor), id)
 		if err != nil {
 			return err
 		}

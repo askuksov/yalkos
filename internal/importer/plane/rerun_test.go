@@ -322,7 +322,7 @@ func TestRerunNewProjectAndIssue(t *testing.T) {
 	ctx := context.Background()
 	e := newIssueEnv(t)
 	e.mustRunAll(t, "ALP")
-	if _, err := q.New(e.pool).GetProjectByKey(ctx, "BET"); err == nil {
+	if _, err := q.New(e.pool).GetProjectByKey(ctx, q.GetProjectByKeyParams{Key: "BET", SeesAll: true}); err == nil {
 		t.Fatal("BET imported by a run for ALP only")
 	}
 	alp := e.projectID(t, "ALP")

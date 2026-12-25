@@ -261,7 +261,7 @@ func TestIssuesKeepNumbersAndParents(t *testing.T) {
 	}
 
 	for key, want := range map[string]int32{"ALP": 5, "BET": 3} {
-		p, err := q.New(e.pool).GetProject(ctx, e.projectID(t, key))
+		p, err := q.New(e.pool).GetProject(ctx, q.GetProjectParams{ID: e.projectID(t, key), SeesAll: true})
 		if err != nil {
 			t.Fatal(err)
 		}

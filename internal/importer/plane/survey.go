@@ -334,7 +334,7 @@ func loadProjects(ctx context.Context, db *q.Queries, ex *Existing) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	projects, err := db.ListProjectsByIDs(ctx, ids)
+	projects, err := db.ListProjectsByIDs(ctx, q.ListProjectsByIDsParams{Ids: ids, SeesAll: true})
 	if err != nil {
 		return fmt.Errorf("imported projects: %w", err)
 	}

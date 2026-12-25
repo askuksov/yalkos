@@ -121,8 +121,9 @@ func resourceStrings(in []event.Resource) []string {
 func errNoProject() error { return kit.Input("projectId", kit.ReasonNotFound, "no such project") }
 
 // checkProject requires an existing project; an archived one is accepted.
+// Only admins manage webhooks, and they see every project.
 func checkProject(ctx context.Context, db *q.Queries, id uuid.UUID) error {
-	if _, err := db.GetProject(ctx, id); errors.Is(err, pgx.ErrNoRows) {
+	if _, err := db.GetProject(ctx, q.GetProjectParams{ID: id, SeesAll: true}); errors.Is(err, pgx.ErrNoRows) {
 		return errNoProject()
 	} else if err != nil {
 		return fmt.Errorf("get project: %w", err)

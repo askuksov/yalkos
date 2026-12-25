@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/event"
@@ -122,9 +123,10 @@ func issueEvent(actor account.User, i Issue, action string, changes map[string]a
 	}
 }
 
-// lockProject locks a writable project referenced by an input field.
-func (s *Service) lockProject(ctx context.Context, tx *q.Queries, id uuid.UUID) (q.Project, error) {
-	p, err := s.projects.LockWritable(ctx, tx, id)
+// lockProject locks a writable project referenced by an input field; one v
+// cannot see reads as missing.
+func (s *Service) lockProject(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID) (q.Project, error) {
+	p, err := s.projects.LockWritable(ctx, tx, v, id)
 	if errors.Is(err, kit.ErrNotFound) {
 		return q.Project{}, kit.Input("projectId", kit.ReasonNotFound, "no such project")
 	}
@@ -134,8 +136,9 @@ func (s *Service) lockProject(ctx context.Context, tx *q.Queries, id uuid.UUID) 
 // lockIssue locks the issue's project (writable) and then the live issue row.
 // The project lock comes first so writers of one project never deadlock. An
 // issue moved to another project while this waited starts the transaction
-// over (errMovedMeanwhile) rather than locking that project on top.
-func (s *Service) lockIssue(ctx context.Context, tx *q.Queries, id uuid.UUID) (Issue, error) {
+// over (errMovedMeanwhile) rather than locking that project on top. An issue
+// of a project v cannot see is not found.
+func (s *Service) lockIssue(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID) (Issue, error) {
 	row, err := tx.GetIssue(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Issue{}, errNotFound
@@ -143,7 +146,9 @@ func (s *Service) lockIssue(ctx context.Context, tx *q.Queries, id uuid.UUID) (I
 	if err != nil {
 		return Issue{}, fmt.Errorf("get issue: %w", err)
 	}
-	if _, err := s.projects.LockWritable(ctx, tx, row.Issue.ProjectID); err != nil {
+	if _, err := s.projects.LockWritable(ctx, tx, v, row.Issue.ProjectID); errors.Is(err, kit.ErrNotFound) {
+		return Issue{}, errNotFound
+	} else if err != nil {
 		return Issue{}, err
 	}
 	locked, err := tx.GetIssueForUpdate(ctx, id)
@@ -162,8 +167,9 @@ func (s *Service) lockIssue(ctx context.Context, tx *q.Queries, id uuid.UUID) (I
 // LockForWrite locks a live issue and its writable project inside tx, for
 // services that change what belongs to an issue (comments, attachments). Run
 // tx with kit.InTx: an issue that moved meanwhile returns kit.ErrStartOver.
-func (s *Service) LockForWrite(ctx context.Context, tx *q.Queries, id uuid.UUID) (Issue, error) {
-	return s.lockIssue(ctx, tx, id)
+// An issue of a project v cannot see is not found.
+func (s *Service) LockForWrite(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID) (Issue, error) {
+	return s.lockIssue(ctx, tx, v, id)
 }
 
 // liveIssue reads a live issue referenced by an input field.
@@ -288,7 +294,7 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 			}
 			projectID = parent.ProjectID
 		}
-		p, err := s.lockProject(ctx, tx, projectID)
+		p, err := s.lockProject(ctx, tx, access.Of(actor), projectID)
 		if err != nil {
 			return err
 		}
@@ -468,7 +474,7 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 	}
 	var out Issue
 	err := s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
-		cur, err := s.lockIssue(ctx, tx, id)
+		cur, err := s.lockIssue(ctx, tx, access.Of(actor), id)
 		if err != nil {
 			return err
 		}
@@ -611,7 +617,7 @@ func checkParent(ctx context.Context, tx *q.Queries, cur Issue, parentID *uuid.U
 // Delete soft-deletes an issue; its children become top-level issues.
 func (s *Service) Delete(ctx context.Context, actor account.User, id uuid.UUID) error {
 	return s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
-		cur, err := s.lockIssue(ctx, tx, id)
+		cur, err := s.lockIssue(ctx, tx, access.Of(actor), id)
 		if err != nil {
 			return err
 		}

@@ -1,10 +1,12 @@
 -- name: CreateProject :one
-INSERT INTO projects (workspace_id, key, name, description, icon, color, created_by, created_at, updated_at)
-VALUES ((SELECT id FROM workspaces LIMIT 1), @key, @name, @description, @icon, @color, @created_by, @now, @now)
+INSERT INTO projects (workspace_id, key, name, description, icon, color, visibility, created_by, created_at, updated_at)
+VALUES ((SELECT id FROM workspaces LIMIT 1), @key, @name, @description, @icon, @color, @visibility, @created_by, @now, @now)
 RETURNING *;
 
 -- name: GetProject :one
-SELECT * FROM projects WHERE id = $1;
+-- No row when the project does not exist or the viewer cannot see it.
+SELECT * FROM projects
+WHERE id = @id AND can_see_project(id, visibility, @viewer::uuid, @sees_all::bool);
 
 -- name: GetProjectForUpdate :one
 SELECT * FROM projects WHERE id = $1 FOR UPDATE;
@@ -17,12 +19,14 @@ SELECT id FROM projects WHERE id = ANY(@ids::uuid[]) ORDER BY id FOR UPDATE;
 SELECT id FROM issues WHERE project_id = $1 AND deleted_at IS NULL ORDER BY id;
 
 -- name: GetProjectByKey :one
--- Current or former key.
-SELECT p.* FROM projects p JOIN project_keys k ON k.project_id = p.id WHERE k.key = @key;
+-- Current or former key; no row when the viewer cannot see the project.
+SELECT p.* FROM projects p JOIN project_keys k ON k.project_id = p.id
+WHERE k.key = @key AND can_see_project(p.id, p.visibility, @viewer::uuid, @sees_all::bool);
 
 -- name: ListProjectsForward :many
 SELECT sqlc.embed(projects), lower(name)::text AS sort_name FROM projects
 WHERE (@include_archived::bool OR archived_at IS NULL)
+  AND id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool))
   AND (sqlc.narg(after_name)::text IS NULL OR (lower(name), id) > (sqlc.narg(after_name)::text, sqlc.narg(after_id)::uuid))
 ORDER BY lower(name), id
 LIMIT @lim;
@@ -30,16 +34,21 @@ LIMIT @lim;
 -- name: ListProjectsBackward :many
 SELECT sqlc.embed(projects), lower(name)::text AS sort_name FROM projects
 WHERE (@include_archived::bool OR archived_at IS NULL)
+  AND id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool))
   AND (sqlc.narg(before_name)::text IS NULL OR (lower(name), id) < (sqlc.narg(before_name)::text, sqlc.narg(before_id)::uuid))
 ORDER BY lower(name) DESC, id DESC
 LIMIT @lim;
 
 -- name: ListProjectsByIDs :many
-SELECT * FROM projects WHERE id = ANY(@ids::uuid[]);
+-- Projects the viewer cannot see are left out.
+SELECT * FROM projects
+WHERE id = ANY(@ids::uuid[])
+  AND id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool));
 
 -- name: UpdateProject :one
 UPDATE projects
-SET key = @key, name = @name, description = @description, icon = @icon, color = @color, updated_at = @now
+SET key = @key, name = @name, description = @description, icon = @icon, color = @color,
+    visibility = @visibility, updated_at = @now
 WHERE id = @id
 RETURNING *;
 

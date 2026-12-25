@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/event"
@@ -25,7 +26,7 @@ import (
 func (s *Service) Move(ctx context.Context, actor account.User, id, toProject uuid.UUID, stateID *uuid.UUID) (Issue, error) {
 	var out Issue
 	err := s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
-		root, target, err := s.lockForMove(ctx, tx, id, toProject)
+		root, target, err := s.lockForMove(ctx, tx, access.Of(actor), id, toProject)
 		if err != nil {
 			return err
 		}
@@ -109,7 +110,8 @@ func (s *Service) Move(ctx context.Context, actor account.User, id, toProject uu
 // lockForMove locks source and target projects in UUID order (no deadlock
 // between opposite moves), then the issue row. Both projects must be writable.
 // An issue moved meanwhile starts the transaction over (errMovedMeanwhile).
-func (s *Service) lockForMove(ctx context.Context, tx *q.Queries, id, toProject uuid.UUID) (q.Issue, q.Project, error) {
+// Both projects must be ones v can see.
+func (s *Service) lockForMove(ctx context.Context, tx *q.Queries, v access.Viewer, id, toProject uuid.UUID) (q.Issue, q.Project, error) {
 	row, err := tx.GetIssue(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return q.Issue{}, q.Project{}, errNotFound
@@ -127,7 +129,7 @@ func (s *Service) lockForMove(ctx context.Context, tx *q.Queries, id, toProject 
 	}
 	var target q.Project
 	for _, pid := range ids {
-		p, err := s.lockProject(ctx, tx, pid)
+		p, err := s.lockProject(ctx, tx, v, pid)
 		if err != nil {
 			return q.Issue{}, q.Project{}, err
 		}

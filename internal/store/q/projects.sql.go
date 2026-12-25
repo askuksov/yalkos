@@ -13,8 +13,8 @@ import (
 )
 
 const createProject = `-- name: CreateProject :one
-INSERT INTO projects (workspace_id, key, name, description, icon, color, created_by, created_at, updated_at)
-VALUES ((SELECT id FROM workspaces LIMIT 1), $1, $2, $3, $4, $5, $6, $7, $7)
+INSERT INTO projects (workspace_id, key, name, description, icon, color, visibility, created_by, created_at, updated_at)
+VALUES ((SELECT id FROM workspaces LIMIT 1), $1, $2, $3, $4, $5, $6, $7, $8, $8)
 RETURNING id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility
 `
 
@@ -24,6 +24,7 @@ type CreateProjectParams struct {
 	Description string
 	Icon        *string
 	Color       *string
+	Visibility  string
 	CreatedBy   *uuid.UUID
 	Now         time.Time
 }
@@ -35,6 +36,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		arg.Description,
 		arg.Icon,
 		arg.Color,
+		arg.Visibility,
 		arg.CreatedBy,
 		arg.Now,
 	)
@@ -67,11 +69,19 @@ func (q *Queries) DeleteProject(ctx context.Context, id uuid.UUID) error {
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility FROM projects WHERE id = $1
+SELECT id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility FROM projects
+WHERE id = $1 AND can_see_project(id, visibility, $2::uuid, $3::bool)
 `
 
-func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
-	row := q.db.QueryRow(ctx, getProject, id)
+type GetProjectParams struct {
+	ID      uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
+}
+
+// No row when the project does not exist or the viewer cannot see it.
+func (q *Queries) GetProject(ctx context.Context, arg GetProjectParams) (Project, error) {
+	row := q.db.QueryRow(ctx, getProject, arg.ID, arg.Viewer, arg.SeesAll)
 	var i Project
 	err := row.Scan(
 		&i.ID,
@@ -92,12 +102,19 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 }
 
 const getProjectByKey = `-- name: GetProjectByKey :one
-SELECT p.id, p.workspace_id, p.key, p.name, p.description, p.icon, p.color, p.sequence_counter, p.created_by, p.archived_at, p.created_at, p.updated_at, p.visibility FROM projects p JOIN project_keys k ON k.project_id = p.id WHERE k.key = $1
+SELECT p.id, p.workspace_id, p.key, p.name, p.description, p.icon, p.color, p.sequence_counter, p.created_by, p.archived_at, p.created_at, p.updated_at, p.visibility FROM projects p JOIN project_keys k ON k.project_id = p.id
+WHERE k.key = $1 AND can_see_project(p.id, p.visibility, $2::uuid, $3::bool)
 `
 
-// Current or former key.
-func (q *Queries) GetProjectByKey(ctx context.Context, key string) (Project, error) {
-	row := q.db.QueryRow(ctx, getProjectByKey, key)
+type GetProjectByKeyParams struct {
+	Key     string
+	Viewer  uuid.UUID
+	SeesAll bool
+}
+
+// Current or former key; no row when the viewer cannot see the project.
+func (q *Queries) GetProjectByKey(ctx context.Context, arg GetProjectByKeyParams) (Project, error) {
+	row := q.db.QueryRow(ctx, getProjectByKey, arg.Key, arg.Viewer, arg.SeesAll)
 	var i Project
 	err := row.Scan(
 		&i.ID,
@@ -194,13 +211,16 @@ func (q *Queries) ListProjectLiveIssueIDs(ctx context.Context, projectID uuid.UU
 const listProjectsBackward = `-- name: ListProjectsBackward :many
 SELECT projects.id, projects.workspace_id, projects.key, projects.name, projects.description, projects.icon, projects.color, projects.sequence_counter, projects.created_by, projects.archived_at, projects.created_at, projects.updated_at, projects.visibility, lower(name)::text AS sort_name FROM projects
 WHERE ($1::bool OR archived_at IS NULL)
-  AND ($2::text IS NULL OR (lower(name), id) < ($2::text, $3::uuid))
+  AND id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
+  AND ($4::text IS NULL OR (lower(name), id) < ($4::text, $5::uuid))
 ORDER BY lower(name) DESC, id DESC
-LIMIT $4
+LIMIT $6
 `
 
 type ListProjectsBackwardParams struct {
 	IncludeArchived bool
+	Viewer          uuid.UUID
+	SeesAll         bool
 	BeforeName      *string
 	BeforeID        *uuid.UUID
 	Lim             int32
@@ -214,6 +234,8 @@ type ListProjectsBackwardRow struct {
 func (q *Queries) ListProjectsBackward(ctx context.Context, arg ListProjectsBackwardParams) ([]ListProjectsBackwardRow, error) {
 	rows, err := q.db.Query(ctx, listProjectsBackward,
 		arg.IncludeArchived,
+		arg.Viewer,
+		arg.SeesAll,
 		arg.BeforeName,
 		arg.BeforeID,
 		arg.Lim,
@@ -252,11 +274,20 @@ func (q *Queries) ListProjectsBackward(ctx context.Context, arg ListProjectsBack
 }
 
 const listProjectsByIDs = `-- name: ListProjectsByIDs :many
-SELECT id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility FROM projects WHERE id = ANY($1::uuid[])
+SELECT id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility FROM projects
+WHERE id = ANY($1::uuid[])
+  AND id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
 `
 
-func (q *Queries) ListProjectsByIDs(ctx context.Context, ids []uuid.UUID) ([]Project, error) {
-	rows, err := q.db.Query(ctx, listProjectsByIDs, ids)
+type ListProjectsByIDsParams struct {
+	Ids     []uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
+}
+
+// Projects the viewer cannot see are left out.
+func (q *Queries) ListProjectsByIDs(ctx context.Context, arg ListProjectsByIDsParams) ([]Project, error) {
+	rows, err := q.db.Query(ctx, listProjectsByIDs, arg.Ids, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}
@@ -292,13 +323,16 @@ func (q *Queries) ListProjectsByIDs(ctx context.Context, ids []uuid.UUID) ([]Pro
 const listProjectsForward = `-- name: ListProjectsForward :many
 SELECT projects.id, projects.workspace_id, projects.key, projects.name, projects.description, projects.icon, projects.color, projects.sequence_counter, projects.created_by, projects.archived_at, projects.created_at, projects.updated_at, projects.visibility, lower(name)::text AS sort_name FROM projects
 WHERE ($1::bool OR archived_at IS NULL)
-  AND ($2::text IS NULL OR (lower(name), id) > ($2::text, $3::uuid))
+  AND id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
+  AND ($4::text IS NULL OR (lower(name), id) > ($4::text, $5::uuid))
 ORDER BY lower(name), id
-LIMIT $4
+LIMIT $6
 `
 
 type ListProjectsForwardParams struct {
 	IncludeArchived bool
+	Viewer          uuid.UUID
+	SeesAll         bool
 	AfterName       *string
 	AfterID         *uuid.UUID
 	Lim             int32
@@ -312,6 +346,8 @@ type ListProjectsForwardRow struct {
 func (q *Queries) ListProjectsForward(ctx context.Context, arg ListProjectsForwardParams) ([]ListProjectsForwardRow, error) {
 	rows, err := q.db.Query(ctx, listProjectsForward,
 		arg.IncludeArchived,
+		arg.Viewer,
+		arg.SeesAll,
 		arg.AfterName,
 		arg.AfterID,
 		arg.Lim,
@@ -418,8 +454,9 @@ func (q *Queries) SetProjectArchived(ctx context.Context, arg SetProjectArchived
 
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects
-SET key = $1, name = $2, description = $3, icon = $4, color = $5, updated_at = $6
-WHERE id = $7
+SET key = $1, name = $2, description = $3, icon = $4, color = $5,
+    visibility = $6, updated_at = $7
+WHERE id = $8
 RETURNING id, workspace_id, key, name, description, icon, color, sequence_counter, created_by, archived_at, created_at, updated_at, visibility
 `
 
@@ -429,6 +466,7 @@ type UpdateProjectParams struct {
 	Description string
 	Icon        *string
 	Color       *string
+	Visibility  string
 	Now         time.Time
 	ID          uuid.UUID
 }
@@ -440,6 +478,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		arg.Description,
 		arg.Icon,
 		arg.Color,
+		arg.Visibility,
 		arg.Now,
 		arg.ID,
 	)

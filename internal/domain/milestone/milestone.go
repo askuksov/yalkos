@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/event"
@@ -150,17 +151,19 @@ func dateOnly(t *time.Time) *time.Time {
 	return &d
 }
 
-// lockProject locks a writable project; a missing one is reported on projectId.
-func (s *Service) lockProject(ctx context.Context, tx *q.Queries, id uuid.UUID) error {
-	_, err := s.projects.LockWritable(ctx, tx, id)
+// lockProject locks a writable project; a missing one, or one v cannot see,
+// is reported on projectId.
+func (s *Service) lockProject(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID) error {
+	_, err := s.projects.LockWritable(ctx, tx, v, id)
 	if errors.Is(err, kit.ErrNotFound) {
 		return kit.Input("projectId", kit.ReasonNotFound, "no such project")
 	}
 	return err
 }
 
-// lock locks the milestone's project (writable), then the milestone row.
-func (s *Service) lock(ctx context.Context, tx *q.Queries, id uuid.UUID) (Milestone, error) {
+// lock locks the milestone's project (writable), then the milestone row; a
+// milestone of a project v cannot see is not found.
+func (s *Service) lock(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID) (Milestone, error) {
 	m, err := tx.GetMilestone(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Milestone{}, errNotFound
@@ -168,7 +171,9 @@ func (s *Service) lock(ctx context.Context, tx *q.Queries, id uuid.UUID) (Milest
 	if err != nil {
 		return Milestone{}, fmt.Errorf("get milestone: %w", err)
 	}
-	if _, err := s.projects.LockWritable(ctx, tx, m.ProjectID); err != nil {
+	if _, err := s.projects.LockWritable(ctx, tx, v, m.ProjectID); errors.Is(err, kit.ErrNotFound) {
+		return Milestone{}, errNotFound
+	} else if err != nil {
 		return Milestone{}, err
 	}
 	// Milestones never change project, so the row read under the project lock is current.
@@ -200,7 +205,7 @@ func (s *Service) Create(ctx context.Context, actor account.User, projectID uuid
 	}
 	var out Milestone
 	err = s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
-		if err := s.lockProject(ctx, tx, projectID); err != nil {
+		if err := s.lockProject(ctx, tx, access.Of(actor), projectID); err != nil {
 			return err
 		}
 		if err := checkLead(ctx, tx, in.LeadID); err != nil {
@@ -260,7 +265,7 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 	}
 	var out Milestone
 	err := s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
-		cur, err := s.lock(ctx, tx, id)
+		cur, err := s.lock(ctx, tx, access.Of(actor), id)
 		if err != nil {
 			return err
 		}
@@ -323,7 +328,7 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 // A milestone whose position changed gets a new updated_at.
 func (s *Service) Reorder(ctx context.Context, actor account.User, projectID uuid.UUID, ids []uuid.UUID) error {
 	return s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
-		if err := s.lockProject(ctx, tx, projectID); err != nil {
+		if err := s.lockProject(ctx, tx, access.Of(actor), projectID); err != nil {
 			return err
 		}
 		rows, err := tx.ListProjectMilestones(ctx, projectID)
@@ -367,7 +372,7 @@ func (s *Service) Reorder(ctx context.Context, actor account.User, projectID uui
 // Delete removes a milestone (creator, Owner or Admin); its issues lose it.
 func (s *Service) Delete(ctx context.Context, actor account.User, id uuid.UUID) error {
 	return s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
-		cur, err := s.lock(ctx, tx, id)
+		cur, err := s.lock(ctx, tx, access.Of(actor), id)
 		if err != nil {
 			return err
 		}

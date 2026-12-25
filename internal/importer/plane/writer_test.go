@@ -74,7 +74,7 @@ func (e baseEnv) count(t *testing.T, sql string, args ...any) int {
 
 func (e baseEnv) projectID(t *testing.T, key string) uuid.UUID {
 	t.Helper()
-	p, err := q.New(e.pool).GetProjectByKey(context.Background(), key)
+	p, err := q.New(e.pool).GetProjectByKey(context.Background(), q.GetProjectByKeyParams{Key: key, SeesAll: true})
 	if err != nil {
 		t.Fatalf("project %s: %v", key, err)
 	}
@@ -116,7 +116,7 @@ func TestBaseCreatesWithPlaneTimes(t *testing.T) {
 	e.base(t)
 	qs := q.New(e.pool)
 
-	alp, err := qs.GetProject(ctx, e.projectID(t, "ALP"))
+	alp, err := qs.GetProject(ctx, q.GetProjectParams{ID: e.projectID(t, "ALP"), SeesAll: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestBaseCreatesWithPlaneTimes(t *testing.T) {
 	if alp.CreatedBy == nil || *alp.CreatedBy != ann {
 		t.Errorf("ALP created_by = %v, want ann %v", alp.CreatedBy, ann)
 	}
-	bet, err := qs.GetProject(ctx, e.projectID(t, "BET"))
+	bet, err := qs.GetProject(ctx, q.GetProjectParams{ID: e.projectID(t, "BET"), SeesAll: true})
 	if err != nil {
 		t.Fatal(err)
 	}

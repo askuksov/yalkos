@@ -21,10 +21,12 @@ type world struct {
 	users           testfx.Users
 	outsider        account.User
 	workspace, priv uuid.UUID
+	empty           uuid.UUID
 }
 
-// newWorld builds a workspace project W and a private project P whose only
-// members are its creator (Owner) and Member; outsider is a member of neither.
+// newWorld builds a workspace project W, a private project P whose only
+// members are its creator (Owner) and Member, and a private project E with no
+// members at all; outsider is a member of none.
 func newWorld(t *testing.T) world {
 	t.Helper()
 	ctx := context.Background()
@@ -42,10 +44,17 @@ func newWorld(t *testing.T) world {
 	if err := svc.AddMember(ctx, users.Owner, p.ID, users.Member.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `UPDATE projects SET visibility = 'private' WHERE id = $1`, p.ID); err != nil {
+	e, err := svc.Create(ctx, users.Owner, project.CreateInput{Key: "EMP", Name: "Empty"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	return world{pool: pool, users: users, outsider: outsider, workspace: w.ID, priv: p.ID}
+	if _, err := pool.Exec(ctx, `DELETE FROM project_members WHERE project_id = $1`, e.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE projects SET visibility = 'private' WHERE id = ANY($1)`, []uuid.UUID{p.ID, e.ID}); err != nil {
+		t.Fatal(err)
+	}
+	return world{pool: pool, users: users, outsider: outsider, workspace: w.ID, priv: p.ID, empty: e.ID}
 }
 
 func TestRuleAgreesWithSQL(t *testing.T) {
@@ -60,22 +69,22 @@ func TestRuleAgreesWithSQL(t *testing.T) {
 	cases := []struct {
 		name    string
 		viewer  access.Viewer
-		w, p    bool
+		w, p, e bool
 		perUser bool // the snapshot answers for users, not for System
 	}{
-		{"owner", access.Of(w.users.Owner), true, true, true},
-		{"admin", access.Of(w.users.Admin), true, true, true},
-		{"system", access.System, true, true, false},
-		{"member of P", access.Of(w.users.Member), true, true, true},
-		{"outsider", access.Of(w.outsider), true, false, true},
-		{"no viewer", access.Viewer{}, true, false, true},
+		{"owner", access.Of(w.users.Owner), true, true, true, true},
+		{"admin", access.Of(w.users.Admin), true, true, true, true},
+		{"system", access.System, true, true, true, false},
+		{"member of P", access.Of(w.users.Member), true, true, false, true},
+		{"outsider", access.Of(w.outsider), true, false, false, true},
+		{"no viewer", access.Viewer{}, true, false, false, true},
 	}
 	for _, c := range cases {
 		for _, pr := range []struct {
 			label string
 			id    uuid.UUID
 			want  bool
-		}{{"W", w.workspace, c.w}, {"P", w.priv, c.p}} {
+		}{{"W", w.workspace, c.w}, {"P", w.priv, c.p}, {"E", w.empty, c.e}} {
 			err := access.Check(ctx, db, c.viewer, pr.id)
 			if err != nil && !errors.Is(err, kit.ErrNotFound) {
 				t.Fatalf("%s/%s: Check: %v", c.name, pr.label, err)
@@ -98,12 +107,12 @@ func TestRuleAgreesWithSQL(t *testing.T) {
 
 		// VisibleSet goes through the set form, visible_project_ids.
 		missing := uuid.New()
-		set, err := access.VisibleSet(ctx, db, c.viewer, []uuid.UUID{w.workspace, w.priv, missing})
+		set, err := access.VisibleSet(ctx, db, c.viewer, []uuid.UUID{w.workspace, w.priv, w.empty, missing})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if set[w.workspace] != c.w || set[w.priv] != c.p || set[missing] {
-			t.Errorf("%s: VisibleSet = %v, want W=%v P=%v", c.name, set, c.w, c.p)
+		if set[w.workspace] != c.w || set[w.priv] != c.p || set[w.empty] != c.e || set[missing] {
+			t.Errorf("%s: VisibleSet = %v, want W=%v P=%v E=%v", c.name, set, c.w, c.p, c.e)
 		}
 		if err := access.Check(ctx, db, c.viewer, missing); !errors.Is(err, kit.ErrNotFound) {
 			t.Errorf("%s: Check(missing) = %v, want not found", c.name, err)
@@ -141,6 +150,20 @@ func TestUsersWhoCanSee(t *testing.T) {
 	}
 	if !all[w.outsider.ID] {
 		t.Error("outsider cannot see the workspace project")
+	}
+
+	everyone := []uuid.UUID{u.Owner.ID, u.Admin.ID, u.Member.ID, w.outsider.ID}
+	none, err := access.UsersWhoCanSee(ctx, db, uuid.New(), everyone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(none) != len(everyone) {
+		t.Fatalf("missing project: got %v, want an answer for each user", none)
+	}
+	for id, v := range none {
+		if v {
+			t.Errorf("missing project: user %s can see it", id)
+		}
 	}
 }
 
