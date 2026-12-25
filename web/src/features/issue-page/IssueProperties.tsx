@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import { errorMessage, request } from '../../api/client'
-import { useMembers, useViewer } from '../../api/hooks'
+import { useProjectUsers, useViewer } from '../../api/hooks'
 import { formatDateTime } from '../../lib/date'
 import { useIssueMutation } from '../../lib/issueCache'
 import { Avatar } from '../../ui/Avatar'
@@ -44,7 +44,7 @@ export function IssueProperties({ issue, readOnly, open, setOpen, onMove }: Prop
   const { t } = useTranslation(['issue', 'common', 'issues'])
   const update = useIssueMutation()
   const viewer = useViewer().data
-  const users = useMembers().data ?? []
+  const users = useProjectUsers(issue.project.id) ?? []
   const labelCat = useLabels().data
   const milestoneList = useMilestones(open === 'milestone' ? issue.project.key : null).data
   const allMilestones = milestoneList ?? []

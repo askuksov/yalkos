@@ -438,6 +438,7 @@ describe('issue page', () => {
   it('moves the issue after confirmation', async () => {
     serve(
       withIssue(pageIssue(1, { children: { totalCount: 2 } }), {
+        IssueMoveImpact: () => ({ issueMoveImpact: { unassigned: [], followersLosingAccess: 0 } }),
         MoveIssue: (v: Vars) => {
           expect(v).toEqual({ id: 'i1', projectId: 'p2' })
           return { moveIssue: { id: 'i1', identifier: 'WEB-5' } }
@@ -450,8 +451,62 @@ describe('issue page', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Move to project' })
     await userEvent.click(await within(dialog).findByRole('option', { name: /Website/ }))
     expect(within(dialog).getByText('YLK-1 and its sub-issues will get new identifiers in WEB.')).toBeInTheDocument()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Move' })).toBeEnabled())
+    // Nothing is lost: no warning.
+    expect(within(dialog).queryByText(/will be unassigned|will lose access/)).toBeNull()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Move' }))
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/issue\/WEB-5$/))
+  })
+
+  describe('move into a private project', () => {
+    const pick = async () => {
+      renderAt('/issue/YLK-1')
+      const props = await screen.findByRole('complementary', { name: 'Properties' })
+      await userEvent.click(within(props).getByRole('button', { name: 'Move' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Move to project' })
+      await userEvent.click(await within(dialog).findByRole('option', { name: /Website/ }))
+      return dialog
+    }
+
+    it('warns who will be unassigned and how many followers lose access', async () => {
+      serve(withIssue(pageIssue(1), {
+        IssueMoveImpact: (v: Vars) => {
+          expect(v).toEqual({ issueId: 'i1', projectId: 'p2' })
+          return { issueMoveImpact: { unassigned: [{ id: 'u2', name: 'Andrii' }, { id: 'u3', name: 'Bohdan' }], followersLosingAccess: 2 } }
+        },
+      }))
+      const dialog = await pick()
+      expect(await within(dialog).findByText('Andrii and Bohdan will be unassigned')).toBeInTheDocument()
+      expect(within(dialog).getByText('2 followers will lose access')).toBeInTheDocument()
+    })
+
+    it('uses the singular for one person and one follower', async () => {
+      serve(withIssue(pageIssue(1), {
+        IssueMoveImpact: () => ({ issueMoveImpact: { unassigned: [{ id: 'u2', name: 'Andrii' }], followersLosingAccess: 1 } }),
+      }))
+      const dialog = await pick()
+      expect(await within(dialog).findByText('Andrii will be unassigned')).toBeInTheDocument()
+      expect(within(dialog).getByText('1 follower will lose access')).toBeInTheDocument()
+    })
+
+    it('shows only the followers line when nobody is unassigned', async () => {
+      serve(withIssue(pageIssue(1), {
+        IssueMoveImpact: () => ({ issueMoveImpact: { unassigned: [], followersLosingAccess: 3 } }),
+      }))
+      const dialog = await pick()
+      expect(await within(dialog).findByText('3 followers will lose access')).toBeInTheDocument()
+      expect(within(dialog).queryByText(/will be unassigned/)).toBeNull()
+    })
+
+    it('shows the error the move would get for a target it cannot use', async () => {
+      serve(withIssue(pageIssue(1), {
+        IssueMoveImpact: () => {
+          throw new GraphQLRequestError('NOT_FOUND', 'Project not found')
+        },
+      }))
+      const dialog = await pick()
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent('Not found.')
+    })
   })
 
   it('deletes after confirmation and goes back to the project', async () => {

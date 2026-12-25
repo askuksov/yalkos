@@ -78,6 +78,7 @@ describe('command palette', () => {
         ...signedInAs(owner, [project(), project({ id: 'p2', key: 'WEB', name: 'Website' })]),
         IssuePage: () => ({ issue: pageIssue(1, { children: { totalCount: 2 } }) }),
         PaletteChildCount: () => ({ issue: { id: 'i1', children: { totalCount: 2 } } }),
+        IssueMoveImpact: () => ({ issueMoveImpact: { unassigned: [], followersLosingAccess: 0 } }),
       }),
     )
     renderAt('/issue/YLK-1')
@@ -87,6 +88,25 @@ describe('command palette', () => {
     await userEvent.click(within(dialog).getByRole('option', { name: 'Move to project…' }))
     await userEvent.click(await within(dialog).findByRole('option', { name: /Website/ }))
     expect(await within(dialog).findByRole('option', { name: 'YLK-1 and its sub-issues will get new identifiers in WEB.' })).toBeInTheDocument()
+  })
+
+  it('warns on the confirm step what moving would take away', async () => {
+    serve(
+      handlers({
+        ...signedInAs(owner, [project(), project({ id: 'p2', key: 'SEC', name: 'Secret', visibility: 'PRIVATE' })]),
+        IssuePage: () => ({ issue: pageIssue(1) }),
+        PaletteChildCount: () => ({ issue: { id: 'i1', children: { totalCount: 0 } } }),
+        IssueMoveImpact: () => ({ issueMoveImpact: { unassigned: [{ id: 'u2', name: 'Andrii' }], followersLosingAccess: 2 } }),
+      }),
+    )
+    renderAt('/issue/YLK-1')
+    await screen.findByRole('complementary', { name: 'Properties' })
+    modK()
+    const dialog = await screen.findByRole('dialog', { name: 'Command palette' })
+    await userEvent.click(within(dialog).getByRole('option', { name: 'Move to project…' }))
+    await userEvent.click(await within(dialog).findByRole('option', { name: /Secret/ }))
+    expect(await within(dialog).findByText('Andrii will be unassigned')).toBeInTheDocument()
+    expect(within(dialog).getByText('2 followers will lose access')).toBeInTheDocument()
   })
 
   it('marks private projects in Go to and Move to project', async () => {

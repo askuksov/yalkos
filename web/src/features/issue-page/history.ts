@@ -6,9 +6,10 @@ export type HistoryEntry = {
   id: string
   action: string
   actor: { id: string; name: string } | null
-  changes: { field: string; from: string | null; to: string | null }[]
+  /** fromHidden/toHidden: the value was a project, state, milestone or issue the viewer cannot see (or the number in such a project); it is null then. */
+  changes: { field: string; from: string | null; to: string | null; fromHidden?: boolean; toHidden?: boolean }[]
   /** Label, milestone, state and project (key) names as they were at the change; empty for older entries. Hidden ones carry no id and no name. */
-  names: { id: string | null; name: string | null; type: boolean }[]
+  names: { id: string | null; name: string | null; type: boolean; hidden?: boolean }[]
   createdAt: string
 }
 
@@ -57,17 +58,24 @@ export function describe(entry: HistoryEntry, ctx: DescribeContext): string[] {
   const byField = new Map(entry.changes.map((c) => [c.field, c]))
   const user = (id: unknown) => (typeof id === 'string' && ctx.users.get(id)) || t('activity.someone')
   const stored = new Map(entry.names.flatMap((n) => (n.id === null ? [] : [[n.id, n] as const])))
-  const state = (id: unknown) => pick(id, (x) => ctx.states.get(x), stored) || t('activity.deletedState')
-  const project = (id: unknown) => pick(id, (x) => ctx.projects.get(x), stored) || t('activity.unknownProject')
+  // A hidden value (a project the viewer cannot see, or something of it) gets a placeholder instead of a name.
+  const state = (id: unknown, masked?: boolean) => (masked ? t('activity.hiddenState') : pick(id, (x) => ctx.states.get(x), stored) || t('activity.deletedState'))
+  const project = (id: unknown, masked?: boolean) => (masked ? t('activity.privateProject') : pick(id, (x) => ctx.projects.get(x), stored) || t('activity.unknownProject'))
   // A milestone of the current project by its live name, else as stored (deleted, or of a former project).
-  const milestone = (id: unknown) => pick(id, (x) => ctx.milestones?.get(x), stored) || t('activity.unknownMilestone')
+  const milestone = (id: unknown, masked?: boolean) => (masked ? t('activity.hiddenMilestone') : pick(id, (x) => ctx.milestones?.get(x), stored) || t('activity.unknownMilestone'))
   const lines: string[] = []
   const moved = byField.get('projectId')
 
   if (moved) {
-    const from = project(value(moved.from))
-    const number = value(byField.get('number')?.from ?? null) ?? ctx.numberAt?.get(entry.id)
-    lines.push(t('activity.moved', { actor, from, to: project(value(moved.to)), was: `${from}-${String(number ?? '?')}` }))
+    const from = project(value(moved.from), moved.fromHidden)
+    const to = project(value(moved.to), moved.toHidden)
+    if (moved.fromHidden) {
+      // The number the issue had there is hidden with the project.
+      lines.push(t('activity.movedFromHidden', { actor, from, to }))
+    } else {
+      const number = value(byField.get('number')?.from ?? null) ?? ctx.numberAt?.get(entry.id)
+      lines.push(t('activity.moved', { actor, from, to, was: `${from}-${String(number ?? '?')}` }))
+    }
   }
   for (const c of entry.changes) {
     if (hidden.has(c.field) || c.field === 'projectId') continue
@@ -81,7 +89,7 @@ export function describe(entry: HistoryEntry, ctx: DescribeContext): string[] {
         lines.push(t('activity.description', { actor }))
         break
       case 'stateId':
-        if (!moved) lines.push(t('activity.state', { actor, from: state(from), to: state(to) }))
+        if (!moved) lines.push(t('activity.state', { actor, from: state(from, c.fromHidden), to: state(to, c.toHidden) }))
         break
       case 'priority':
         lines.push(to ? t('activity.priority', { actor, priority: t(`common:priority.${priorityKey(Number(to))}`) }) : t('activity.priorityRemoved', { actor }))
@@ -98,8 +106,8 @@ export function describe(entry: HistoryEntry, ctx: DescribeContext): string[] {
         lines.push(...labelLines(actor, from, to, stored, ctx))
         break
       case 'milestoneId':
-        if (to) lines.push(t('activity.milestone', { actor, name: milestone(to) }))
-        else lines.push(t('activity.milestoneRemoved', { actor, name: milestone(from) }))
+        if (to || c.toHidden) lines.push(t('activity.milestone', { actor, name: milestone(to, c.toHidden) }))
+        else lines.push(t('activity.milestoneRemoved', { actor, name: milestone(from, c.fromHidden) }))
         break
       case 'attachmentAdded':
         lines.push(t('activity.attached', { actor, name: fileName(to) }))
@@ -111,9 +119,9 @@ export function describe(entry: HistoryEntry, ctx: DescribeContext): string[] {
         lines.push(t('activity.commentDeleted', { actor }))
         break
       case 'parentId':
-        lines.push(
-          to ? t('activity.parent', { actor, parent: (typeof to === 'string' && ctx.issues.get(to)) || t('activity.unknownIssue') }) : t('activity.parentRemoved', { actor }),
-        )
+        if (c.toHidden) lines.push(t('activity.parent', { actor, parent: t('activity.hiddenIssue') }))
+        else if (to) lines.push(t('activity.parent', { actor, parent: (typeof to === 'string' && ctx.issues.get(to)) || t('activity.unknownIssue') }))
+        else lines.push(t('activity.parentRemoved', { actor }))
         break
     }
   }

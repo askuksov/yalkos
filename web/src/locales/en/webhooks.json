@@ -12,7 +12,8 @@
     "none": "—"
   },
   "scope": {
-    "all": "All projects"
+    "all": "All projects",
+    "privateHint": "Workspace-wide webhooks skip private projects."
   },
   "resource": {
     "ISSUE": "Issues",

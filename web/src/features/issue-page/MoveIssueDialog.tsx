@@ -9,6 +9,7 @@ import { Dialog } from '../../ui/Dialog'
 import { useToast } from '../../ui/useToast'
 import { type PickerProject, ProjectPicker } from '../pickers/ProjectPicker'
 import s from './issue-page.module.css'
+import { useMoveImpact } from './moveImpact'
 import { MoveIssueMutation } from './operations'
 import type { PageIssue } from './types'
 
@@ -28,6 +29,7 @@ function MoveSteps({ issue, onClose }: { issue: PageIssue; onClose: () => void }
   const navigate = useNavigate()
   const toast = useToast()
   const [target, setTarget] = useState<PickerProject | null>(null)
+  const impact = useMoveImpact(issue.id, target?.id ?? null)
   const move = useMutation({
     mutationFn: (projectId: string) => request(MoveIssueMutation, { id: issue.id, projectId }),
     onSuccess: (d) => {
@@ -45,9 +47,13 @@ function MoveSteps({ issue, onClose }: { issue: PageIssue; onClose: () => void }
     <>
       <p>{t(withChildren ? 'move.confirmWithChildren' : 'move.confirm', { identifier: issue.identifier, key: target.key })}</p>
       {issue.milestone && <p>{t('move.milestoneRemoved')}</p>}
+      {impact.warnings.map((w) => (
+        <p key={w}>{w}</p>
+      ))}
+      {impact.error && <p role="alert">{impact.error}</p>}
       <div className={s.dialogActions}>
         <Button onClick={() => setTarget(null)}>{t('move.back')}</Button>
-        <Button variant="primary" disabled={move.isPending} onClick={() => move.mutate(target.id)}>
+        <Button variant="primary" disabled={!impact.ready || move.isPending} onClick={() => move.mutate(target.id)}>
           {t('move.submit')}
         </Button>
       </div>

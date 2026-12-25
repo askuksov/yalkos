@@ -55,7 +55,10 @@
     "confirmWithChildren": "{{identifier}} and its sub-issues will get new identifiers in {{key}}.",
     "submit": "Move",
     "back": "Back",
-    "milestoneRemoved": "Its milestone will be removed."
+    "milestoneRemoved": "Its milestone will be removed.",
+    "unassignWarning": "{{names, list}} will be unassigned",
+    "followersWarning_one": "{{count}} follower will lose access",
+    "followersWarning_other": "{{count}} followers will lose access"
   },
   "delete": {
     "title": "Delete issue",
@@ -90,6 +93,7 @@
     "parent": "{{actor}} made this a sub-issue of {{parent}}",
     "parentRemoved": "{{actor}} removed the parent",
     "moved": "{{actor}} moved the issue from {{from}} to {{to}} (was {{was}})",
+    "movedFromHidden": "{{actor}} moved the issue from {{from}} to {{to}}",
     "someone": "someone",
     "deletedState": "a deleted state",
     "unknownIssue": "an issue",
@@ -105,7 +109,11 @@
     "fileDeleted": "{{actor}} deleted {{name}}",
     "commentDeleted": "{{actor}} deleted a comment",
     "unknownLabel": "a deleted label",
-    "unknownMilestone": "a deleted milestone"
+    "unknownMilestone": "a deleted milestone",
+    "privateProject": "Private project",
+    "hiddenState": "a hidden state",
+    "hiddenMilestone": "a hidden milestone",
+    "hiddenIssue": "a hidden issue"
   },
   "editor": {
     "write": "Write",

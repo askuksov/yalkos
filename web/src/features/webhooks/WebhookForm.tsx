@@ -81,7 +81,12 @@ export function WebhookForm({ mode, initial, currentProject, pending, errors, on
         </div>
         <label htmlFor={ids.project}>{t('form.project')}</label>
         <div className={s.field}>
-          <select id={ids.project} value={values.projectId} onChange={(e) => set('projectId', e.target.value)}>
+          <select
+            id={ids.project}
+            value={values.projectId}
+            onChange={(e) => set('projectId', e.target.value)}
+            aria-describedby={values.projectId ? undefined : `${ids.project}-hint`}
+          >
             <option value="">{t('scope.all')}</option>
             {options.map((p) => (
               <option key={p.id} value={p.id}>
@@ -89,6 +94,11 @@ export function WebhookForm({ mode, initial, currentProject, pending, errors, on
               </option>
             ))}
           </select>
+          {!values.projectId && (
+            <p id={`${ids.project}-hint`} className={st.hint}>
+              {t('scope.privateHint')}
+            </p>
+          )}
           {err('projectId')}
         </div>
         <span id={`${ids.project}-events`}>{t('form.events')}</span>

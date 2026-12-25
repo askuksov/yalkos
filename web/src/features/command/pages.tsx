@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router'
 
 import { errorMessage, request } from '../../api/client'
-import { useMembers, useProject, useProjects, useViewer } from '../../api/hooks'
+import { useProject, useProjectUsers, useProjects, useViewer } from '../../api/hooks'
 import { compareNames } from '../../i18n'
 import { useIssueMutation } from '../../lib/issueCache'
 import { Avatar } from '../../ui/Avatar'
@@ -14,6 +14,7 @@ import { priorityKey } from '../../ui/priority'
 import { PriorityIcon } from '../../ui/PriorityIcon'
 import { StateIcon } from '../../ui/StateIcon'
 import { useToast } from '../../ui/useToast'
+import { useMoveImpact } from '../issue-page/moveImpact'
 import { MoveIssueMutation } from '../issue-page/operations'
 import { useDeleteIssues } from '../issues/deleteIssues'
 import ls from '../labels/labels.module.css'
@@ -57,7 +58,8 @@ export function AssigneePage({ q, targets, done }: PageProps) {
   const { t } = useTranslation()
   const update = useIssueMutation()
   const viewer = useViewer().data
-  const users = useMembers().data ?? []
+  // Issues of one project: only users who can see it (in a private project).
+  const users = useProjectUsers(sharedProject(targets)) ?? []
   const items = [
     ...(viewer ? [{ key: viewer.id, label: t('pickers.me'), user: { id: viewer.id, name: viewer.name } as { id: string; name: string } | null }] : []),
     ...users.filter((u) => !u.disabled && u.id !== viewer?.id).sort((a, b) => compareNames(a.name, b.name)).map((u) => ({ key: u.id, label: u.name, user: { id: u.id, name: u.name } })),
@@ -305,6 +307,7 @@ export function MovePage({ q, targets, done }: PageProps) {
   const projects = useProjects().data ?? []
   const [target, setTarget] = useState<{ id: string; key: string } | null>(null)
   const issue = targets[0]
+  const impact = useMoveImpact(issue?.id ?? '', issue ? (target?.id ?? null) : null)
   // Sub-issues move too; the confirm says so.
   const childCount = useQuery({
     queryKey: ['paletteChildCount', issue?.id],
@@ -324,11 +327,21 @@ export function MovePage({ q, targets, done }: PageProps) {
   if (!issue) return null
   if (target) {
     return (
-      <Command.Item value="confirm" onSelect={() => move.mutate(target.id)}>
+      <Command.Item value="confirm" disabled={!impact.ready} onSelect={() => move.mutate(target.id)}>
         <span className={s.label}>
           {t(childCount.data?.children ? 'issue:move.confirmWithChildren' : 'issue:move.confirm', { identifier: issue.identifier, key: target.key })}
         </span>
         {childCount.data?.milestone && <span className={s.label}>{t('issue:move.milestoneRemoved')}</span>}
+        {impact.warnings.map((w) => (
+          <span key={w} className={s.label}>
+            {w}
+          </span>
+        ))}
+        {impact.error && (
+          <span role="alert" className={s.label}>
+            {impact.error}
+          </span>
+        )}
       </Command.Item>
     )
   }
