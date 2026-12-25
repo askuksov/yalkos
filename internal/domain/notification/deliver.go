@@ -48,10 +48,11 @@ type item struct {
 // dispatch builds the person's messages from the loaded notifications and
 // queues them in tx: one email and one send per channel, each with the
 // categories enabled for it. Notifications already read, those of deleted
-// issues and everything of a disabled person go nowhere. A notification
-// whose details cannot be read, and an email that cannot be written, are
-// skipped with a log line instead of failing the batch again and again: the
-// rest still goes out. Database errors fail the batch, which River retries.
+// issues, those of issues the person can no longer see and everything of a
+// disabled person go nowhere: they count as handed over. A notification whose
+// details cannot be read, and an email that cannot be written, are skipped
+// with a log line instead of failing the batch again and again: the rest
+// still goes out. Database errors fail the batch, which River retries.
 func (s *Service) dispatch(ctx context.Context, tx pgx.Tx, db *q.Queries, user uuid.UUID, rows []q.UndispatchedNotificationsRow) error {
 	who, err := db.NotificationRecipient(ctx, user)
 	if err != nil {
@@ -62,7 +63,7 @@ func (s *Service) dispatch(ctx context.Context, tx pgx.Tx, db *q.Queries, user u
 	}
 	var keep []item
 	for _, r := range rows {
-		if r.ReadAt != nil || r.IssueDeleted {
+		if r.ReadAt != nil || r.IssueDeleted || !r.Visible {
 			continue
 		}
 		e, err := toEvent(r)

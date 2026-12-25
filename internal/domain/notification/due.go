@@ -86,6 +86,13 @@ func (s *Service) noticeDue(ctx context.Context, is q.DueIssuesRow, now time.Tim
 			r.direct = []candidate{{*is.AssigneeID, kind}}
 			people = append(people, *is.AssigneeID)
 		}
+		if len(people) == 0 {
+			return nil
+		}
+		seeing := map[uuid.UUID]bool{}
+		if err := addWhoCanSee(ctx, db, cur.ProjectID, seeing, people); err != nil {
+			return err
+		}
 		activeIDs, err := db.ActiveUserIDs(ctx, people)
 		if err != nil {
 			return fmt.Errorf("active users: %w", err)
@@ -100,7 +107,7 @@ func (s *Service) noticeDue(ctx context.Context, is q.DueIssuesRow, now time.Tim
 		}
 		chosen := choose(r, audience{
 			followers: followers, active: active,
-			canSee: func(user uuid.UUID) bool { return canSee(user, is.ID) },
+			canSee: func(user uuid.UUID) bool { return seeing[user] },
 			wants:  func(user uuid.UUID, cat Category) bool { return reaches[user].wants(cat) },
 		})
 		if len(chosen) == 0 {

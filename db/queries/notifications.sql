@@ -49,6 +49,10 @@ SELECT id, user_id FROM notification_channels WHERE user_id = ANY(@user_ids::uui
 -- What a new issue's notifications are built from.
 SELECT creator_id, assignee_id, description FROM issues WHERE id = $1;
 
+-- name: NotifyIssueProject :one
+-- The project whose visibility decides who a change of the issue may reach.
+SELECT project_id FROM issues WHERE id = $1;
+
 -- name: NotifyComment :one
 -- What a comment's notifications are built from.
 SELECT issue_id, author_id, body FROM comments WHERE id = $1;
@@ -61,13 +65,18 @@ VALUES (@user_id, @issue_id, @comment_id, @kind, @actor_id, @via, @data, @create
 -- One row per issue that has notifications for the person, newest first: the
 -- issue's newest notification and how many it has, how many are unread.
 -- Soft-deleted issues are left out, and so are the kinds listed in
--- hidden_kinds (categories the person turned the inbox off for).
--- after_at/after_issue is the keyset cursor (both NULL on the first page).
+-- hidden_kinds (categories the person turned the inbox off for) and the
+-- issues of projects the person cannot see now: those stay stored and come
+-- back with access. after_at/after_issue is the keyset cursor (both NULL on
+-- the first page).
 WITH mine AS (
     SELECT n.id, n.issue_id, n.kind, n.actor_id, n.via, n.data, n.created_at, n.read_at
     FROM notifications n
     JOIN issues i ON i.id = n.issue_id AND i.deleted_at IS NULL
+    JOIN projects p ON p.id = i.project_id
+    JOIN users u ON u.id = n.user_id
     WHERE n.user_id = @user_id AND n.kind <> ALL(@hidden_kinds::text[])
+      AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
 ), totals AS (
     SELECT issue_id, count(*) AS total, count(*) FILTER (WHERE read_at IS NULL) AS unread
     FROM mine
@@ -90,18 +99,26 @@ LIMIT @lim;
 SELECT count(DISTINCT n.issue_id)
 FROM notifications n
 JOIN issues i ON i.id = n.issue_id AND i.deleted_at IS NULL
-WHERE n.user_id = @user_id AND n.read_at IS NULL AND n.kind <> ALL(@hidden_kinds::text[]);
+JOIN projects p ON p.id = i.project_id
+JOIN users u ON u.id = n.user_id
+WHERE n.user_id = @user_id AND n.read_at IS NULL AND n.kind <> ALL(@hidden_kinds::text[])
+  AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'));
 
 -- name: MarkIssueNotificationsRead :exec
 -- Reads what the inbox shows: rows of categories whose inbox is off (they go
--- by email or to a channel only) and of deleted issues stay unread.
+-- by email or to a channel only), of deleted issues and of projects the
+-- person cannot see stay unread.
 -- The rows are locked in id order, as every update of several notifications
 -- does, so that two of them never wait on each other.
 WITH target AS (
     SELECT n.id FROM notifications n
     WHERE n.user_id = @user_id AND n.issue_id = @issue_id AND n.read_at IS NULL
       AND n.kind <> ALL(@hidden_kinds::text[])
-      AND n.issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL)
+      AND n.issue_id IN (
+        SELECT i.id FROM issues i
+        JOIN projects p ON p.id = i.project_id
+        JOIN users u ON u.id = @user_id
+        WHERE i.deleted_at IS NULL AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin')))
     ORDER BY n.id
     FOR UPDATE OF n
 )
@@ -114,18 +131,27 @@ WITH target AS (
     SELECT n.id FROM notifications n
     WHERE n.user_id = @user_id AND n.read_at IS NULL
       AND n.kind <> ALL(@hidden_kinds::text[])
-      AND n.issue_id IN (SELECT id FROM issues WHERE deleted_at IS NULL)
+      AND n.issue_id IN (
+        SELECT i.id FROM issues i
+        JOIN projects p ON p.id = i.project_id
+        JOIN users u ON u.id = @user_id
+        WHERE i.deleted_at IS NULL AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin')))
     ORDER BY n.id
     FOR UPDATE OF n
 )
 UPDATE notifications SET read_at = @now WHERE id IN (SELECT id FROM target);
 
 -- name: MarkLatestNotificationUnread :exec
--- Only the newest notification of the issue becomes unread again.
+-- Only the newest notification of the issue becomes unread again; nothing
+-- changes for an issue of a project the person cannot see.
 UPDATE notifications SET read_at = NULL
 WHERE id = (
     SELECT n.id FROM notifications n
+    JOIN issues i ON i.id = n.issue_id
+    JOIN projects p ON p.id = i.project_id
+    JOIN users u ON u.id = n.user_id
     WHERE n.user_id = @user_id AND n.issue_id = @issue_id AND n.kind <> ALL(@hidden_kinds::text[])
+      AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
     ORDER BY n.created_at DESC, n.id DESC
     LIMIT 1
 );
@@ -136,20 +162,28 @@ SELECT issue_id FROM issue_subscriptions
 WHERE user_id = @user_id AND issue_id = ANY(@issue_ids::uuid[]) AND subscribed;
 
 -- name: FollowIssue :execrows
--- Follows a live issue by hand; no row is written for a missing or deleted one.
+-- Follows a live issue by hand; no row is written for a missing or deleted
+-- one, nor for one of a project the person cannot see.
 INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
-SELECT i.id, @user_id, 'manual', true, @now, @now
+SELECT i.id, u.id, 'manual', true, @now, @now
 FROM issues i
+JOIN projects p ON p.id = i.project_id
+JOIN users u ON u.id = @user_id
 WHERE i.id = @issue_id AND i.deleted_at IS NULL
+  AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
 ON CONFLICT (issue_id, user_id) DO UPDATE SET reason = 'manual', subscribed = true, updated_at = @now;
 
 -- name: UnfollowIssue :execrows
 -- Unfollows a live issue. The row is kept, or written when the person never
--- followed, so that the automatic rules do not subscribe them again.
+-- followed, so that the automatic rules do not subscribe them again. An
+-- issue of a project the person cannot see is left alone, like a missing one.
 INSERT INTO issue_subscriptions (issue_id, user_id, reason, subscribed, created_at, updated_at)
-SELECT i.id, @user_id, 'manual', false, @now, @now
+SELECT i.id, u.id, 'manual', false, @now, @now
 FROM issues i
+JOIN projects p ON p.id = i.project_id
+JOIN users u ON u.id = @user_id
 WHERE i.id = @issue_id AND i.deleted_at IS NULL
+  AND can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
 ON CONFLICT (issue_id, user_id) DO UPDATE SET subscribed = false, updated_at = @now;
 
 -- name: UpsertNotificationPref :exec
@@ -230,14 +264,17 @@ SELECT pg_advisory_xact_lock(hashtextextended('notification_batch:' || @user_id:
 
 -- name: UndispatchedNotifications :many
 -- The person's notifications not handed to email and channels yet, oldest
--- first, with what a message about them shows. Deleted issues are included:
--- the batch drops their notifications.
+-- first, with what a message about them shows. Deleted issues and issues of
+-- projects the person cannot see now (visible false) are included: the batch
+-- drops their notifications.
 SELECT n.id, n.issue_id, n.kind, n.via, n.data, n.created_at, n.read_at,
     i.title, i.number, p.key AS project_key, (i.deleted_at IS NOT NULL)::boolean AS issue_deleted,
+    can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))::boolean AS visible,
     a.name AS actor_name
 FROM notifications n
 JOIN issues i ON i.id = n.issue_id
 JOIN projects p ON p.id = i.project_id
+JOIN users u ON u.id = n.user_id
 LEFT JOIN users a ON a.id = n.actor_id
 WHERE n.user_id = @user_id AND n.dispatched_at IS NULL
 ORDER BY n.created_at, n.id;
@@ -293,9 +330,9 @@ WHERE i.deleted_at IS NULL AND s.type NOT IN ('completed', 'canceled')
 ORDER BY i.due_date, i.id;
 
 -- name: LockOpenDueIssue :one
--- The issue's due date and assignee as they are now, locked until the
--- transaction ends; no row when it was deleted or finished meanwhile.
-SELECT i.due_date, i.assignee_id
+-- The issue's due date, assignee and project as they are now, locked until
+-- the transaction ends; no row when it was deleted or finished meanwhile.
+SELECT i.due_date, i.assignee_id, i.project_id
 FROM issues i
 JOIN states s ON s.project_id = i.project_id AND s.id = i.state_id
 WHERE i.id = @id AND i.deleted_at IS NULL AND s.type NOT IN ('completed', 'canceled')
