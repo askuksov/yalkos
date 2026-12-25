@@ -40,7 +40,7 @@ To move an issue into a private project you have to see that project. An assigne
 
 - Followers who lose access stay subscribed but are told nothing while they cannot see the issue.
 - Their inbox hides the notifications about it. Nothing is deleted: the notifications come back with access.
-- Email and channel messages still waiting to be sent are not sent.
+- Notifications about it that are not yet sent out in a [batch](notifications.md#batching) are dropped. A message already handed over for email or channel delivery may still go out.
 - Open pages receive live updates only for projects their user can see.
 
 See also [Notifications](notifications.md).

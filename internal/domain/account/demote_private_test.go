@@ -2,10 +2,12 @@ package account_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/audit"
@@ -31,6 +33,14 @@ func TestDemoteUnassigns(t *testing.T) {
 		notified++
 		return nil
 	})
+	// The access change is reported before the issue updates of the demotion,
+	// so live updates are judged by the new access.
+	rec.Probe = func(context.Context, pgx.Tx, event.Change) error {
+		if notified == 0 {
+			return errors.New("issue event before the access notification")
+		}
+		return nil
+	}
 
 	p, err := projects.Create(ctx, owner, project.CreateInput{Key: "PRV", Name: "Secret", Visibility: "private"})
 	if err != nil {

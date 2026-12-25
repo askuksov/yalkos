@@ -21,7 +21,8 @@ import { useInvalidateProjects } from './useInvalidateProjects'
  * Project members. Owners and Admins add and remove anyone; in a private
  * project every member adds others too. Everyone may leave; leaving or
  * removing someone from a private project asks first, since the user may
- * lose access and their issues there are unassigned.
+ * lose access and their issues there are unassigned. In an archived project
+ * the list is read-only.
  */
 export function ProjectMembers({ project }: { project: CurrentProject }) {
   const { t } = useTranslation(['projects', 'common'])
@@ -32,7 +33,8 @@ export function ProjectMembers({ project }: { project: CurrentProject }) {
   const viewerId = useViewer().data?.id
   const isAdmin = useIsAdmin()
   const isPrivate = project.visibility === 'PRIVATE'
-  const canAdd = isAdmin || isPrivate
+  const archived = Boolean(project.archivedAt)
+  const canAdd = !archived && (isAdmin || isPrivate)
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null)
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const [open, setOpen] = useState(false)
@@ -64,12 +66,12 @@ export function ProjectMembers({ project }: { project: CurrentProject }) {
             <li key={m.id} className={s.item}>
               <Avatar id={m.id} name={m.name} decorative />
               <span className={s.name}>{self ? t('members.you', { name: m.name }) : m.name}</span>
-              {self && (
+              {!archived && self && (
                 <Button size="sm" variant="ghost" disabled={change.isPending} onClick={() => remove(m)}>
                   {t('members.leave')}
                 </Button>
               )}
-              {!self && isAdmin && (
+              {!archived && !self && isAdmin && (
                 <Button size="sm" variant="ghost" aria-label={t('members.removeOf', { name: m.name })} disabled={change.isPending} onClick={() => remove(m)}>
                   {t('members.remove')}
                 </Button>
