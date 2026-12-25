@@ -126,7 +126,7 @@ const mine = await client.issues({ filter: { assignee: { isMe: { eq: true } } } 
 
 ### Projects and issues
 
-Projects, workflow states and issues (with sub-issues) are available through the Yalkos API at `POST /api/graphql`; the schema is in `api/graphql/native/` and introspection is on. Owners and Admins manage projects and states; every user works with issues and can join or leave a project (`addProjectMember` / `removeProjectMember` with their own id). API keys can do both.
+Projects, workflow states and issues (with sub-issues) are available through the Yalkos API at `POST /api/graphql`; the schema is in `api/graphql/native/` and introspection is on. Owners and Admins manage projects and states; every user works with the issues of the projects they see and can join or leave a workspace project (`addProjectMember` / `removeProjectMember` with their own id). API keys can do both.
 
 ```sh
 API=http://localhost:8080/api/graphql
@@ -172,7 +172,7 @@ curl -s -o shot.png -H "Authorization: $KEY" http://localhost:8080/api/attachmen
 
 ### Webhooks
 
-Owners and Admins can send changes to other services: **Settings → Webhooks**, the Yalkos API (`createWebhook` at `POST /api/graphql`) or the Linear-compatible API (`webhookCreate`). Events are issues, comments, labels and milestones (sent as `Issue`, `Comment`, `IssueLabel` and `Project`) on create, update and remove, for all projects or for one project. Webhook management works with API keys too, so tools can register their own webhooks; Members cannot see or manage webhooks.
+Owners and Admins can send changes to other services: **Settings → Webhooks**, the Yalkos API (`createWebhook` at `POST /api/graphql`) or the Linear-compatible API (`webhookCreate`). Events are issues, comments, labels and milestones (sent as `Issue`, `Comment`, `IssueLabel` and `Project`) on create, update and remove, for all projects or for one project (webhooks for all projects skip [private ones](docs/private-projects.md#webhooks)). Webhook management works with API keys too, so tools can register their own webhooks; Members cannot see or manage webhooks.
 
 Create one in the app with **New webhook** (URL, events, an optional project, an optional secret), or from a script:
 
@@ -319,7 +319,8 @@ Bumping the pin, when a new version appears:
 - Comments and changes share one timeline under the issue. `Cmd/Ctrl+Enter` posts a comment; an unsent comment is kept as a draft in the browser.
 - Each project has **Milestones** (drag to reorder) with progress, target date and lead; a milestone's page lists its issues. Labels, groups and the default type are under **Settings → Labels**.
 - `Cmd+K` (`Ctrl+K` on Windows and Linux) opens the command palette: search issues by text, type an identifier such as `YLK-12` to open it, jump to a project, or change the open issue.
-- **Browse projects** lists every project; join or leave them there. Owners and Admins create projects and manage states, members and archiving under the project's **Settings**.
+- **Browse projects** lists the projects you can see; join or leave them there. Owners and Admins create projects and manage states, members and archiving under the project's **Settings**.
+- **Private projects**: seen only by their members, Owners and Admins; see [docs/private-projects.md](docs/private-projects.md).
 - **Notifications**: an inbox with a live unread count, and email or Telegram, Discord, ntfy, Slack-compatible and signed webhook messages for assignments, mentions, comments, state changes and due dates, batched per person; see [docs/notifications.md](docs/notifications.md).
 - Theme: System, Light or Dark from the user menu at the bottom of the sidebar.
 
