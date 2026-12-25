@@ -54,6 +54,15 @@ describe('project members', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('offers no changes in an archived project', async () => {
+    serve(signedInAs(owner, [project({ archivedAt: '2026-01-01T00:00:00Z' })]))
+    renderAt('/p/YLK/settings')
+    await screen.findByText('Olga (you)')
+    expect(within(membersList()).getByText('Andrii')).toBeInTheDocument()
+    expect(within(membersList()).queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
+  })
+
   it('admin removes others and adds members', async () => {
     serve({ ...signedInAs(owner), RemoveProjectMember: removed })
     renderAt('/p/YLK/settings')

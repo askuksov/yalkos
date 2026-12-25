@@ -63,7 +63,8 @@ func (s *Service) notifyAccess(ctx context.Context, tx *q.Queries) error {
 }
 
 // UpdateMemberRole switches a user between admin and member. Owner only, not
-// on self. A demotion to member also runs the demotion hook.
+// on self. A demotion to member also runs the demotion hook, after the access
+// change is reported, so what the hook announces is judged by the new access.
 func (s *Service) UpdateMemberRole(ctx context.Context, actor User, userID uuid.UUID, role Role) error {
 	if actor.Role != RoleOwner || userID == actor.ID {
 		return ErrForbidden
@@ -83,6 +84,9 @@ func (s *Service) UpdateMemberRole(ctx context.Context, actor User, userID uuid.
 		if _, err := tx.UpdateUserRole(ctx, q.UpdateUserRoleParams{ID: userID, Role: string(role)}); err != nil {
 			return err
 		}
+		if err := s.notifyAccess(ctx, tx); err != nil {
+			return err
+		}
 		if role == RoleMember {
 			// A member cannot invite: their pending invites and the emails
 			// still waiting for them go away.
@@ -95,7 +99,7 @@ func (s *Service) UpdateMemberRole(ctx context.Context, actor User, userID uuid.
 				}
 			}
 		}
-		return s.notifyAccess(ctx, tx)
+		return nil
 	})
 }
 
