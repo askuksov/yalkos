@@ -490,7 +490,7 @@ func (pw *projectWriter) parent(ctx context.Context, tx *q.Queries, is *IssuePla
 		out.parentDropped = true
 		return nil, nil
 	}
-	row, err := tx.GetIssue(ctx, id)
+	row, err := tx.GetIssue(ctx, q.GetIssueParams{ID: id, SeesAll: true})
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && row.Issue.ProjectID != pw.target) {
 		out.parentDropped = true
 		return nil, nil

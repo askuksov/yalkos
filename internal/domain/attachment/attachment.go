@@ -272,7 +272,8 @@ func (s *Service) Link(ctx context.Context, tx *q.Queries, actorID, issueID uuid
 	if len(linked) == 0 {
 		return nil
 	}
-	row, err := tx.GetIssue(ctx, issueID)
+	// The caller has already checked the issue for the actor.
+	row, err := tx.GetIssue(ctx, q.GetIssueParams{ID: issueID, SeesAll: true})
 	if err != nil {
 		return fmt.Errorf("get issue: %w", err)
 	}

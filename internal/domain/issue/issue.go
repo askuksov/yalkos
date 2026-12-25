@@ -139,7 +139,7 @@ func (s *Service) lockProject(ctx context.Context, tx *q.Queries, v access.Viewe
 // over (errMovedMeanwhile) rather than locking that project on top. An issue
 // of a project v cannot see is not found.
 func (s *Service) lockIssue(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID) (Issue, error) {
-	row, err := tx.GetIssue(ctx, id)
+	row, err := getIssue(ctx, tx, v, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Issue{}, errNotFound
 	}
@@ -172,9 +172,15 @@ func (s *Service) LockForWrite(ctx context.Context, tx *q.Queries, v access.View
 	return s.lockIssue(ctx, tx, v, id)
 }
 
-// liveIssue reads a live issue referenced by an input field.
-func liveIssue(ctx context.Context, tx *q.Queries, id uuid.UUID, field string) (q.Issue, error) {
-	row, err := tx.GetIssue(ctx, id)
+// getIssue reads a live issue of a project v can see.
+func getIssue(ctx context.Context, db *q.Queries, v access.Viewer, id uuid.UUID) (q.GetIssueRow, error) {
+	return db.GetIssue(ctx, q.GetIssueParams{ID: id, Viewer: v.User, SeesAll: v.All})
+}
+
+// liveIssue reads a live issue referenced by an input field; one of a project
+// v cannot see reads as missing.
+func liveIssue(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID, field string) (q.Issue, error) {
+	row, err := getIssue(ctx, tx, v, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return q.Issue{}, kit.Input(field, kit.ReasonNotFound, "no such issue")
 	}
@@ -206,7 +212,9 @@ func stateFor(ctx context.Context, tx *q.Queries, projectID uuid.UUID, stateID *
 	return st, nil
 }
 
-func checkAssignee(ctx context.Context, tx *q.Queries, id *uuid.UUID) error {
+// checkAssignee validates the assignee of an issue of projectID (nil is
+// none): an active user who can see the project.
+func checkAssignee(ctx context.Context, tx *q.Queries, projectID uuid.UUID, id *uuid.UUID) error {
 	if id == nil {
 		return nil
 	}
@@ -219,6 +227,13 @@ func checkAssignee(ctx context.Context, tx *q.Queries, id *uuid.UUID) error {
 	}
 	if u.Disabled {
 		return kit.Input("assigneeId", kit.ReasonNotAllowed, "user is disabled")
+	}
+	sees, err := access.UsersWhoCanSee(ctx, tx, projectID, []uuid.UUID{*id})
+	if err != nil {
+		return fmt.Errorf("assignee access: %w", err)
+	}
+	if !sees[*id] {
+		return kit.Input("assigneeId", kit.ReasonNotMember, "user is not a member of this private project")
 	}
 	return nil
 }
@@ -278,6 +293,7 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 	if in.NoMilestone && in.MilestoneID != nil {
 		return Issue{}, kit.Input("milestoneId", kit.ReasonNotAllowed, "a milestone and no milestone at once")
 	}
+	v := access.Of(actor)
 	var out Issue
 	err = s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
 		var projectID uuid.UUID
@@ -285,7 +301,7 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 			projectID = *in.ProjectID
 		}
 		if in.ParentID != nil {
-			parent, err := liveIssue(ctx, tx, *in.ParentID, "parentId")
+			parent, err := liveIssue(ctx, tx, v, *in.ParentID, "parentId")
 			if err != nil {
 				return err
 			}
@@ -294,14 +310,14 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 			}
 			projectID = parent.ProjectID
 		}
-		p, err := s.lockProject(ctx, tx, access.Of(actor), projectID)
+		p, err := s.lockProject(ctx, tx, v, projectID)
 		if err != nil {
 			return err
 		}
 		milestoneID := in.MilestoneID
 		if in.ParentID != nil {
 			// Re-check under the project lock: the parent may have moved or gone.
-			parent, err := liveIssue(ctx, tx, *in.ParentID, "parentId")
+			parent, err := liveIssue(ctx, tx, v, *in.ParentID, "parentId")
 			if err != nil {
 				return err
 			}
@@ -319,7 +335,7 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 		if err != nil {
 			return err
 		}
-		if err := checkAssignee(ctx, tx, in.AssigneeID); err != nil {
+		if err := checkAssignee(ctx, tx, projectID, in.AssigneeID); err != nil {
 			return err
 		}
 		number, err := tx.NextIssueNumber(ctx, projectID)
@@ -374,11 +390,13 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 
 var identifierRe = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]{0,6})-([1-9][0-9]{0,9})$`)
 
-// Get finds a live issue by UUID or identifier (KEY-N, also former keys and numbers).
+// Get finds a live issue by UUID or identifier (KEY-N, also former keys and
+// numbers). An issue of a project the context's viewer cannot see is not found.
 func (s *Service) Get(ctx context.Context, ref string) (Issue, error) {
+	v := access.From(ctx)
 	ref = strings.TrimSpace(ref)
 	if id, err := uuid.Parse(ref); err == nil {
-		row, err := s.q.GetIssue(ctx, id)
+		row, err := getIssue(ctx, s.q, v, id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Issue{}, errNotFound
 		}
@@ -395,7 +413,9 @@ func (s *Service) Get(ctx context.Context, ref string) (Issue, error) {
 	if err != nil {
 		return Issue{}, errNotFound
 	}
-	row, err := s.q.GetIssueByIdentifier(ctx, q.GetIssueByIdentifierParams{Key: strings.ToUpper(m[1]), Number: int32(n)})
+	row, err := s.q.GetIssueByIdentifier(ctx, q.GetIssueByIdentifierParams{
+		Key: strings.ToUpper(m[1]), Number: int32(n), Viewer: v.User, SeesAll: v.All,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Issue{}, errNotFound
 	}
@@ -414,9 +434,11 @@ func (s *Service) withLabels(ctx context.Context, i Issue) (Issue, error) {
 	return i, nil
 }
 
-// ByIDs loads live issues in the order of ids; missing ones are omitted.
+// ByIDs loads live issues in the order of ids; missing ones and those of
+// projects the context's viewer cannot see are omitted.
 func (s *Service) ByIDs(ctx context.Context, ids []uuid.UUID) ([]Issue, error) {
-	rows, err := s.q.ListIssuesByIDs(ctx, ids)
+	v := access.From(ctx)
+	rows, err := s.q.ListIssuesByIDs(ctx, q.ListIssuesByIDsParams{Ids: ids, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("issues by ids: %w", err)
 	}
@@ -472,9 +494,10 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 			return Issue{}, err
 		}
 	}
+	v := access.Of(actor)
 	var out Issue
 	err := s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
-		cur, err := s.lockIssue(ctx, tx, access.Of(actor), id)
+		cur, err := s.lockIssue(ctx, tx, v, id)
 		if err != nil {
 			return err
 		}
@@ -526,7 +549,7 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 				project.StateType(old.Type), project.StateType(st.Type), cur.CompletedAt, cur.CanceledAt, now)
 		}
 		if p.AssigneeID.Set {
-			if err := checkAssignee(ctx, tx, p.AssigneeID.Value); err != nil {
+			if err := checkAssignee(ctx, tx, cur.ProjectID, p.AssigneeID.Value); err != nil {
 				return err
 			}
 			next.AssigneeID = p.AssigneeID.Value
@@ -535,7 +558,7 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 			next.DueDate = dateOnly(p.DueDate.Value)
 		}
 		if p.ParentID.Set {
-			if err := checkParent(ctx, tx, cur, p.ParentID.Value); err != nil {
+			if err := checkParent(ctx, tx, v, cur, p.ParentID.Value); err != nil {
 				return err
 			}
 			next.ParentID = p.ParentID.Value
@@ -588,8 +611,9 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 }
 
 // checkParent validates a new parent for cur (called under cur's project lock,
-// so concurrent parent changes in the project are serialized).
-func checkParent(ctx context.Context, tx *q.Queries, cur Issue, parentID *uuid.UUID) error {
+// so concurrent parent changes in the project are serialized). A parent v
+// cannot see reads as missing.
+func checkParent(ctx context.Context, tx *q.Queries, v access.Viewer, cur Issue, parentID *uuid.UUID) error {
 	if parentID == nil {
 		return nil
 	}
@@ -597,7 +621,7 @@ func checkParent(ctx context.Context, tx *q.Queries, cur Issue, parentID *uuid.U
 	if *parentID == cur.ID {
 		return cycle
 	}
-	parent, err := liveIssue(ctx, tx, *parentID, "parentId")
+	parent, err := liveIssue(ctx, tx, v, *parentID, "parentId")
 	if err != nil {
 		return err
 	}

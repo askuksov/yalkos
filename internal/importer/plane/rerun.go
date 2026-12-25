@@ -89,7 +89,7 @@ func nameChanged(ctx context.Context, db *q.Queries, p *Plan, ex *Existing) erro
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := db.ListIssuesByIDs(ctx, ids)
+	rows, err := db.ListIssuesByIDs(ctx, q.ListIssuesByIDsParams{Ids: ids, SeesAll: true})
 	if err != nil {
 		return fmt.Errorf("changed issues: %w", err)
 	}
@@ -139,7 +139,7 @@ func (pw *projectWriter) addComments(ctx context.Context, it WorkItem, key strin
 	if !ok {
 		return nil
 	}
-	row, err := pw.w.q.GetIssue(ctx, issueID)
+	row, err := pw.w.q.GetIssue(ctx, q.GetIssueParams{ID: issueID, SeesAll: true})
 	if errors.Is(err, pgx.ErrNoRows) {
 		pw.deletedIssue(it.ID, key)
 		return nil
@@ -181,7 +181,7 @@ func (pw *projectWriter) addComments(ctx context.Context, it WorkItem, key strin
 	updated := it.UpdatedAt
 	err = pw.w.inTx(ctx, pw.ex, func(tx *q.Queries, mapTo mapFunc) error {
 		gone, archived = false, false
-		row, err := tx.GetIssue(ctx, issueID)
+		row, err := tx.GetIssue(ctx, q.GetIssueParams{ID: issueID, SeesAll: true})
 		if errors.Is(err, pgx.ErrNoRows) {
 			gone = true
 			return nil

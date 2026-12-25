@@ -15,6 +15,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/blob"
 	"github.com/askuksov/yalkos/internal/config"
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/importer/plane"
 	"github.com/askuksov/yalkos/internal/store"
@@ -107,7 +108,8 @@ func importPlaneWith(args []string, env Env, opts plane.ClientOptions) int {
 		defer out.discard()
 	}
 
-	ctx := ctxOf(env)
+	// The command acts for the workspace: it sees every project.
+	ctx := access.WithViewer(ctxOf(env), access.System)
 	// fail reports an error before the run starts; Ctrl+C is not an error of
 	// the setup but a stop.
 	fail := func(err error) int {

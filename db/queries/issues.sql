@@ -9,10 +9,12 @@ RETURNING *;
 INSERT INTO issue_numbers (project_id, number, issue_id) VALUES (@project_id, @number, @issue_id);
 
 -- name: GetIssue :one
--- Live issue with its project's current key.
+-- Live issue with its project's current key; no row when the viewer cannot
+-- see the project.
 SELECT sqlc.embed(issues), p.key AS project_key
 FROM issues JOIN projects p ON p.id = issues.project_id
-WHERE issues.id = $1 AND issues.deleted_at IS NULL;
+WHERE issues.id = @id AND issues.deleted_at IS NULL
+  AND can_see_project(p.id, p.visibility, @viewer::uuid, @sees_all::bool);
 
 -- name: GetIssueForUpdate :one
 SELECT sqlc.embed(issues), p.key AS project_key
@@ -21,18 +23,22 @@ WHERE issues.id = $1 AND issues.deleted_at IS NULL
 FOR UPDATE OF issues;
 
 -- name: GetIssueByIdentifier :one
--- KEY-N through every key and number the issue has had.
+-- KEY-N through every key and number the issue has had; no row when the
+-- viewer cannot see the issue's project.
 SELECT sqlc.embed(issues), p.key AS project_key
 FROM project_keys k
 JOIN issue_numbers n ON n.project_id = k.project_id AND n.number = @number
 JOIN issues ON issues.id = n.issue_id
 JOIN projects p ON p.id = issues.project_id
-WHERE k.key = @key AND issues.deleted_at IS NULL;
+WHERE k.key = @key AND issues.deleted_at IS NULL
+  AND can_see_project(p.id, p.visibility, @viewer::uuid, @sees_all::bool);
 
 -- name: ListIssuesByIDs :many
+-- Issues of projects the viewer cannot see are left out.
 SELECT sqlc.embed(issues), p.key AS project_key
 FROM issues JOIN projects p ON p.id = issues.project_id
-WHERE issues.id = ANY(@ids::uuid[]) AND issues.deleted_at IS NULL;
+WHERE issues.id = ANY(@ids::uuid[]) AND issues.deleted_at IS NULL
+  AND issues.project_id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool));
 
 -- name: UpdateIssue :one
 UPDATE issues SET
@@ -75,11 +81,13 @@ SELECT COALESCE(min(sort_order) - 1000, 0)::float8 FROM issues WHERE project_id 
 SELECT * FROM states WHERE project_id = $1 AND is_default;
 
 -- name: SubIssueProgress :many
+-- Children of projects the viewer cannot see are not counted.
 SELECT c.parent_id,
     count(*) FILTER (WHERE st.type = 'completed') AS completed,
     count(*) FILTER (WHERE st.type <> 'canceled') AS total
 FROM issues c JOIN states st ON st.id = c.state_id
 WHERE c.parent_id = ANY(@parent_ids::uuid[]) AND c.deleted_at IS NULL
+  AND c.project_id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool))
 GROUP BY c.parent_id;
 
 -- name: LockLabelsForShare :many
@@ -105,13 +113,16 @@ FROM labels l LEFT JOIN labels g ON g.id = l.parent_id
 WHERE l.id = ANY(@label_ids::uuid[]);
 
 -- name: CountIssuesByProjects :many
--- Live issues per project (archived projects included).
+-- Live issues per project (archived projects included); projects the viewer
+-- cannot see are left out.
 SELECT project_id, count(*)::int AS n FROM issues
 WHERE project_id = ANY(@ids::uuid[]) AND deleted_at IS NULL
+  AND project_id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool))
 GROUP BY project_id;
 
 -- name: CountIssuesByCreators :many
--- Live issues per creator.
+-- Live issues per creator, in projects the viewer can see.
 SELECT creator_id, count(*)::int AS n FROM issues
 WHERE creator_id = ANY(@ids::uuid[]) AND deleted_at IS NULL
+  AND project_id IN (SELECT * FROM visible_project_ids(@viewer::uuid, @sees_all::bool))
 GROUP BY creator_id;

@@ -7,6 +7,7 @@ package q
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -77,6 +78,58 @@ func (q *Queries) PrivateProjectMembers(ctx context.Context) ([]PrivateProjectMe
 	for rows.Next() {
 		var i PrivateProjectMembersRow
 		if err := rows.Scan(&i.ProjectID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const unassignHidden = `-- name: UnassignHidden :many
+UPDATE issues i SET assignee_id = NULL, updated_at = $1
+FROM projects p, users u
+WHERE p.id = i.project_id AND u.id = i.assignee_id
+  AND i.project_id = ANY($2::uuid[])
+  AND ($3::bool OR i.id = ANY($4::uuid[]))
+  AND i.deleted_at IS NULL
+  AND NOT can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
+RETURNING i.id AS issue_id, i.project_id, u.id AS user_id
+`
+
+type UnassignHiddenParams struct {
+	Now        time.Time
+	ProjectIds []uuid.UUID
+	AllIssues  bool
+	IssueIds   []uuid.UUID
+}
+
+type UnassignHiddenRow struct {
+	IssueID   uuid.UUID
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+}
+
+// Clears the assignee of live issues of the given projects (only issue_ids,
+// unless all_issues) when the assignee cannot see the issue's project. Each
+// row names the issue and the assignee it had.
+func (q *Queries) UnassignHidden(ctx context.Context, arg UnassignHiddenParams) ([]UnassignHiddenRow, error) {
+	rows, err := q.db.Query(ctx, unassignHidden,
+		arg.Now,
+		arg.ProjectIds,
+		arg.AllIssues,
+		arg.IssueIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []UnassignHiddenRow
+	for rows.Next() {
+		var i UnassignHiddenRow
+		if err := rows.Scan(&i.IssueID, &i.ProjectID, &i.UserID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

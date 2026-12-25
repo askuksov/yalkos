@@ -68,7 +68,7 @@ func (n *issueNamer) imported(ctx context.Context, planeID string) (string, bool
 	}
 	k, ok := n.yalkos[id]
 	if !ok {
-		row, err := n.db.GetIssue(ctx, id)
+		row, err := n.db.GetIssue(ctx, q.GetIssueParams{ID: id, SeesAll: true})
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 		case err != nil:

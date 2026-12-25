@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/event"
 	"github.com/askuksov/yalkos/internal/domain/webhook"
 	"github.com/askuksov/yalkos/internal/store/q"
@@ -36,6 +37,8 @@ func New(baseURL string) *Builder {
 // fields a payload has are looked at. A change of a row about to disappear is
 // built from the row as it still is.
 func (b *Builder) Build(ctx context.Context, db *q.Queries, c event.Change) (webhook.Built, error) {
+	// A payload is built for the workspace; the delivery decides who gets it.
+	ctx = access.WithViewer(ctx, access.System)
 	switch c.Resource {
 	case event.Issue:
 		return b.issue(ctx, db, c)

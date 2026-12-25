@@ -15,17 +15,24 @@ import (
 const countIssuesByCreators = `-- name: CountIssuesByCreators :many
 SELECT creator_id, count(*)::int AS n FROM issues
 WHERE creator_id = ANY($1::uuid[]) AND deleted_at IS NULL
+  AND project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
 GROUP BY creator_id
 `
+
+type CountIssuesByCreatorsParams struct {
+	Ids     []uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
+}
 
 type CountIssuesByCreatorsRow struct {
 	CreatorID uuid.UUID
 	N         int32
 }
 
-// Live issues per creator.
-func (q *Queries) CountIssuesByCreators(ctx context.Context, ids []uuid.UUID) ([]CountIssuesByCreatorsRow, error) {
-	rows, err := q.db.Query(ctx, countIssuesByCreators, ids)
+// Live issues per creator, in projects the viewer can see.
+func (q *Queries) CountIssuesByCreators(ctx context.Context, arg CountIssuesByCreatorsParams) ([]CountIssuesByCreatorsRow, error) {
+	rows, err := q.db.Query(ctx, countIssuesByCreators, arg.Ids, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}
@@ -47,17 +54,25 @@ func (q *Queries) CountIssuesByCreators(ctx context.Context, ids []uuid.UUID) ([
 const countIssuesByProjects = `-- name: CountIssuesByProjects :many
 SELECT project_id, count(*)::int AS n FROM issues
 WHERE project_id = ANY($1::uuid[]) AND deleted_at IS NULL
+  AND project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
 GROUP BY project_id
 `
+
+type CountIssuesByProjectsParams struct {
+	Ids     []uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
+}
 
 type CountIssuesByProjectsRow struct {
 	ProjectID uuid.UUID
 	N         int32
 }
 
-// Live issues per project (archived projects included).
-func (q *Queries) CountIssuesByProjects(ctx context.Context, ids []uuid.UUID) ([]CountIssuesByProjectsRow, error) {
-	rows, err := q.db.Query(ctx, countIssuesByProjects, ids)
+// Live issues per project (archived projects included); projects the viewer
+// cannot see are left out.
+func (q *Queries) CountIssuesByProjects(ctx context.Context, arg CountIssuesByProjectsParams) ([]CountIssuesByProjectsRow, error) {
+	rows, err := q.db.Query(ctx, countIssuesByProjects, arg.Ids, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}
@@ -219,16 +234,24 @@ const getIssue = `-- name: GetIssue :one
 SELECT issues.id, issues.project_id, issues.number, issues.title, issues.description, issues.state_id, issues.priority, issues.assignee_id, issues.creator_id, issues.parent_id, issues.due_date, issues.sort_order, issues.created_at, issues.updated_at, issues.completed_at, issues.canceled_at, issues.deleted_at, issues.milestone_id, p.key AS project_key
 FROM issues JOIN projects p ON p.id = issues.project_id
 WHERE issues.id = $1 AND issues.deleted_at IS NULL
+  AND can_see_project(p.id, p.visibility, $2::uuid, $3::bool)
 `
+
+type GetIssueParams struct {
+	ID      uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
+}
 
 type GetIssueRow struct {
 	Issue      Issue
 	ProjectKey string
 }
 
-// Live issue with its project's current key.
-func (q *Queries) GetIssue(ctx context.Context, id uuid.UUID) (GetIssueRow, error) {
-	row := q.db.QueryRow(ctx, getIssue, id)
+// Live issue with its project's current key; no row when the viewer cannot
+// see the project.
+func (q *Queries) GetIssue(ctx context.Context, arg GetIssueParams) (GetIssueRow, error) {
+	row := q.db.QueryRow(ctx, getIssue, arg.ID, arg.Viewer, arg.SeesAll)
 	var i GetIssueRow
 	err := row.Scan(
 		&i.Issue.ID,
@@ -261,11 +284,14 @@ JOIN issue_numbers n ON n.project_id = k.project_id AND n.number = $1
 JOIN issues ON issues.id = n.issue_id
 JOIN projects p ON p.id = issues.project_id
 WHERE k.key = $2 AND issues.deleted_at IS NULL
+  AND can_see_project(p.id, p.visibility, $3::uuid, $4::bool)
 `
 
 type GetIssueByIdentifierParams struct {
-	Number int32
-	Key    string
+	Number  int32
+	Key     string
+	Viewer  uuid.UUID
+	SeesAll bool
 }
 
 type GetIssueByIdentifierRow struct {
@@ -273,9 +299,15 @@ type GetIssueByIdentifierRow struct {
 	ProjectKey string
 }
 
-// KEY-N through every key and number the issue has had.
+// KEY-N through every key and number the issue has had; no row when the
+// viewer cannot see the issue's project.
 func (q *Queries) GetIssueByIdentifier(ctx context.Context, arg GetIssueByIdentifierParams) (GetIssueByIdentifierRow, error) {
-	row := q.db.QueryRow(ctx, getIssueByIdentifier, arg.Number, arg.Key)
+	row := q.db.QueryRow(ctx, getIssueByIdentifier,
+		arg.Number,
+		arg.Key,
+		arg.Viewer,
+		arg.SeesAll,
+	)
 	var i GetIssueByIdentifierRow
 	err := row.Scan(
 		&i.Issue.ID,
@@ -436,15 +468,23 @@ const listIssuesByIDs = `-- name: ListIssuesByIDs :many
 SELECT issues.id, issues.project_id, issues.number, issues.title, issues.description, issues.state_id, issues.priority, issues.assignee_id, issues.creator_id, issues.parent_id, issues.due_date, issues.sort_order, issues.created_at, issues.updated_at, issues.completed_at, issues.canceled_at, issues.deleted_at, issues.milestone_id, p.key AS project_key
 FROM issues JOIN projects p ON p.id = issues.project_id
 WHERE issues.id = ANY($1::uuid[]) AND issues.deleted_at IS NULL
+  AND issues.project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
 `
+
+type ListIssuesByIDsParams struct {
+	Ids     []uuid.UUID
+	Viewer  uuid.UUID
+	SeesAll bool
+}
 
 type ListIssuesByIDsRow struct {
 	Issue      Issue
 	ProjectKey string
 }
 
-func (q *Queries) ListIssuesByIDs(ctx context.Context, ids []uuid.UUID) ([]ListIssuesByIDsRow, error) {
-	rows, err := q.db.Query(ctx, listIssuesByIDs, ids)
+// Issues of projects the viewer cannot see are left out.
+func (q *Queries) ListIssuesByIDs(ctx context.Context, arg ListIssuesByIDsParams) ([]ListIssuesByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listIssuesByIDs, arg.Ids, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}
@@ -558,8 +598,15 @@ SELECT c.parent_id,
     count(*) FILTER (WHERE st.type <> 'canceled') AS total
 FROM issues c JOIN states st ON st.id = c.state_id
 WHERE c.parent_id = ANY($1::uuid[]) AND c.deleted_at IS NULL
+  AND c.project_id IN (SELECT visible_project_ids FROM visible_project_ids($2::uuid, $3::bool))
 GROUP BY c.parent_id
 `
+
+type SubIssueProgressParams struct {
+	ParentIds []uuid.UUID
+	Viewer    uuid.UUID
+	SeesAll   bool
+}
 
 type SubIssueProgressRow struct {
 	ParentID  *uuid.UUID
@@ -567,8 +614,9 @@ type SubIssueProgressRow struct {
 	Total     int64
 }
 
-func (q *Queries) SubIssueProgress(ctx context.Context, parentIds []uuid.UUID) ([]SubIssueProgressRow, error) {
-	rows, err := q.db.Query(ctx, subIssueProgress, parentIds)
+// Children of projects the viewer cannot see are not counted.
+func (q *Queries) SubIssueProgress(ctx context.Context, arg SubIssueProgressParams) ([]SubIssueProgressRow, error) {
+	rows, err := q.db.Query(ctx, subIssueProgress, arg.ParentIds, arg.Viewer, arg.SeesAll)
 	if err != nil {
 		return nil, err
 	}
