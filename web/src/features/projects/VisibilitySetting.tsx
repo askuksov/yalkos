@@ -83,13 +83,18 @@ export function VisibilitySetting({ project, readOnly }: { project: CurrentProje
   )
 }
 
+// Numbers the openings of the confirmation: each one asks for its own counts.
+let openings = 0
+
 function ConfirmVisibility({ project, target, onClose }: { project: CurrentProject; target: ProjectVisibility; onClose: () => void }) {
   const { t } = useTranslation(['projects', 'common'])
   const toast = useToast()
   const invalidate = useInvalidateProjects()
   const toPrivate = target === 'PRIVATE'
+  const [opening] = useState(() => ++openings)
   const impact = useQuery({
-    queryKey: ['accessImpact', project.id, target],
+    // Per opening: a request still running from an earlier opening is not reused.
+    queryKey: ['accessImpact', project.id, target, opening],
     queryFn: () => request(ProjectAccessImpactQuery, { id: project.id, visibility: target }),
     enabled: toPrivate,
     // Counts change with membership and assignments: ask again on every opening.

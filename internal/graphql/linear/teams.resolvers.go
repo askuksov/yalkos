@@ -46,15 +46,16 @@ func (r *teamResolver) ViewerMembership(ctx context.Context, obj *Team) (*TeamMe
 
 // ViewerCanJoin is the resolver for the viewerCanJoin field. Everyone may
 // join a workspace team; the Owner and Admins may join a private one too.
+// Nobody joins or leaves an archived team.
 func (r *teamResolver) ViewerCanJoin(ctx context.Context, obj *Team) (bool, error) {
 	me, member, err := r.viewerMember(ctx, obj)
-	return err == nil && !member && (obj.Src.Visibility == access.Workspace || me.IsAdmin()), err
+	return err == nil && !member && obj.Src.ArchivedAt == nil && (obj.Src.Visibility == access.Workspace || me.IsAdmin()), err
 }
 
 // ViewerCanLeave is the resolver for the viewerCanLeave field.
 func (r *teamResolver) ViewerCanLeave(ctx context.Context, obj *Team) (bool, error) {
 	_, member, err := r.viewerMember(ctx, obj)
-	return err == nil && member, err
+	return err == nil && member && obj.Src.ArchivedAt == nil, err
 }
 
 // States is the resolver for the states field.

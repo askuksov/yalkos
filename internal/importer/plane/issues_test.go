@@ -106,7 +106,8 @@ func (e *issueEnv) issue(t *testing.T, ident string) q.Issue {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row, err := q.New(e.pool).GetIssueByIdentifier(context.Background(), q.GetIssueByIdentifierParams{Key: key, Number: int32(n)})
+	// Read as one who sees every project, private ones included.
+	row, err := q.New(e.pool).GetIssueByIdentifier(context.Background(), q.GetIssueByIdentifierParams{Key: key, Number: int32(n), SeesAll: true})
 	if err != nil {
 		t.Fatalf("issue %s: %v", ident, err)
 	}

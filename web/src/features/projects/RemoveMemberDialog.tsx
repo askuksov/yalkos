@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { errorMessage, request } from '../../api/client'
@@ -17,7 +18,8 @@ type Props = {
   user: User | null
   /** The user is the viewer: leaving, not removing. */
   self: boolean
-  onClose: () => void
+  /** Closes the dialog of user: on cancel, or when their removal is done. */
+  onClose: (user: User) => void
   /** After the server removed the user. */
   onRemoved: (user: User) => void
 }
@@ -32,25 +34,32 @@ export function RemoveMemberDialog({ project, user, self, onClose, onRemoved }: 
   let title = ''
   if (user) title = self ? t('members.leaveTitle', { name: project.name }) : t('members.removeTitle', { name: user.name })
   return (
-    <Dialog open={!!user} onClose={onClose} title={title}>
+    <Dialog open={!!user} onClose={() => user && onClose(user)} title={title}>
       {user && <ConfirmRemoval project={project} user={user} self={self} onClose={onClose} onRemoved={onRemoved} />}
     </Dialog>
   )
 }
 
+// Numbers the openings of the confirmation: each one asks for its own counts.
+let openings = 0
+
 function ConfirmRemoval({ project, user, self, onClose, onRemoved }: Omit<Props, 'user'> & { user: User }) {
   const { t } = useTranslation(['projects', 'common'])
   const toast = useToast()
+  const [opening] = useState(() => ++openings)
   const impact = useQuery({
-    queryKey: ['removalImpact', project.id, user.id],
+    // Per opening: a request still running from an earlier opening is not reused.
+    queryKey: ['removalImpact', project.id, user.id, opening],
     queryFn: () => request(ProjectRemovalImpactQuery, { id: project.id, userId: user.id }),
     // Counts change with membership and assignments: ask again on every opening.
     gcTime: 0,
   })
   const remove = useMutation({
     mutationFn: () => request(RemoveProjectMemberMutation, { projectId: project.id, userId: user.id }),
+    // Runs also when this confirmation was canceled meanwhile: onClose(user)
+    // closes only a dialog still showing this user.
     onSuccess: () => {
-      onClose()
+      onClose(user)
       onRemoved(user)
     },
     onError: (err) => toast.show(errorMessage(err), { kind: 'error' }),
@@ -71,7 +80,7 @@ function ConfirmRemoval({ project, user, self, onClose, onRemoved }: Omit<Props,
     <>
       {body}
       <div className={s.actions}>
-        <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
+        <Button onClick={() => onClose(user)}>{t('common:actions.cancel')}</Button>
         <Button variant="danger" disabled={!counts || remove.isPending} onClick={() => remove.mutate()}>
           {self ? t('members.leave') : t('members.remove')}
         </Button>

@@ -126,6 +126,32 @@ func TestPrivateTeamFields(t *testing.T) {
 	}
 }
 
+// An archived team is read-only: nobody may join or leave it.
+func TestArchivedTeamMembershipActions(t *testing.T) {
+	f := newPrivateEnv(t)
+	ctx := context.Background()
+	if err := f.deps.Projects.RemoveMember(ctx, f.owner, f.sec.ID, f.owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []project.Project{f.sec, f.pub} {
+		if _, err := f.deps.Projects.SetArchived(ctx, f.owner, p.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ label, key, team string }{
+		{"member of the private team", f.miaKey, "SEC"},
+		{"non-member owner of the private team", f.ownerKey, "SEC"},
+		{"member of the workspace team", f.ownerKey, "PUB"},
+		{"non-member of the workspace team", f.osKey, "PUB"},
+	} {
+		var out struct{ Team privateTeam }
+		f.gql(t, c.key, privateTeamQuery, map[string]any{"id": c.team}).ok(t, &out)
+		if out.Team.Key != c.team || out.Team.ViewerCanJoin || out.Team.ViewerCanLeave {
+			t.Errorf("%s: archived team = %+v", c.label, out.Team)
+		}
+	}
+}
+
 func TestOrganizationCountsSkipPrivate(t *testing.T) {
 	f := newPrivateEnv(t)
 	q := `{ organization { createdIssueCount teams { nodes { key } } } }`

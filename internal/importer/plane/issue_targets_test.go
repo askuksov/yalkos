@@ -52,6 +52,49 @@ func TestIssuesTargetsDeletedInYalkos(t *testing.T) {
 	}
 }
 
+// An issue of a private project is not assigned to someone who cannot see
+// the project: here Ann is removed from it after Base and before Issues.
+func TestIssuesSkipAssigneeWithoutAccess(t *testing.T) {
+	ctx := context.Background()
+	e := newIssueEnv(t)
+	e.afterBase = func() {
+		ann := e.userID(t, "ann@example.invalid")
+		for _, sql := range []string{
+			`UPDATE projects SET visibility = 'private' WHERE key = 'ALP'`,
+			`DELETE FROM project_members WHERE user_id = $1 AND project_id = (SELECT id FROM projects WHERE key = 'ALP')`,
+		} {
+			args := []any{}
+			if strings.Contains(sql, "$1") {
+				args = append(args, ann)
+			}
+			if _, err := e.pool.Exec(ctx, sql, args...); err != nil {
+				t.Fatalf("%s: %v", sql, err)
+			}
+		}
+	}
+	r := e.mustRun(t)
+
+	for _, ident := range []string{"ALP-1", "ALP-3"} {
+		if a := e.issue(t, ident).AssigneeID; a != nil {
+			t.Errorf("%s assignee = %v, want none", ident, *a)
+		}
+	}
+	if a := e.issue(t, "ALP-5").AssigneeID; a == nil || *a != e.userID(t, "bob@example.invalid") {
+		t.Errorf("ALP-5 assignee = %v, want Bob, still a member", a)
+	}
+	// Ann still sees the workspace project BET and keeps its issue.
+	if a := e.issue(t, "BET-3").AssigneeID; a == nil || *a != e.userID(t, "ann@example.invalid") {
+		t.Errorf("BET-3 assignee = %v, want Ann", a)
+	}
+	if want := []string{"ALP-1", "ALP-3"}; !slices.Equal(r.Dropped.HiddenAssignees, want) {
+		t.Errorf("hidden assignees = %v, want %v", r.Dropped.HiddenAssignees, want)
+	}
+	const line = "Assignees dropped (no access to the private project)"
+	if text := reportText(t, r); !strings.Contains(text, line) {
+		t.Errorf("summary lacks %q:\n%s", line, text)
+	}
+}
+
 // planeItem is a minimal Plane work item of ALP for tests that add some.
 func planeItem(id, name string, number int) map[string]any {
 	return map[string]any{

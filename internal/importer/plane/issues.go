@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/askuksov/yalkos/internal/blob"
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/comment"
@@ -114,10 +115,13 @@ type issueOutcome struct {
 	// the limit or for an exclusive group.
 	labelsOver      bool
 	exclusiveLabels bool
-	renumbered      *Renumbered
-	comments        int
-	deletedCmts     int
-	files           int
+	// hiddenAssignee is set when the assignee was left out: they cannot see
+	// the project.
+	hiddenAssignee bool
+	renumbered     *Renumbered
+	comments       int
+	deletedCmts    int
+	files          int
 }
 
 func (pw *projectWriter) write(ctx context.Context, pp *ProjectPlan, progress func(string, int, int)) error {
@@ -376,6 +380,10 @@ func (pw *projectWriter) writeIssue(ctx context.Context, is *IssuePlan) error {
 		if err != nil {
 			return err
 		}
+		assignee, err := liveAssignee(ctx, tx, pw.target, assignee, out)
+		if err != nil {
+			return err
+		}
 		st, err := pw.liveState(ctx, tx, st, is.State, out)
 		if err != nil {
 			return err
@@ -445,6 +453,26 @@ func (pw *projectWriter) writeIssue(ctx context.Context, is *IssuePlan) error {
 	pw.rep.Created.Issues++
 	pw.apply(out)
 	return nil
+}
+
+// liveAssignee is assignee unless they cannot see the project now: nobody
+// is assigned an issue of a private project they cannot open, also when they
+// were removed from it during the run. Called under the project lock, which
+// membership and role changes take too.
+func liveAssignee(ctx context.Context, tx *q.Queries, projectID uuid.UUID, assignee *uuid.UUID, out *issueOutcome) (*uuid.UUID, error) {
+	out.hiddenAssignee = false
+	if assignee == nil {
+		return nil, nil
+	}
+	sees, err := access.UsersWhoCanSee(ctx, tx, projectID, []uuid.UUID{*assignee})
+	if err != nil {
+		return nil, fmt.Errorf("assignee access: %w", err)
+	}
+	if !sees[*assignee] {
+		out.hiddenAssignee = true
+		return nil, nil
+	}
+	return assignee, nil
 }
 
 // finishedAt is when an issue in a completed or canceled state was finished.
@@ -614,6 +642,9 @@ func (pw *projectWriter) apply(out *issueOutcome) {
 	}
 	if out.exclusiveLabels && !slices.Contains(r.Dropped.ExclusiveLabels, out.key) {
 		r.Dropped.ExclusiveLabels = append(r.Dropped.ExclusiveLabels, out.key)
+	}
+	if out.hiddenAssignee && !slices.Contains(r.Dropped.HiddenAssignees, out.key) {
+		r.Dropped.HiddenAssignees = append(r.Dropped.HiddenAssignees, out.key)
 	}
 	pw.rep.Created.Comments += out.comments
 	pw.rep.Skipped.Comments += out.deletedCmts
