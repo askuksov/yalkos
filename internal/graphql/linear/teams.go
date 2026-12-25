@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/issue"
 	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/domain/page"
@@ -117,6 +118,21 @@ func teamList(all []project.Project, f *TeamFilter, by *PaginationOrderBy, a pag
 		out.Edges[i] = TeamEdge{Node: n, Cursor: cursorOf(p.ID)}
 	}
 	return out, nil
+}
+
+// viewerMember returns the viewer and whether they are a member of the team.
+// The members loader caches per request, so the team's viewer fields share
+// one lookup.
+func (r *Resolver) viewerMember(ctx context.Context, t *Team) (account.User, bool, error) {
+	me, err := r.actor(ctx)
+	if err != nil {
+		return account.User{}, false, err
+	}
+	ids, err := loadersFrom(ctx).projectMembers.Load(ctx, t.Src.ID)
+	if err != nil {
+		return account.User{}, false, err
+	}
+	return me, slices.Contains(ids, me.ID), nil
 }
 
 func isTrue(b *bool) bool { return b != nil && *b }

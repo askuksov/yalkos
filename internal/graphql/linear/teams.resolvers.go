@@ -7,6 +7,8 @@ package linear
 
 import (
 	"context"
+
+	"github.com/askuksov/yalkos/internal/domain/access"
 )
 
 // Teams is the resolver for the teams field.
@@ -31,6 +33,28 @@ func (r *teamResolver) DefaultIssueState(ctx context.Context, obj *Team) (*Workf
 // IssueCount is the resolver for the issueCount field.
 func (r *teamResolver) IssueCount(ctx context.Context, obj *Team) (int, error) {
 	return loadersFrom(ctx).projectIssues.Load(ctx, obj.Src.ID)
+}
+
+// ViewerMembership is the resolver for the viewerMembership field.
+func (r *teamResolver) ViewerMembership(ctx context.Context, obj *Team) (*TeamMembership, error) {
+	me, member, err := r.viewerMember(ctx, obj)
+	if err != nil || !member {
+		return nil, err
+	}
+	return &TeamMembership{ID: obj.Src.ID.String() + ":" + me.ID.String()}, nil
+}
+
+// ViewerCanJoin is the resolver for the viewerCanJoin field. Everyone may
+// join a workspace team; the Owner and Admins may join a private one too.
+func (r *teamResolver) ViewerCanJoin(ctx context.Context, obj *Team) (bool, error) {
+	me, member, err := r.viewerMember(ctx, obj)
+	return err == nil && !member && (obj.Src.Visibility == access.Workspace || me.IsAdmin()), err
+}
+
+// ViewerCanLeave is the resolver for the viewerCanLeave field.
+func (r *teamResolver) ViewerCanLeave(ctx context.Context, obj *Team) (bool, error) {
+	_, member, err := r.viewerMember(ctx, obj)
+	return err == nil && member, err
 }
 
 // States is the resolver for the states field.
