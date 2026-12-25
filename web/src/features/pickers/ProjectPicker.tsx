@@ -4,6 +4,7 @@ import { useProjects } from '../../api/hooks'
 import { compareNames } from '../../i18n'
 import { Picker } from '../../ui/Picker'
 import { ProjectIcon } from '../projects/ProjectIcon'
+import { ProjectName } from '../projects/ProjectName'
 
 export type PickerProject = { id: string; key: string; name: string }
 
@@ -31,7 +32,7 @@ export function ProjectPicker({ value, onSelect, onClose, excludeId, placeholder
         <>
           <ProjectIcon project={p} />
           <span style={{ color: 'var(--fg-muted)', minInlineSize: 40 }}>{p.key}</span>
-          <span>{p.name}</span>
+          <ProjectName project={p} />
         </>
       )}
       onSelect={onSelect}

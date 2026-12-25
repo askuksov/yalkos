@@ -22,7 +22,9 @@
   },
   "settings": {
     "title": "{{name}} settings",
+    "heading": "<name>{{name}}</name> settings",
     "readOnly": "Only owners and admins can change project settings.",
+    "readOnlyPrivate": "Only owners and admins can change these settings. Members can add others.",
     "general": "General",
     "name": "Name",
     "key": "Key",
@@ -48,7 +50,8 @@
     "toPrivateConfirm": "Make private",
     "toWorkspaceTitle": "Make project visible",
     "toWorkspaceBody": "Everyone in the workspace will see this project and its issues.",
-    "toWorkspaceConfirm": "Make visible"
+    "toWorkspaceConfirm": "Make visible",
+    "privateMark": "Private project"
   },
   "states": {
     "title": "States",
@@ -73,7 +76,13 @@
     "title": "Members",
     "add": "Add member",
     "remove": "Remove",
-    "removeOf": "Remove {{name}}"
+    "removeOf": "Remove {{name}}",
+    "you": "{{name}} (you)",
+    "leave": "Leave",
+    "removeTitle": "Remove {{name}}?",
+    "leaveTitle": "Leave {{name}}?",
+    "losesAccess": "{{name}} will no longer see this project or its issues.",
+    "losesAccessSelf": "You will no longer see this project or its issues."
   },
   "danger": {
     "title": "Danger zone",

@@ -138,6 +138,7 @@
   },
   "milestones": {
     "title": "{{name}} milestones",
+    "heading": "<name>{{name}}</name> milestones",
     "new": "New milestone",
     "create": "Create milestone",
     "createNamed": "Create milestone \"{{name}}\"",

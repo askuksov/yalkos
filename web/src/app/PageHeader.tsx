@@ -5,8 +5,12 @@ import { useTitle } from './useTitle'
 
 const HEIGHT_VAR = '--page-header-h'
 
-/** Main-area header: scope title on the left, actions on the right. */
-export function PageHeader({ title, prefix, children }: { title: string; prefix?: ReactNode; children?: ReactNode }) {
+/**
+ * Main-area header: scope title on the left, actions on the right. heading
+ * replaces the visible title (e.g. a project name with its lock); title still
+ * names the document.
+ */
+export function PageHeader({ title, heading, prefix, children }: { title: string; heading?: ReactNode; prefix?: ReactNode; children?: ReactNode }) {
   useTitle(title)
   const ref = useRef<HTMLElement>(null)
 
@@ -35,7 +39,7 @@ export function PageHeader({ title, prefix, children }: { title: string; prefix?
   return (
     <header ref={ref} className={s.header}>
       {prefix}
-      <h1>{title}</h1>
+      <h1>{heading ?? title}</h1>
       <div className={s.headerActions}>{children}</div>
     </header>
   )

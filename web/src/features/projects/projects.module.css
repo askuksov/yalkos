@@ -55,6 +55,26 @@
   inline-size: 16px;
   block-size: 16px;
 }
+/* Name with the private lock; shrinks with an ellipsis inside its container. */
+.projectName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  vertical-align: bottom;
+}
+.projectNameText {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.privateMark {
+  display: inline-flex;
+  flex: none;
+  color: var(--fg-muted);
+}
 .square {
   inline-size: 8px;
   block-size: 8px;
