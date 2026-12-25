@@ -26,6 +26,7 @@ type projectOut struct {
 	Key         string `json:"key"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	Visibility  string `json:"visibility"`
 	Archived    bool   `json:"archived,omitempty"`
 	URL         string `json:"url"`
 }
@@ -108,7 +109,7 @@ type noInput struct{}
 func registerLookupTools(srv *mcp.Server, d *Deps) {
 	addTool(srv, d, &mcp.Tool{
 		Name: "list_projects", Title: "List projects", Annotations: readOnly("List projects"),
-		Description: "List projects with their keys. Issue identifiers start with the project key (YLK-12). Archived projects are left out unless includeArchived is true.",
+		Description: "List the projects you can see, with their keys and visibility (workspace or private). Issue identifiers start with the project key (YLK-12). Archived projects are left out unless includeArchived is true.",
 	}, func(ctx context.Context, c *call, in listProjectsIn) (any, error) {
 		ps, err := c.allProjects(ctx, in.IncludeArchived)
 		if err != nil {
@@ -118,7 +119,7 @@ func registerLookupTools(srv *mcp.Server, d *Deps) {
 		for i, p := range ps {
 			out[i] = projectOut{
 				Key: p.Key, Name: p.Name, Description: cutText(p.Description, maxProjectDescription),
-				Archived: p.ArchivedAt != nil, URL: c.link("/p/" + p.Key),
+				Visibility: string(p.Visibility), Archived: p.ArchivedAt != nil, URL: c.link("/p/" + p.Key),
 			}
 		}
 		slices.SortStableFunc(out, func(a, b projectOut) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
