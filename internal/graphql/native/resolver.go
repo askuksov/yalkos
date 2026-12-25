@@ -4,12 +4,14 @@ package native
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/askuksov/yalkos/internal/authn"
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/domain/audit"
@@ -131,6 +133,13 @@ func (r *mutationResolver) changeMember(ctx context.Context, projectID, userID s
 		return nil, err
 	}
 	p, err := r.Projects.Get(ctx, pid.String())
+	if errors.Is(err, kit.ErrNotFound) && uid == a.User.ID {
+		// Leaving a private project succeeded and took the project out of
+		// the leaver's sight. Its own fields are what they read just before;
+		// nested fields still go through their reads, so they see nothing
+		// of it any more.
+		p, err = r.Projects.Get(access.WithViewer(ctx, access.System), pid.String())
+	}
 	if err != nil {
 		return nil, err
 	}

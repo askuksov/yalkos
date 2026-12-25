@@ -22,9 +22,16 @@ func (r *mutationResolver) CreateProject(ctx context.Context, input CreateProjec
 	if err != nil {
 		return nil, err
 	}
+	visibility, err := notNull("visibility", input.Visibility)
+	if err != nil {
+		return nil, err
+	}
 	in := project.CreateInput{Key: input.Key, Name: input.Name, Icon: input.Icon.Value(), Color: input.Color.Value()}
 	if desc != nil {
 		in.Description = *desc
+	}
+	if v := visibilityIn(visibility); v != nil {
+		in.Visibility = *v
 	}
 	p, err := r.Projects.Create(ctx, a.User, in)
 	if err != nil {
@@ -53,6 +60,11 @@ func (r *mutationResolver) UpdateProject(ctx context.Context, id string, input U
 	if in.Description, err = notNull("description", input.Description); err != nil {
 		return nil, err
 	}
+	visibility, err := notNull("visibility", input.Visibility)
+	if err != nil {
+		return nil, err
+	}
+	in.Visibility = visibilityIn(visibility)
 	p, err := r.Projects.Update(ctx, a.User, pid, in)
 	if err != nil {
 		return nil, err
@@ -220,6 +232,23 @@ func (r *projectResolver) IsMember(ctx context.Context, obj *Project) (bool, err
 	return slices.Contains(ids, a.User.ID), nil
 }
 
+// AccessImpact is the resolver for the accessImpact field.
+func (r *projectResolver) AccessImpact(ctx context.Context, obj *Project, visibility *ProjectVisibility, removeUserID *string) (*AccessImpact, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	removed, err := parseOptID("removeUserId", removeUserID)
+	if err != nil {
+		return nil, err
+	}
+	loss, err := r.Projects.AccessImpact(ctx, a.User, obj.uid, visibilityIn(visibility), removed)
+	if err != nil {
+		return nil, err
+	}
+	return &AccessImpact{UsersLosingAccess: loss.Users, IssuesUnassigned: loss.Issues}, nil
+}
+
 // Projects is the resolver for the projects field.
 func (r *queryResolver) Projects(ctx context.Context, includeArchived *bool, first *int, after *string, last *int, before *string) (*ProjectConnection, error) {
 	if _, err := actor(ctx); err != nil {
@@ -252,6 +281,35 @@ func (r *queryResolver) Project(ctx context.Context, id string) (*Project, error
 		return nil, err
 	}
 	return projectOut(p), nil
+}
+
+// IssueMoveImpact is the resolver for the issueMoveImpact field.
+func (r *queryResolver) IssueMoveImpact(ctx context.Context, issueID string, projectID string) (*MoveImpact, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	iid, err := parseID("issueId", issueID)
+	if err != nil {
+		return nil, err
+	}
+	pid, err := parseID("projectId", projectID)
+	if err != nil {
+		return nil, err
+	}
+	loss, err := r.Resolver.Issues.MoveImpact(ctx, a.User, iid, pid)
+	if err != nil {
+		return nil, err
+	}
+	users, err := loadersFrom(ctx).users.LoadAll(ctx, loss.Unassigned)
+	if err != nil {
+		return nil, err
+	}
+	out := &MoveImpact{Unassigned: make([]User, 0, len(users)), FollowersLosingAccess: loss.Followers}
+	for _, u := range users {
+		out.Unassigned = append(out.Unassigned, *userOut(u))
+	}
+	return out, nil
 }
 
 // Project is the resolver for the project field.

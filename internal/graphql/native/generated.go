@@ -50,6 +50,11 @@ type DirectiveRoot struct {
 }
 
 type ComplexityRoot struct {
+	AccessImpact struct {
+		IssuesUnassigned  func(childComplexity int) int
+		UsersLosingAccess func(childComplexity int) int
+	}
+
 	ApiKey struct {
 		CreatedAt     func(childComplexity int) int
 		DisplayPrefix func(childComplexity int) int
@@ -126,9 +131,11 @@ type ComplexityRoot struct {
 	}
 
 	FieldChange struct {
-		Field func(childComplexity int) int
-		From  func(childComplexity int) int
-		To    func(childComplexity int) int
+		Field      func(childComplexity int) int
+		From       func(childComplexity int) int
+		FromHidden func(childComplexity int) int
+		To         func(childComplexity int) int
+		ToHidden   func(childComplexity int) int
 	}
 
 	GitCI struct {
@@ -212,9 +219,10 @@ type ComplexityRoot struct {
 	}
 
 	HistoryName struct {
-		ID   func(childComplexity int) int
-		Name func(childComplexity int) int
-		Type func(childComplexity int) int
+		Hidden func(childComplexity int) int
+		ID     func(childComplexity int) int
+		Name   func(childComplexity int) int
+		Type   func(childComplexity int) int
 	}
 
 	InboxConnection struct {
@@ -326,6 +334,11 @@ type ComplexityRoot struct {
 		StatusAutomatic func(childComplexity int) int
 		TargetDate      func(childComplexity int) int
 		UpdatedAt       func(childComplexity int) int
+	}
+
+	MoveImpact struct {
+		FollowersLosingAccess func(childComplexity int) int
+		Unassigned            func(childComplexity int) int
 	}
 
 	Mutation struct {
@@ -441,19 +454,21 @@ type ComplexityRoot struct {
 	}
 
 	Project struct {
-		ArchivedAt  func(childComplexity int) int
-		Color       func(childComplexity int) int
-		CreatedAt   func(childComplexity int) int
-		Description func(childComplexity int) int
-		ID          func(childComplexity int) int
-		Icon        func(childComplexity int) int
-		IsMember    func(childComplexity int) int
-		Key         func(childComplexity int) int
-		Members     func(childComplexity int) int
-		Milestones  func(childComplexity int, includeDone *bool) int
-		Name        func(childComplexity int) int
-		States      func(childComplexity int) int
-		UpdatedAt   func(childComplexity int) int
+		AccessImpact func(childComplexity int, visibility *ProjectVisibility, removeUserID *string) int
+		ArchivedAt   func(childComplexity int) int
+		Color        func(childComplexity int) int
+		CreatedAt    func(childComplexity int) int
+		Description  func(childComplexity int) int
+		ID           func(childComplexity int) int
+		Icon         func(childComplexity int) int
+		IsMember     func(childComplexity int) int
+		Key          func(childComplexity int) int
+		Members      func(childComplexity int) int
+		Milestones   func(childComplexity int, includeDone *bool) int
+		Name         func(childComplexity int) int
+		States       func(childComplexity int) int
+		UpdatedAt    func(childComplexity int) int
+		Visibility   func(childComplexity int) int
 	}
 
 	ProjectConnection struct {
@@ -477,6 +492,7 @@ type ComplexityRoot struct {
 		Invite               func(childComplexity int, token string) int
 		Invites              func(childComplexity int) int
 		Issue                func(childComplexity int, id string) int
+		IssueMoveImpact      func(childComplexity int, issueID string, projectID string) int
 		Issues               func(childComplexity int, filter *IssueFilter, orderBy *IssueOrder, first *int, after *string, last *int, before *string) int
 		LabelSettings        func(childComplexity int) int
 		Labels               func(childComplexity int) int
@@ -714,6 +730,8 @@ type ProjectResolver interface {
 	States(ctx context.Context, obj *Project) ([]State, error)
 	Members(ctx context.Context, obj *Project) ([]User, error)
 	IsMember(ctx context.Context, obj *Project) (bool, error)
+
+	AccessImpact(ctx context.Context, obj *Project, visibility *ProjectVisibility, removeUserID *string) (*AccessImpact, error)
 	Milestones(ctx context.Context, obj *Project, includeDone *bool) ([]Milestone, error)
 }
 type QueryResolver interface {
@@ -740,6 +758,7 @@ type QueryResolver interface {
 	Telegram(ctx context.Context) (*TelegramInfo, error)
 	Projects(ctx context.Context, includeArchived *bool, first *int, after *string, last *int, before *string) (*ProjectConnection, error)
 	Project(ctx context.Context, id string) (*Project, error)
+	IssueMoveImpact(ctx context.Context, issueID string, projectID string) (*MoveImpact, error)
 	Webhooks(ctx context.Context) ([]Webhook, error)
 	Webhook(ctx context.Context, id string) (*Webhook, error)
 }
@@ -771,6 +790,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 	ec := newExecutionContext(nil, e, nil)
 	_ = ec
 	switch typeName + "." + field {
+
+	case "AccessImpact.issuesUnassigned":
+		if e.ComplexityRoot.AccessImpact.IssuesUnassigned == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccessImpact.IssuesUnassigned(childComplexity), true
+	case "AccessImpact.usersLosingAccess":
+		if e.ComplexityRoot.AccessImpact.UsersLosingAccess == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccessImpact.UsersLosingAccess(childComplexity), true
 
 	case "ApiKey.createdAt":
 		if e.ComplexityRoot.ApiKey.CreatedAt == nil {
@@ -1064,12 +1096,24 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.FieldChange.From(childComplexity), true
+	case "FieldChange.fromHidden":
+		if e.ComplexityRoot.FieldChange.FromHidden == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FieldChange.FromHidden(childComplexity), true
 	case "FieldChange.to":
 		if e.ComplexityRoot.FieldChange.To == nil {
 			break
 		}
 
 		return e.ComplexityRoot.FieldChange.To(childComplexity), true
+	case "FieldChange.toHidden":
+		if e.ComplexityRoot.FieldChange.ToHidden == nil {
+			break
+		}
+
+		return e.ComplexityRoot.FieldChange.ToHidden(childComplexity), true
 
 	case "GitCI.runs":
 		if e.ComplexityRoot.GitCI.Runs == nil {
@@ -1386,6 +1430,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.HistoryEntry.Names(childComplexity), true
 
+	case "HistoryName.hidden":
+		if e.ComplexityRoot.HistoryName.Hidden == nil {
+			break
+		}
+
+		return e.ComplexityRoot.HistoryName.Hidden(childComplexity), true
 	case "HistoryName.id":
 		if e.ComplexityRoot.HistoryName.ID == nil {
 			break
@@ -1908,6 +1958,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Milestone.UpdatedAt(childComplexity), true
+
+	case "MoveImpact.followersLosingAccess":
+		if e.ComplexityRoot.MoveImpact.FollowersLosingAccess == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MoveImpact.FollowersLosingAccess(childComplexity), true
+	case "MoveImpact.unassigned":
+		if e.ComplexityRoot.MoveImpact.Unassigned == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MoveImpact.Unassigned(childComplexity), true
 
 	case "Mutation.acceptInvite":
 		if e.ComplexityRoot.Mutation.AcceptInvite == nil {
@@ -2752,6 +2815,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Progress.Total(childComplexity), true
 
+	case "Project.accessImpact":
+		if e.ComplexityRoot.Project.AccessImpact == nil {
+			break
+		}
+
+		args, err := ec.field_Project_accessImpact_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Project.AccessImpact(childComplexity, args["visibility"].(*ProjectVisibility), args["removeUserId"].(*string)), true
 	case "Project.archivedAt":
 		if e.ComplexityRoot.Project.ArchivedAt == nil {
 			break
@@ -2835,6 +2909,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Project.UpdatedAt(childComplexity), true
+	case "Project.visibility":
+		if e.ComplexityRoot.Project.Visibility == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Project.Visibility(childComplexity), true
 
 	case "ProjectConnection.edges":
 		if e.ComplexityRoot.ProjectConnection.Edges == nil {
@@ -2943,6 +3023,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Issue(childComplexity, args["id"].(string)), true
+	case "Query.issueMoveImpact":
+		if e.ComplexityRoot.Query.IssueMoveImpact == nil {
+			break
+		}
+
+		args, err := ec.field_Query_issueMoveImpact_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.IssueMoveImpact(childComplexity, args["issueId"].(string), args["projectId"].(string)), true
 	case "Query.issues":
 		if e.ComplexityRoot.Query.Issues == nil {
 			break
@@ -3772,6 +3863,10 @@ type FieldChange {
   field: String!
   from: String
   to: String
+  "from was a project, state, milestone or issue the viewer cannot see, or the issue's number in such a project; from is null."
+  fromHidden: Boolean!
+  "to was a project, state, milestone or issue the viewer cannot see, or the issue's number in such a project; to is null."
+  toHidden: Boolean!
 }
 
 type HistoryEntry {
@@ -3787,9 +3882,13 @@ type HistoryEntry {
 
 "A label, milestone, state or project named by a history entry (a project by its key); type is true for a label of the type group."
 type HistoryName {
-  id: ID!
-  name: String!
+  "Null when hidden."
+  id: ID
+  "Null when hidden."
+  name: String
   type: Boolean!
+  "A milestone, state or project of a project the viewer cannot see: neither id nor name is given."
+  hidden: Boolean!
 }
 
 type HistoryEdge {
@@ -4261,6 +4360,12 @@ enum StateType {
   CANCELED
 }
 
+"Who sees a project: everyone in the workspace, or only its members and the Owner and Admins."
+enum ProjectVisibility {
+  WORKSPACE
+  PRIVATE
+}
+
 type Project {
   id: ID!
   key: String!
@@ -4277,6 +4382,28 @@ type Project {
   members: [User!]!
   "Whether the viewer is a member."
   isMember: Boolean!
+  visibility: ProjectVisibility!
+  """
+  What a change would take away, before it is made: the project turned to
+  visibility (omitted: as it is) and without removeUserId (omitted: no one).
+  visibility needs an Owner or Admin; removeUserId alone also a member.
+  """
+  accessImpact(visibility: ProjectVisibility, removeUserId: ID): AccessImpact!
+}
+
+type AccessImpact {
+  "Active users who see the project now and would not after the change."
+  usersLosingAccess: Int!
+  "Live issues whose assignee would not see the project and would be unassigned."
+  issuesUnassigned: Int!
+}
+
+"What moving an issue with its sub-issues would take away."
+type MoveImpact {
+  "Assignees of the issue or its sub-issues who would not see the target project and would be unassigned; each once, by name."
+  unassigned: [User!]!
+  "Other followers of the issue or its sub-issues who see them now and would not see the target project; each counted once."
+  followersLosingAccess: Int!
 }
 
 type ProjectEdge {
@@ -4306,6 +4433,8 @@ input CreateProjectInput {
   description: String
   icon: String
   color: String
+  "Owners and admins only; omitted means WORKSPACE."
+  visibility: ProjectVisibility
 }
 
 "Omitted fields stay; explicit null clears icon and color."
@@ -4315,6 +4444,8 @@ input UpdateProjectInput {
   description: String
   icon: String
   color: String
+  "Owners and admins only. Turning private keeps the members and adds the acting user."
+  visibility: ProjectVisibility
 }
 
 input CreateStateInput {
@@ -4333,6 +4464,8 @@ extend type Query {
   projects(includeArchived: Boolean = false, first: Int, after: String, last: Int, before: String): ProjectConnection!
   "UUID, current key or former key."
   project(id: String!): Project!
+  "What moving the issue with its sub-issues into the project would take away; an archived project is refused as moveIssue refuses it."
+  issueMoveImpact(issueId: ID!, projectId: ID!): MoveImpact!
 }
 
 extend type Mutation {
@@ -4341,9 +4474,18 @@ extend type Mutation {
   archiveProject(id: ID!): Project!
   unarchiveProject(id: ID!): Project!
   deleteProject(id: ID!, confirmKey: String!): Boolean!
-  "Owners and admins add anyone; every user may add themselves (join)."
+  """
+  Workspace project: owners and admins add anyone; every user may add
+  themselves (join). Private project: everyone who sees it adds anyone; others
+  cannot join and get NOT_FOUND.
+  """
   addProjectMember(projectId: ID!, userId: ID!): Project!
-  "Owners and admins remove anyone; every user may remove themselves (leave)."
+  """
+  Owners and admins remove anyone; every user may remove themselves (leave),
+  the last member too. Users who no longer see a private project are
+  unassigned from its issues. After leaving a private project the leaver gets
+  the project as it was (its own fields) and loses sight of it.
+  """
   removeProjectMember(projectId: ID!, userId: ID!): Project!
   createState(projectId: ID!, input: CreateStateInput!): State!
   updateState(id: ID!, input: UpdateStateInput!): State!
@@ -4589,6 +4731,16 @@ var parsedSchema = gqlparser.MustLoadSchema(sources...)
 // Each function is generated once per unique object type, deduplicating the
 // switch statements that were previously inlined in every fieldContext_* function.
 
+func (ec *executionContext) childFields_AccessImpact(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "usersLosingAccess":
+		return ec.fieldContext_AccessImpact_usersLosingAccess(ctx, field)
+	case "issuesUnassigned":
+		return ec.fieldContext_AccessImpact_issuesUnassigned(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AccessImpact", field.Name)
+}
+
 func (ec *executionContext) childFields_ApiKey(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -4747,6 +4899,10 @@ func (ec *executionContext) childFields_FieldChange(ctx context.Context, field g
 		return ec.fieldContext_FieldChange_from(ctx, field)
 	case "to":
 		return ec.fieldContext_FieldChange_to(ctx, field)
+	case "fromHidden":
+		return ec.fieldContext_FieldChange_fromHidden(ctx, field)
+	case "toHidden":
+		return ec.fieldContext_FieldChange_toHidden(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type FieldChange", field.Name)
 }
@@ -4919,6 +5075,8 @@ func (ec *executionContext) childFields_HistoryName(ctx context.Context, field g
 		return ec.fieldContext_HistoryName_name(ctx, field)
 	case "type":
 		return ec.fieldContext_HistoryName_type(ctx, field)
+	case "hidden":
+		return ec.fieldContext_HistoryName_hidden(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type HistoryName", field.Name)
 }
@@ -5145,6 +5303,16 @@ func (ec *executionContext) childFields_Milestone(ctx context.Context, field gra
 	return nil, fmt.Errorf("no field named %q was found under type Milestone", field.Name)
 }
 
+func (ec *executionContext) childFields_MoveImpact(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "unassigned":
+		return ec.fieldContext_MoveImpact_unassigned(ctx, field)
+	case "followersLosingAccess":
+		return ec.fieldContext_MoveImpact_followersLosingAccess(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type MoveImpact", field.Name)
+}
+
 func (ec *executionContext) childFields_Notification(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -5265,6 +5433,10 @@ func (ec *executionContext) childFields_Project(ctx context.Context, field graph
 		return ec.fieldContext_Project_members(ctx, field)
 	case "isMember":
 		return ec.fieldContext_Project_isMember(ctx, field)
+	case "visibility":
+		return ec.fieldContext_Project_visibility(ctx, field)
+	case "accessImpact":
+		return ec.fieldContext_Project_accessImpact(ctx, field)
 	case "milestones":
 		return ec.fieldContext_Project_milestones(ctx, field)
 	}
@@ -6843,6 +7015,28 @@ func (ec *executionContext) field_Mutation_updateWebhook_args(ctx context.Contex
 	return args, nil
 }
 
+func (ec *executionContext) field_Project_accessImpact_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "visibility",
+		func(ctx context.Context, v any) (*ProjectVisibility, error) {
+			return ec.unmarshalOProjectVisibility2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐProjectVisibility(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["visibility"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "removeUserId",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOID2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["removeUserId"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Project_milestones_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -6926,6 +7120,28 @@ func (ec *executionContext) field_Query_invite_args(ctx context.Context, rawArgs
 		return nil, err
 	}
 	args["token"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_issueMoveImpact_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "issueId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["issueId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "projectId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["projectId"] = arg1
 	return args, nil
 }
 
@@ -7186,6 +7402,52 @@ func (ec *executionContext) field___Type_inputFields_args(ctx context.Context, r
 // endregion ***************************** args.gotpl *****************************
 
 // region    **************************** field.gotpl *****************************
+
+func (ec *executionContext) _AccessImpact_usersLosingAccess(ctx context.Context, field graphql.CollectedField, obj *AccessImpact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AccessImpact_usersLosingAccess(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UsersLosingAccess, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AccessImpact_usersLosingAccess(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AccessImpact", field, false, false, "Int")
+}
+
+func (ec *executionContext) _AccessImpact_issuesUnassigned(ctx context.Context, field graphql.CollectedField, obj *AccessImpact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AccessImpact_issuesUnassigned(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IssuesUnassigned, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AccessImpact_issuesUnassigned(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AccessImpact", field, false, false, "Int")
+}
 
 func (ec *executionContext) _ApiKey_id(ctx context.Context, field graphql.CollectedField, obj *APIKey) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
@@ -8388,6 +8650,52 @@ func (ec *executionContext) _FieldChange_to(ctx context.Context, field graphql.C
 }
 func (ec *executionContext) fieldContext_FieldChange_to(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("FieldChange", field, false, false, "String")
+}
+
+func (ec *executionContext) _FieldChange_fromHidden(ctx context.Context, field graphql.CollectedField, obj *FieldChange) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FieldChange_fromHidden(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FromHidden, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FieldChange_fromHidden(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FieldChange", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _FieldChange_toHidden(ctx context.Context, field graphql.CollectedField, obj *FieldChange) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_FieldChange_toHidden(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ToHidden, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_FieldChange_toHidden(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("FieldChange", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) _GitCI_status(ctx context.Context, field graphql.CollectedField, obj *GitCi) (ret graphql.Marshaler) {
@@ -9672,11 +9980,11 @@ func (ec *executionContext) _HistoryName_id(ctx context.Context, field graphql.C
 			return obj.ID, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNID2string(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_HistoryName_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -9695,11 +10003,11 @@ func (ec *executionContext) _HistoryName_name(ctx context.Context, field graphql
 			return obj.Name, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNString2string(ctx, selections, v)
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_HistoryName_name(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -9726,6 +10034,29 @@ func (ec *executionContext) _HistoryName_type(ctx context.Context, field graphql
 	)
 }
 func (ec *executionContext) fieldContext_HistoryName_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("HistoryName", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _HistoryName_hidden(ctx context.Context, field graphql.CollectedField, obj *HistoryName) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_HistoryName_hidden(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Hidden, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_HistoryName_hidden(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("HistoryName", field, false, false, "Boolean")
 }
 
@@ -11878,6 +12209,61 @@ func (ec *executionContext) fieldContext_Milestone_development(_ context.Context
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _MoveImpact_unassigned(ctx context.Context, field graphql.CollectedField, obj *MoveImpact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MoveImpact_unassigned(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Unassigned, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []User) graphql.Marshaler {
+			return ec.marshalNUser2ᚕgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐUserᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MoveImpact_unassigned(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MoveImpact",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_User(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MoveImpact_followersLosingAccess(ctx context.Context, field graphql.CollectedField, obj *MoveImpact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MoveImpact_followersLosingAccess(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FollowersLosingAccess, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_MoveImpact_followersLosingAccess(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MoveImpact", field, false, false, "Int")
 }
 
 func (ec *executionContext) _Mutation_setup(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
@@ -15512,6 +15898,73 @@ func (ec *executionContext) fieldContext_Project_isMember(_ context.Context, fie
 	return graphql.NewScalarFieldContext("Project", field, true, true, "Boolean")
 }
 
+func (ec *executionContext) _Project_visibility(ctx context.Context, field graphql.CollectedField, obj *Project) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Project_visibility(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Visibility, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v ProjectVisibility) graphql.Marshaler {
+			return ec.marshalNProjectVisibility2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐProjectVisibility(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Project_visibility(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Project", field, false, false, "ProjectVisibility")
+}
+
+func (ec *executionContext) _Project_accessImpact(ctx context.Context, field graphql.CollectedField, obj *Project) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Project_accessImpact(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Project().AccessImpact(ctx, obj, fc.Args["visibility"].(*ProjectVisibility), fc.Args["removeUserId"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *AccessImpact) graphql.Marshaler {
+			return ec.marshalNAccessImpact2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐAccessImpact(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Project_accessImpact(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Project",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AccessImpact(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Project_accessImpact_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Project_milestones(ctx context.Context, field graphql.CollectedField, obj *Project) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -16536,6 +16989,50 @@ func (ec *executionContext) fieldContext_Query_project(ctx context.Context, fiel
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Query_project_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_issueMoveImpact(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_issueMoveImpact(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().IssueMoveImpact(ctx, fc.Args["issueId"].(string), fc.Args["projectId"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *MoveImpact) graphql.Marshaler {
+			return ec.marshalNMoveImpact2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐMoveImpact(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_issueMoveImpact(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_MoveImpact(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_issueMoveImpact_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -19442,7 +19939,7 @@ func (ec *executionContext) unmarshalInputCreateProjectInput(ctx context.Context
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"key", "name", "description", "icon", "color"}
+	fieldsInOrder := [...]string{"key", "name", "description", "icon", "color", "visibility"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -19484,6 +19981,13 @@ func (ec *executionContext) unmarshalInputCreateProjectInput(ctx context.Context
 				return it, err
 			}
 			it.Color = graphql.OmittableOf(data)
+		case "visibility":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("visibility"))
+			data, err := ec.unmarshalOProjectVisibility2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐProjectVisibility(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Visibility = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -20626,7 +21130,7 @@ func (ec *executionContext) unmarshalInputUpdateProjectInput(ctx context.Context
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"key", "name", "description", "icon", "color"}
+	fieldsInOrder := [...]string{"key", "name", "description", "icon", "color", "visibility"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -20668,6 +21172,13 @@ func (ec *executionContext) unmarshalInputUpdateProjectInput(ctx context.Context
 				return it, err
 			}
 			it.Color = graphql.OmittableOf(data)
+		case "visibility":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("visibility"))
+			data, err := ec.unmarshalOProjectVisibility2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐProjectVisibility(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.Visibility = graphql.OmittableOf(data)
 		}
 	}
 	return it, nil
@@ -20929,6 +21440,44 @@ func (ec *executionContext) _TimelineItem(ctx context.Context, sel ast.Selection
 // endregion ************************** interface.gotpl ***************************
 
 // region    **************************** object.gotpl ****************************
+
+var accessImpactImplementors = []string{"AccessImpact"}
+
+func (ec *executionContext) _AccessImpact(ctx context.Context, sel ast.SelectionSet, obj *AccessImpact) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, accessImpactImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AccessImpact")
+		case "usersLosingAccess":
+			out.Values[i] = ec._AccessImpact_usersLosingAccess(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "issuesUnassigned":
+			out.Values[i] = ec._AccessImpact_issuesUnassigned(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
 
 var apiKeyImplementors = []string{"ApiKey"}
 
@@ -21465,6 +22014,16 @@ func (ec *executionContext) _FieldChange(ctx context.Context, sel ast.SelectionS
 		case "to":
 			out.Values[i] = ec._FieldChange_to(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "fromHidden":
+			out.Values[i] = ec._FieldChange_fromHidden(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "toHidden":
+			out.Values[i] = ec._FieldChange_toHidden(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -22030,16 +22589,21 @@ func (ec *executionContext) _HistoryName(ctx context.Context, sel ast.SelectionS
 			out.Values[i] = graphql.MarshalString("HistoryName")
 		case "id":
 			out.Values[i] = ec._HistoryName_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "name":
 			out.Values[i] = ec._HistoryName_name(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "type":
 			out.Values[i] = ec._HistoryName_type(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "hidden":
+			out.Values[i] = ec._HistoryName_hidden(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -22772,6 +23336,44 @@ func (ec *executionContext) _Milestone(ctx context.Context, sel ast.SelectionSet
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Milestone_development(ctx, field, obj)
 				})
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var moveImpactImplementors = []string{"MoveImpact"}
+
+func (ec *executionContext) _MoveImpact(ctx context.Context, sel ast.SelectionSet, obj *MoveImpact) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, moveImpactImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MoveImpact")
+		case "unassigned":
+			out.Values[i] = ec._MoveImpact_unassigned(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "followersLosingAccess":
+			out.Values[i] = ec._MoveImpact_followersLosingAccess(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -23647,6 +24249,17 @@ func (ec *executionContext) _Project(ctx context.Context, sel ast.SelectionSet, 
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Project_isMember(ctx, field, obj)
 				})
+		case "visibility":
+			out.Values[i] = ec._Project_visibility(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "accessImpact":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Project_accessImpact(ctx, field, obj)
+				})
 		case "milestones":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
 				true, true,
@@ -23907,6 +24520,12 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				true, true,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_project(ctx, field)
+				})
+		case "issueMoveImpact":
+			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._Query_issueMoveImpact(ctx, field)
 				})
 		case "webhooks":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
@@ -24824,6 +25443,14 @@ func (ec *executionContext) unmarshalNAcceptInviteInput2githubᚗcomᚋaskuksov�
 	return res, graphql.ErrorOnPath(ctx, err)
 }
 
+func (ec *executionContext) marshalNAccessImpact2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐAccessImpact(ctx context.Context, sel ast.SelectionSet, v *AccessImpact) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "AccessImpact!")
+		return graphql.Null
+	}
+	return ec._AccessImpact(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNApiKey2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐAPIKey(ctx context.Context, sel ast.SelectionSet, v APIKey) graphql.Marshaler {
 	return ec._ApiKey(ctx, sel, &v)
 }
@@ -25557,6 +26184,14 @@ func (ec *executionContext) marshalNMilestoneStatus2githubᚗcomᚋaskuksovᚋya
 	return v
 }
 
+func (ec *executionContext) marshalNMoveImpact2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐMoveImpact(ctx context.Context, sel ast.SelectionSet, v *MoveImpact) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "MoveImpact!")
+		return graphql.Null
+	}
+	return ec._MoveImpact(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNNotification2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐNotification(ctx context.Context, sel ast.SelectionSet, v *Notification) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "Notification!")
@@ -25729,6 +26364,16 @@ func (ec *executionContext) marshalNProjectEdge2ᚕgithubᚗcomᚋaskuksovᚋyal
 	}
 
 	return ret
+}
+
+func (ec *executionContext) unmarshalNProjectVisibility2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐProjectVisibility(ctx context.Context, v any) (ProjectVisibility, error) {
+	var res ProjectVisibility
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNProjectVisibility2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐProjectVisibility(ctx context.Context, sel ast.SelectionSet, v ProjectVisibility) graphql.Marshaler {
+	return v
 }
 
 func (ec *executionContext) unmarshalNRole2githubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐRole(ctx context.Context, v any) (Role, error) {
@@ -26520,6 +27165,22 @@ func (ec *executionContext) marshalOProject2ᚖgithubᚗcomᚋaskuksovᚋyalkos�
 		return graphql.Null
 	}
 	return ec._Project(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOProjectVisibility2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐProjectVisibility(ctx context.Context, v any) (*ProjectVisibility, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(ProjectVisibility)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOProjectVisibility2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐProjectVisibility(ctx context.Context, sel ast.SelectionSet, v *ProjectVisibility) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
 }
 
 func (ec *executionContext) unmarshalOSmtpTls2ᚖgithubᚗcomᚋaskuksovᚋyalkosᚋinternalᚋgraphqlᚋnativeᚐSMTPTLS(ctx context.Context, v any) (*SMTPTLS, error) {

@@ -26,9 +26,10 @@ SELECT id, key, false, 'project', id FROM projects WHERE id = ANY(@project_ids::
 
 -- name: AuditVisibleNames :many
 -- The ids history may name for the viewer: of project_ids, the projects it
--- can see; of unknown_ids (names stored without their project), the live
--- labels and the live milestones, states and projects of projects it can
--- see. Anything else (a deleted or hidden row) is left out.
+-- can see; of unknown_ids (names stored without their project, and ids in
+-- changes with no stored name), the live labels and the live milestones,
+-- states, projects and issues (deleted ones too) of projects it can see.
+-- Anything else (a removed or hidden row) is left out.
 WITH visible AS (
     SELECT v.id FROM visible_project_ids(@viewer::uuid, @sees_all::bool) AS v (id)
 )
@@ -40,7 +41,9 @@ SELECT m.id FROM milestones m WHERE m.id = ANY(@unknown_ids::uuid[]) AND m.proje
 UNION
 SELECT st.id FROM states st WHERE st.id = ANY(@unknown_ids::uuid[]) AND st.project_id IN (SELECT id FROM visible)
 UNION
-SELECT pr.id FROM projects pr WHERE pr.id = ANY(@unknown_ids::uuid[]) AND pr.id IN (SELECT id FROM visible);
+SELECT pr.id FROM projects pr WHERE pr.id = ANY(@unknown_ids::uuid[]) AND pr.id IN (SELECT id FROM visible)
+UNION
+SELECT i.id FROM issues i WHERE i.id = ANY(@unknown_ids::uuid[]) AND i.project_id IN (SELECT id FROM visible);
 
 -- name: ListAuditEventsForward :many
 -- Oldest first; after_at/after_id is the keyset cursor (both NULL on the first page).

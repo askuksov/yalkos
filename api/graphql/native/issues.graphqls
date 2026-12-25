@@ -59,6 +59,10 @@ type FieldChange {
   field: String!
   from: String
   to: String
+  "from was a project, state, milestone or issue the viewer cannot see, or the issue's number in such a project; from is null."
+  fromHidden: Boolean!
+  "to was a project, state, milestone or issue the viewer cannot see, or the issue's number in such a project; to is null."
+  toHidden: Boolean!
 }
 
 type HistoryEntry {
@@ -74,9 +78,13 @@ type HistoryEntry {
 
 "A label, milestone, state or project named by a history entry (a project by its key); type is true for a label of the type group."
 type HistoryName {
-  id: ID!
-  name: String!
+  "Null when hidden."
+  id: ID
+  "Null when hidden."
+  name: String
   type: Boolean!
+  "A milestone, state or project of a project the viewer cannot see: neither id nor name is given."
+  hidden: Boolean!
 }
 
 type HistoryEdge {

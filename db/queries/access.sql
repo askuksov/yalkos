@@ -41,3 +41,48 @@ UPDATE issues i SET assignee_id = NULL, updated_at = @now
 FROM old, users u
 WHERE i.id = old.id AND u.id = i.assignee_id
 RETURNING i.id AS issue_id, i.project_id, u.id AS user_id, old.updated_at AS old_updated_at;
+
+-- name: AccessImpact :one
+-- What turning the project to @visibility and removing removed_user (NULL:
+-- no one) from its members would take away: the active users who see it now
+-- and would not after, and its live issues whose assignee would not see it.
+-- The removed user is judged as a viewer with no membership.
+WITH users_after AS (
+    SELECT u.id, u.disabled,
+           can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin')) AS sees_now,
+           can_see_project(p.id, @visibility::text,
+               CASE WHEN u.id = sqlc.narg(removed_user)::uuid THEN NULL ELSE u.id END,
+               u.role IN ('owner', 'admin')) AS sees_after
+    FROM users u JOIN projects p ON p.id = @project_id
+)
+SELECT
+    (SELECT count(*) FROM users_after a WHERE NOT a.disabled AND a.sees_now AND NOT a.sees_after)::int AS users_losing_access,
+    (SELECT count(*) FROM issues i JOIN users_after a ON a.id = i.assignee_id
+     WHERE i.project_id = @project_id AND i.deleted_at IS NULL AND NOT a.sees_after)::int AS issues_unassigned;
+
+-- name: MoveImpactUnassigned :many
+-- The users who would be unassigned when the live issues issue_ids move into
+-- project to_project: assignees who cannot see it, each once, by name.
+SELECT DISTINCT u.id, u.name FROM issues i
+JOIN users u ON u.id = i.assignee_id
+JOIN projects t ON t.id = @to_project
+WHERE i.id = ANY(@issue_ids::uuid[]) AND i.deleted_at IS NULL
+  AND NOT can_see_project(t.id, t.visibility, u.id, u.role IN ('owner', 'admin'))
+ORDER BY u.name, u.id;
+
+-- name: MoveImpactFollowers :one
+-- How many distinct active followers of the live issues issue_ids see the
+-- issue they follow now and cannot see project to_project; the issues'
+-- assignees are left out (they are counted as unassigned).
+SELECT count(DISTINCT u.id)::int FROM issue_subscriptions s
+JOIN users u ON u.id = s.user_id
+JOIN issues i ON i.id = s.issue_id
+JOIN projects src ON src.id = i.project_id
+JOIN projects t ON t.id = @to_project
+WHERE s.issue_id = ANY(@issue_ids::uuid[]) AND i.deleted_at IS NULL AND s.subscribed AND NOT u.disabled
+  AND can_see_project(src.id, src.visibility, u.id, u.role IN ('owner', 'admin'))
+  AND NOT can_see_project(t.id, t.visibility, u.id, u.role IN ('owner', 'admin'))
+  AND u.id NOT IN (
+      SELECT a.assignee_id FROM issues a
+      WHERE a.id = ANY(@issue_ids::uuid[]) AND a.deleted_at IS NULL AND a.assignee_id IS NOT NULL
+  );

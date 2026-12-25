@@ -204,3 +204,31 @@ func mapState(from q.State, target []q.State) q.State {
 	// Unreachable: every project keeps at least one state of each type.
 	return target[0]
 }
+
+// MoveImpact returns what moving the issue with its live sub-issues into
+// toProject would take away, for the dialog that confirms a move. An issue or
+// a target the actor cannot see is not found; an archived target is refused
+// as Move refuses it.
+func (s *Service) MoveImpact(ctx context.Context, actor account.User, id, toProject uuid.UUID) (access.MoveLoss, error) {
+	v := access.Of(actor)
+	if _, err := getIssue(ctx, s.q, v, id); errors.Is(err, pgx.ErrNoRows) {
+		return access.MoveLoss{}, errNotFound
+	} else if err != nil {
+		return access.MoveLoss{}, fmt.Errorf("get issue: %w", err)
+	}
+	target, err := s.q.GetProject(ctx, q.GetProjectParams{ID: toProject, Viewer: v.User, SeesAll: v.All})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return access.MoveLoss{}, kit.NotFoundError{Entity: "Project"}
+	}
+	if err != nil {
+		return access.MoveLoss{}, fmt.Errorf("get project: %w", err)
+	}
+	if target.ArchivedAt != nil {
+		return access.MoveLoss{}, project.ArchivedErr()
+	}
+	descendants, err := s.q.IssueDescendantIDs(ctx, id)
+	if err != nil {
+		return access.MoveLoss{}, fmt.Errorf("issue descendants: %w", err)
+	}
+	return access.MoveImpact(ctx, s.q, append([]uuid.UUID{id}, descendants...), toProject)
+}

@@ -2,6 +2,7 @@ package audit_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -115,6 +116,27 @@ func TestAuditNamesHidePrivate(t *testing.T) {
 		}
 		if got := names[w.ID][0].Name; got != "WRK" {
 			t.Errorf("%s: W named %q, want WRK", name, got)
+		}
+		// Field changes do not carry the ids either.
+		masked := 0
+		for _, entries := range read(ctx) {
+			for _, e := range entries {
+				for _, c := range e.Changes {
+					for _, raw := range [][]byte{c.From, c.To} {
+						for id := range hidden {
+							if strings.Contains(string(raw), id.String()) {
+								t.Errorf("%s: change %s carries hidden id %s", name, c.Field, id)
+							}
+						}
+					}
+					if c.FromHidden {
+						masked++
+					}
+				}
+			}
+		}
+		if masked == 0 {
+			t.Errorf("%s: no change reads as hidden", name)
 		}
 	}
 

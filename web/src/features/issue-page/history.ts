@@ -7,8 +7,8 @@ export type HistoryEntry = {
   action: string
   actor: { id: string; name: string } | null
   changes: { field: string; from: string | null; to: string | null }[]
-  /** Label, milestone, state and project (key) names as they were at the change; empty for older entries. */
-  names: { id: string; name: string; type: boolean }[]
+  /** Label, milestone, state and project (key) names as they were at the change; empty for older entries. Hidden ones carry no id and no name. */
+  names: { id: string | null; name: string | null; type: boolean }[]
   createdAt: string
 }
 
@@ -37,7 +37,7 @@ function value(raw: string | null): unknown {
 }
 
 /** Name rule for history lines: the live name, else the one stored with the entry; an empty string counts as missing. */
-function pick(id: unknown, live: (id: string) => string | undefined, stored: Map<string, { name: string }>): string {
+function pick(id: unknown, live: (id: string) => string | undefined, stored: Map<string, { name: string | null }>): string {
   return typeof id === 'string' ? live(id) || stored.get(id)?.name || '' : ''
 }
 
@@ -56,7 +56,7 @@ export function describe(entry: HistoryEntry, ctx: DescribeContext): string[] {
 
   const byField = new Map(entry.changes.map((c) => [c.field, c]))
   const user = (id: unknown) => (typeof id === 'string' && ctx.users.get(id)) || t('activity.someone')
-  const stored = new Map(entry.names.map((n) => [n.id, n]))
+  const stored = new Map(entry.names.flatMap((n) => (n.id === null ? [] : [[n.id, n] as const])))
   const state = (id: unknown) => pick(id, (x) => ctx.states.get(x), stored) || t('activity.deletedState')
   const project = (id: unknown) => pick(id, (x) => ctx.projects.get(x), stored) || t('activity.unknownProject')
   // A milestone of the current project by its live name, else as stored (deleted, or of a former project).
