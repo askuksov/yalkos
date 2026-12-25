@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/event"
@@ -161,7 +162,7 @@ func (s *Service) CreateState(ctx context.Context, actor account.User, projectID
 	}
 	var out q.State
 	err = s.inTx(ctx, func(tx *q.Queries) error {
-		if _, err := s.LockWritable(ctx, tx, projectID); err != nil {
+		if _, err := s.LockWritable(ctx, tx, access.Of(actor), projectID); err != nil {
 			return err
 		}
 		states, err := tx.ListStates(ctx, projectID)
@@ -196,8 +197,9 @@ func (s *Service) CreateState(ctx context.Context, actor account.User, projectID
 	return toState(out), nil
 }
 
-// lockState loads a state and locks its (writable) project.
-func (s *Service) lockState(ctx context.Context, tx *q.Queries, id uuid.UUID) (q.State, error) {
+// lockState loads a state and locks its (writable) project; a state of a
+// project v cannot see is not found.
+func (s *Service) lockState(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID) (q.State, error) {
 	st, err := tx.GetState(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return q.State{}, kit.NotFoundError{Entity: "State"}
@@ -205,7 +207,9 @@ func (s *Service) lockState(ctx context.Context, tx *q.Queries, id uuid.UUID) (q
 	if err != nil {
 		return q.State{}, fmt.Errorf("get state: %w", err)
 	}
-	if _, err := s.LockWritable(ctx, tx, st.ProjectID); err != nil {
+	if _, err := s.LockWritable(ctx, tx, v, st.ProjectID); errors.Is(err, kit.ErrNotFound) {
+		return q.State{}, kit.NotFoundError{Entity: "State"}
+	} else if err != nil {
 		return q.State{}, err
 	}
 	// Re-read under the project lock.
@@ -250,7 +254,7 @@ func (s *Service) UpdateState(ctx context.Context, actor account.User, id uuid.U
 	}
 	var out q.State
 	err := s.inTx(ctx, func(tx *q.Queries) error {
-		st, err := s.lockState(ctx, tx, id)
+		st, err := s.lockState(ctx, tx, access.Of(actor), id)
 		if err != nil {
 			return err
 		}
@@ -316,7 +320,7 @@ func (s *Service) ReorderStates(ctx context.Context, actor account.User, project
 	}
 	var out []q.State
 	err := s.inTx(ctx, func(tx *q.Queries) error {
-		if _, err := s.LockWritable(ctx, tx, projectID); err != nil {
+		if _, err := s.LockWritable(ctx, tx, access.Of(actor), projectID); err != nil {
 			return err
 		}
 		states, err := tx.ListStates(ctx, projectID)
@@ -374,7 +378,7 @@ func (s *Service) DeleteState(ctx context.Context, actor account.User, id uuid.U
 		return kit.ErrForbidden
 	}
 	return s.inTxWith(ctx, func(ptx pgx.Tx, tx *q.Queries) error {
-		st, err := s.lockState(ctx, tx, id)
+		st, err := s.lockState(ctx, tx, access.Of(actor), id)
 		if err != nil {
 			return err
 		}

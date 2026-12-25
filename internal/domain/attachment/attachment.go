@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/askuksov/yalkos/internal/blob"
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/issue"
@@ -163,8 +164,8 @@ func (s *Service) tooLarge() error {
 }
 
 // lockIssue locks a live issue of a writable project named by issueId.
-func (s *Service) lockIssue(ctx context.Context, tx *q.Queries, id uuid.UUID) (issue.Issue, error) {
-	i, err := s.issues.LockForWrite(ctx, tx, id)
+func (s *Service) lockIssue(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID) (issue.Issue, error) {
+	i, err := s.issues.LockForWrite(ctx, tx, v, id)
 	if errors.Is(err, kit.ErrNotFound) {
 		return issue.Issue{}, kit.Input("issueId", kit.ReasonNotFound, "no such issue")
 	}
@@ -194,7 +195,7 @@ func (s *Service) Upload(ctx context.Context, actor account.User, name string, r
 	err = s.inTx(ctx, func(tx *q.Queries) error {
 		var projectID *uuid.UUID
 		if issueID != nil {
-			i, err := s.lockIssue(ctx, tx, *issueID)
+			i, err := s.lockIssue(ctx, tx, access.Of(actor), *issueID)
 			if err != nil {
 				return err
 			}
@@ -369,7 +370,7 @@ func (s *Service) Delete(ctx context.Context, actor account.User, id uuid.UUID) 
 		}
 		var projectID *uuid.UUID
 		if row.Attachment.IssueID != nil {
-			i, err := s.issues.LockForWrite(ctx, tx, *row.Attachment.IssueID)
+			i, err := s.issues.LockForWrite(ctx, tx, access.Of(actor), *row.Attachment.IssueID)
 			if errors.Is(err, kit.ErrNotFound) {
 				return errNotFound
 			}

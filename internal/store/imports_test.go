@@ -71,7 +71,7 @@ func TestRaiseSequenceCounterNeverLowers(t *testing.T) {
 	}
 	counter := func() int32 {
 		t.Helper()
-		got, err := qs.GetProject(ctx, p.ID)
+		got, err := qs.GetProject(ctx, q.GetProjectParams{ID: p.ID, SeesAll: true})
 		if err != nil {
 			t.Fatal(err)
 		}

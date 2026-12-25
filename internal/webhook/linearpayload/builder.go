@@ -111,9 +111,9 @@ func userOf(m map[uuid.UUID]userRef, id *uuid.UUID) *userRef {
 	return nil
 }
 
-// getProject reads a project by id.
+// getProject reads a project by id, private ones included.
 func getProject(ctx context.Context, db *q.Queries, id uuid.UUID) (q.Project, error) {
-	p, err := db.GetProject(ctx, id)
+	p, err := db.GetProject(ctx, q.GetProjectParams{ID: id, SeesAll: true})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return q.Project{}, fmt.Errorf("project %s not found", id)
 	}

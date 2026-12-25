@@ -394,7 +394,7 @@ func (w *Writer) writeProject(ctx context.Context, pp *ProjectPlan, ex *Existing
 	}
 	created := orTime(pd.CreatedAt, w.now())
 	if target != uuid.Nil {
-		if _, err := w.q.GetProject(ctx, target); errors.Is(err, pgx.ErrNoRows) {
+		if _, err := w.q.GetProject(ctx, q.GetProjectParams{ID: target, SeesAll: true}); errors.Is(err, pgx.ErrNoRows) {
 			r.Dropped.DeletedInYalkos = append(r.Dropped.DeletedInYalkos, "project "+pp.Key)
 			delete(ex.Map[kindProject], pd.ID)
 			return nil

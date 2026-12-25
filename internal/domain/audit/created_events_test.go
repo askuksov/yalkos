@@ -100,7 +100,7 @@ func TestCreatedEventsMatchNativeCreate(t *testing.T) {
 
 	p, err := projects.Create(ctx, users.Admin, project.CreateInput{Key: "ALP", Name: "Alpha"})
 	must(err)
-	row, err := db.GetProject(ctx, p.ID)
+	row, err := db.GetProject(ctx, q.GetProjectParams{ID: p.ID, SeesAll: true})
 	must(err)
 	// Golden: the native create stores the creator as the only member.
 	if native := storedCreate(t, pool, p.ID); !reflect.DeepEqual(

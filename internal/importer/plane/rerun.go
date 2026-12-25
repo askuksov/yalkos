@@ -146,7 +146,7 @@ func (pw *projectWriter) addComments(ctx context.Context, it WorkItem, key strin
 	} else if err != nil {
 		return fmt.Errorf("get issue: %w", err)
 	}
-	project, err := pw.w.q.GetProject(ctx, row.Issue.ProjectID)
+	project, err := pw.w.q.GetProject(ctx, q.GetProjectParams{ID: row.Issue.ProjectID, SeesAll: true})
 	if err != nil {
 		return fmt.Errorf("get project: %w", err)
 	}

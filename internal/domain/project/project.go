@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/event"
@@ -31,6 +33,7 @@ type Project struct {
 	Key, Name   string
 	Description string
 	Icon, Color *string
+	Visibility  access.Visibility
 	ArchivedAt  *time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
@@ -99,7 +102,7 @@ func (s *Service) inTxWith(ctx context.Context, fn func(pgx.Tx, *q.Queries) erro
 func toProject(p q.Project) Project {
 	return Project{
 		ID: p.ID, Key: p.Key, Name: p.Name, Description: p.Description, Icon: p.Icon, Color: p.Color,
-		ArchivedAt: p.ArchivedAt, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+		Visibility: access.Visibility(p.Visibility), ArchivedAt: p.ArchivedAt, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 }
 
@@ -107,7 +110,7 @@ func toProject(p q.Project) Project {
 func snapshot(p q.Project) map[string]any {
 	return map[string]any{
 		"key": p.Key, "name": p.Name, "description": p.Description,
-		"icon": p.Icon, "color": p.Color, "archivedAt": p.ArchivedAt,
+		"icon": p.Icon, "color": p.Color, "visibility": p.Visibility, "archivedAt": p.ArchivedAt,
 	}
 }
 
@@ -131,6 +134,14 @@ func archivedErr() error {
 
 func keyTakenErr() error { return kit.Input("key", kit.ReasonTaken, "key is already used") }
 
+// checkVisibility requires v to name a visibility.
+func checkVisibility(v string) error {
+	if !access.Valid(v) {
+		return kit.Input("visibility", kit.ReasonInvalidFormat, "unknown visibility")
+	}
+	return nil
+}
+
 // IsUniqueViolation reports a unique constraint violation, such as a project
 // key another project has.
 func IsUniqueViolation(err error) bool {
@@ -138,11 +149,15 @@ func IsUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// LockWritable locks a project row for the rest of tx; a missing project is
-// NotFound, an archived one is read-only.
-func (s *Service) LockWritable(ctx context.Context, tx *q.Queries, id uuid.UUID) (q.Project, error) {
+// LockWritable locks a project row for the rest of tx; a missing project, or
+// one v cannot see, is NotFound, an archived one is read-only.
+func (s *Service) LockWritable(ctx context.Context, tx *q.Queries, v access.Viewer, id uuid.UUID) (q.Project, error) {
 	p, err := lockProject(ctx, tx, id)
 	if err != nil {
+		return q.Project{}, err
+	}
+	// Checked under the lock: membership changes take it too.
+	if err := access.Check(ctx, tx, v, id); err != nil {
 		return q.Project{}, err
 	}
 	if p.ArchivedAt != nil {
@@ -179,10 +194,11 @@ func ClaimKey(ctx context.Context, tx *q.Queries, key string, id uuid.UUID) erro
 	return nil
 }
 
-// CreateInput is the new project form.
+// CreateInput is the new project form; an empty Visibility is workspace.
 type CreateInput struct {
 	Key, Name, Description string
 	Icon, Color            *string
+	Visibility             string
 }
 
 // Create makes a project with default states; the creator becomes a member.
@@ -209,12 +225,19 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 	if err != nil {
 		return Project{}, err
 	}
+	visibility := string(access.Workspace)
+	if in.Visibility != "" {
+		if err := checkVisibility(in.Visibility); err != nil {
+			return Project{}, err
+		}
+		visibility = in.Visibility
+	}
 	now := s.now()
 	var out q.Project
 	err = s.inTx(ctx, func(tx *q.Queries) error {
 		p, err := tx.CreateProject(ctx, q.CreateProjectParams{
 			Key: key, Name: name, Description: in.Description, Icon: icon, Color: color,
-			CreatedBy: &actor.ID, Now: now,
+			Visibility: visibility, CreatedBy: &actor.ID, Now: now,
 		})
 		if IsUniqueViolation(err) {
 			return keyTakenErr()
@@ -247,9 +270,11 @@ func (s *Service) Create(ctx context.Context, actor account.User, in CreateInput
 type UpdateInput struct {
 	Key, Name, Description *string
 	Icon, Color            kit.Opt[string]
+	Visibility             *string
 }
 
-// Update edits a project; a key change keeps the former key resolving.
+// Update edits a project; a key change keeps the former key resolving. Making
+// a project private adds the actor to its members, so they keep it in view.
 func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, in UpdateInput) (Project, error) {
 	if !actor.IsAdmin() {
 		return Project{}, kit.ErrForbidden
@@ -282,13 +307,21 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 	if err != nil {
 		return Project{}, err
 	}
+	if in.Visibility != nil {
+		if err := checkVisibility(*in.Visibility); err != nil {
+			return Project{}, err
+		}
+	}
 	var out q.Project
 	err = s.inTx(ctx, func(tx *q.Queries) error {
-		p, err := s.LockWritable(ctx, tx, id)
+		p, err := s.LockWritable(ctx, tx, access.Of(actor), id)
 		if err != nil {
 			return err
 		}
-		next := q.UpdateProjectParams{ID: p.ID, Key: p.Key, Name: p.Name, Description: p.Description, Icon: p.Icon, Color: p.Color}
+		next := q.UpdateProjectParams{
+			ID: p.ID, Key: p.Key, Name: p.Name, Description: p.Description, Icon: p.Icon, Color: p.Color,
+			Visibility: p.Visibility,
+		}
 		if key != nil {
 			next.Key = *key
 		}
@@ -304,8 +337,12 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 		if in.Color.Set {
 			next.Color = color
 		}
+		if in.Visibility != nil {
+			next.Visibility = *in.Visibility
+		}
 		after := p
 		after.Key, after.Name, after.Description, after.Icon, after.Color = next.Key, next.Name, next.Description, next.Icon, next.Color
+		after.Visibility = next.Visibility
 		changes := audit.Diff(snapshot(p), snapshot(after))
 		if len(changes) == 0 {
 			out = p
@@ -327,6 +364,11 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 				return err
 			}
 		}
+		if p.Visibility != string(access.Private) && next.Visibility == string(access.Private) {
+			if err := s.keepActorMember(ctx, tx, actor, p.ID, now, changes); err != nil {
+				return err
+			}
+		}
 		if err := audit.Record(ctx, tx, audit.Event{
 			EntityType: "project", Action: "update", EntityID: p.ID, ProjectID: &p.ID, ActorID: &actor.ID,
 			Changes: changes, At: now,
@@ -339,6 +381,27 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 		return Project{}, err
 	}
 	return toProject(out), nil
+}
+
+// keepActorMember adds actor to project id's members, recording the member
+// list change in changes when they were not one.
+func (s *Service) keepActorMember(ctx context.Context, tx *q.Queries, actor account.User, id uuid.UUID, now time.Time, changes map[string]audit.Change) error {
+	before, err := tx.ListProjectMemberIDs(ctx, id)
+	if err != nil {
+		return fmt.Errorf("project members: %w", err)
+	}
+	if slices.Contains(before, actor.ID) {
+		return nil
+	}
+	if err := tx.AddProjectMember(ctx, q.AddProjectMemberParams{ProjectID: id, UserID: actor.ID, Now: now}); err != nil {
+		return fmt.Errorf("add actor: %w", err)
+	}
+	after, err := tx.ListProjectMemberIDs(ctx, id)
+	if err != nil {
+		return fmt.Errorf("project members: %w", err)
+	}
+	changes["members"] = audit.Change{From: nonNil(before), To: nonNil(after)}
+	return nil
 }
 
 // SetArchived archives (read-only, hidden from lists) or unarchives a project.
@@ -449,15 +512,17 @@ func (s *Service) emitRemovals(ctx context.Context, ptx pgx.Tx, tx *q.Queries, a
 
 var refKeyRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,6}$`)
 
-// Get finds a project by UUID, current key or former key (case-insensitive).
+// Get finds a project by UUID, current key or former key (case-insensitive);
+// a project the context's viewer cannot see is not found.
 func (s *Service) Get(ctx context.Context, ref string) (Project, error) {
 	ref = strings.TrimSpace(ref)
+	v := access.From(ctx)
 	var p q.Project
 	var err error
 	if id, perr := uuid.Parse(ref); perr == nil {
-		p, err = s.q.GetProject(ctx, id)
+		p, err = s.q.GetProject(ctx, q.GetProjectParams{ID: id, Viewer: v.User, SeesAll: v.All})
 	} else if refKeyRe.MatchString(ref) {
-		p, err = s.q.GetProjectByKey(ctx, strings.ToUpper(ref))
+		p, err = s.q.GetProjectByKey(ctx, q.GetProjectByKeyParams{Key: strings.ToUpper(ref), Viewer: v.User, SeesAll: v.All})
 	} else {
 		return Project{}, kit.NotFoundError{Entity: "Project"}
 	}
@@ -470,9 +535,11 @@ func (s *Service) Get(ctx context.Context, ref string) (Project, error) {
 	return toProject(p), nil
 }
 
-// ByIDs loads projects in the order of ids; missing ones are omitted.
+// ByIDs loads projects in the order of ids; missing ones and those the
+// context's viewer cannot see are omitted.
 func (s *Service) ByIDs(ctx context.Context, ids []uuid.UUID) ([]Project, error) {
-	rows, err := s.q.ListProjectsByIDs(ctx, ids)
+	v := access.From(ctx)
+	rows, err := s.q.ListProjectsByIDs(ctx, q.ListProjectsByIDsParams{Ids: ids, Viewer: v.User, SeesAll: v.All})
 	if err != nil {
 		return nil, fmt.Errorf("projects by ids: %w", err)
 	}
@@ -496,7 +563,8 @@ type listed struct {
 	sort string
 }
 
-// List returns projects ordered by lower(name), id; archived only when asked.
+// List returns the projects the context's viewer can see, ordered by
+// lower(name), id; archived only when asked.
 func (s *Service) List(ctx context.Context, includeArchived bool, a page.Args) (page.Result[Project], error) {
 	w, err := a.Window()
 	if err != nil {
@@ -519,10 +587,13 @@ func (s *Service) List(ctx context.Context, includeArchived bool, a page.Args) (
 		}
 		afterName, afterID = &v, &c.ID
 	}
+	v := access.From(ctx)
 	var rows []listed
 	lim := int32(w.Limit + 1)
 	if w.Forward {
-		r, err := s.q.ListProjectsForward(ctx, q.ListProjectsForwardParams{IncludeArchived: includeArchived, AfterName: afterName, AfterID: afterID, Lim: lim})
+		r, err := s.q.ListProjectsForward(ctx, q.ListProjectsForwardParams{
+			IncludeArchived: includeArchived, Viewer: v.User, SeesAll: v.All, AfterName: afterName, AfterID: afterID, Lim: lim,
+		})
 		if err != nil {
 			return page.Result[Project]{}, fmt.Errorf("list projects: %w", err)
 		}
@@ -530,7 +601,9 @@ func (s *Service) List(ctx context.Context, includeArchived bool, a page.Args) (
 			rows = append(rows, listed{x.Project, x.SortName})
 		}
 	} else {
-		r, err := s.q.ListProjectsBackward(ctx, q.ListProjectsBackwardParams{IncludeArchived: includeArchived, BeforeName: afterName, BeforeID: afterID, Lim: lim})
+		r, err := s.q.ListProjectsBackward(ctx, q.ListProjectsBackwardParams{
+			IncludeArchived: includeArchived, Viewer: v.User, SeesAll: v.All, BeforeName: afterName, BeforeID: afterID, Lim: lim,
+		})
 		if err != nil {
 			return page.Result[Project]{}, fmt.Errorf("list projects: %w", err)
 		}

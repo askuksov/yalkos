@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/kit"
@@ -56,7 +57,7 @@ func (s *Service) changeMembers(ctx context.Context, actor account.User, project
 		return kit.ErrForbidden
 	}
 	return s.inTx(ctx, func(tx *q.Queries) error {
-		if _, err := s.LockWritable(ctx, tx, projectID); err != nil {
+		if _, err := s.LockWritable(ctx, tx, access.Of(actor), projectID); err != nil {
 			return err
 		}
 		before, err := tx.ListProjectMemberIDs(ctx, projectID)
