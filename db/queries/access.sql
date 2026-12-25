@@ -26,12 +26,18 @@ SELECT id FROM users WHERE role IN ('owner', 'admin');
 -- name: UnassignHidden :many
 -- Clears the assignee of live issues of the given projects (only issue_ids,
 -- unless all_issues) when the assignee cannot see the issue's project. Each
--- row names the issue and the assignee it had.
+-- row names the issue, the assignee it had and its former updated_at.
+WITH old AS (
+    SELECT i.id, i.updated_at FROM issues i
+    JOIN projects p ON p.id = i.project_id
+    JOIN users u ON u.id = i.assignee_id
+    WHERE i.project_id = ANY(@project_ids::uuid[])
+      AND (@all_issues::bool OR i.id = ANY(@issue_ids::uuid[]))
+      AND i.deleted_at IS NULL
+      AND NOT can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
+    FOR UPDATE OF i
+)
 UPDATE issues i SET assignee_id = NULL, updated_at = @now
-FROM projects p, users u
-WHERE p.id = i.project_id AND u.id = i.assignee_id
-  AND i.project_id = ANY(@project_ids::uuid[])
-  AND (@all_issues::bool OR i.id = ANY(@issue_ids::uuid[]))
-  AND i.deleted_at IS NULL
-  AND NOT can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
-RETURNING i.id AS issue_id, i.project_id, u.id AS user_id;
+FROM old, users u
+WHERE i.id = old.id AND u.id = i.assignee_id
+RETURNING i.id AS issue_id, i.project_id, u.id AS user_id, old.updated_at AS old_updated_at;

@@ -15,6 +15,14 @@ SELECT * FROM projects WHERE id = $1 FOR UPDATE;
 -- Locks in id order, the order every writer that holds several projects uses.
 SELECT id FROM projects WHERE id = ANY(@ids::uuid[]) ORDER BY id FOR UPDATE;
 
+-- name: LockAllProjects :many
+-- Every project, locked in id order (the order of LockProjectsForUpdate).
+SELECT id FROM projects ORDER BY id FOR UPDATE;
+
+-- name: ListAssignedIssues :many
+-- The live issues assigned to user_id, with their projects.
+SELECT id, project_id FROM issues WHERE assignee_id = @user_id::uuid AND deleted_at IS NULL ORDER BY id;
+
 -- name: ListProjectLiveIssueIDs :many
 SELECT id FROM issues WHERE project_id = $1 AND deleted_at IS NULL ORDER BY id;
 

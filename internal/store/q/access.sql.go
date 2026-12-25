@@ -89,14 +89,20 @@ func (q *Queries) PrivateProjectMembers(ctx context.Context) ([]PrivateProjectMe
 }
 
 const unassignHidden = `-- name: UnassignHidden :many
+WITH old AS (
+    SELECT i.id, i.updated_at FROM issues i
+    JOIN projects p ON p.id = i.project_id
+    JOIN users u ON u.id = i.assignee_id
+    WHERE i.project_id = ANY($2::uuid[])
+      AND ($3::bool OR i.id = ANY($4::uuid[]))
+      AND i.deleted_at IS NULL
+      AND NOT can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
+    FOR UPDATE OF i
+)
 UPDATE issues i SET assignee_id = NULL, updated_at = $1
-FROM projects p, users u
-WHERE p.id = i.project_id AND u.id = i.assignee_id
-  AND i.project_id = ANY($2::uuid[])
-  AND ($3::bool OR i.id = ANY($4::uuid[]))
-  AND i.deleted_at IS NULL
-  AND NOT can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
-RETURNING i.id AS issue_id, i.project_id, u.id AS user_id
+FROM old, users u
+WHERE i.id = old.id AND u.id = i.assignee_id
+RETURNING i.id AS issue_id, i.project_id, u.id AS user_id, old.updated_at AS old_updated_at
 `
 
 type UnassignHiddenParams struct {
@@ -107,14 +113,15 @@ type UnassignHiddenParams struct {
 }
 
 type UnassignHiddenRow struct {
-	IssueID   uuid.UUID
-	ProjectID uuid.UUID
-	UserID    uuid.UUID
+	IssueID      uuid.UUID
+	ProjectID    uuid.UUID
+	UserID       uuid.UUID
+	OldUpdatedAt time.Time
 }
 
 // Clears the assignee of live issues of the given projects (only issue_ids,
 // unless all_issues) when the assignee cannot see the issue's project. Each
-// row names the issue and the assignee it had.
+// row names the issue, the assignee it had and its former updated_at.
 func (q *Queries) UnassignHidden(ctx context.Context, arg UnassignHiddenParams) ([]UnassignHiddenRow, error) {
 	rows, err := q.db.Query(ctx, unassignHidden,
 		arg.Now,
@@ -129,7 +136,12 @@ func (q *Queries) UnassignHidden(ctx context.Context, arg UnassignHiddenParams) 
 	var items []UnassignHiddenRow
 	for rows.Next() {
 		var i UnassignHiddenRow
-		if err := rows.Scan(&i.IssueID, &i.ProjectID, &i.UserID); err != nil {
+		if err := rows.Scan(
+			&i.IssueID,
+			&i.ProjectID,
+			&i.UserID,
+			&i.OldUpdatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

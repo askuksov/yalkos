@@ -184,6 +184,36 @@ func (q *Queries) InsertProjectKey(ctx context.Context, arg InsertProjectKeyPara
 	return err
 }
 
+const listAssignedIssues = `-- name: ListAssignedIssues :many
+SELECT id, project_id FROM issues WHERE assignee_id = $1::uuid AND deleted_at IS NULL ORDER BY id
+`
+
+type ListAssignedIssuesRow struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// The live issues assigned to user_id, with their projects.
+func (q *Queries) ListAssignedIssues(ctx context.Context, userID uuid.UUID) ([]ListAssignedIssuesRow, error) {
+	rows, err := q.db.Query(ctx, listAssignedIssues, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAssignedIssuesRow
+	for rows.Next() {
+		var i ListAssignedIssuesRow
+		if err := rows.Scan(&i.ID, &i.ProjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectLiveIssueIDs = `-- name: ListProjectLiveIssueIDs :many
 SELECT id FROM issues WHERE project_id = $1 AND deleted_at IS NULL ORDER BY id
 `
@@ -378,6 +408,31 @@ func (q *Queries) ListProjectsForward(ctx context.Context, arg ListProjectsForwa
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockAllProjects = `-- name: LockAllProjects :many
+SELECT id FROM projects ORDER BY id FOR UPDATE
+`
+
+// Every project, locked in id order (the order of LockProjectsForUpdate).
+func (q *Queries) LockAllProjects(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockAllProjects)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
