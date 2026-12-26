@@ -8,7 +8,7 @@ import { PageHeader } from '../../app/PageHeader'
 import { NotFound } from '../../app/ProjectRoute'
 import { useCurrentProject } from '../../app/projectContext'
 import { errorMessage, GraphQLRequestError, request } from '../../api/client'
-import { useIsAdmin, useMembers, useViewer } from '../../api/hooks'
+import { useIsAdmin, useProjectUsers, useViewer } from '../../api/hooks'
 import type { MilestonePageQuery as MilestonePageData, MilestoneStatus as Status, UpdateMilestoneInput } from '../../gql/graphql'
 import { compareNames } from '../../i18n'
 import { Button } from '../../ui/Button'
@@ -51,7 +51,7 @@ function MilestoneView({ milestone: m }: { milestone: View }) {
   const project = useCurrentProject()
   const viewer = useViewer().data
   const admin = useIsAdmin()
-  const users = useMembers().data ?? []
+  const users = useProjectUsers(project.id) ?? []
   const labels = useLabels().data
   const readOnly = !!project.archivedAt
   const [params, setParams] = useViewParams('list')
@@ -164,8 +164,7 @@ function MilestoneView({ milestone: m }: { milestone: View }) {
             {t('milestones.lead')}
             <select disabled={readOnly} value={m.lead?.id ?? ''} onChange={(e) => update.mutate({ leadId: e.target.value || null })}>
               <option value="">{t('milestones.noLead')}</option>
-              {users
-                .filter((u) => !u.disabled || u.id === m.lead?.id)
+              {leadChoices(users, m.lead)
                 .sort((a, b) => compareNames(a.name, b.name))
                 .map((u) => (
                   <option key={u.id} value={u.id}>
@@ -234,4 +233,15 @@ function MilestoneView({ milestone: m }: { milestone: View }) {
       </Dialog>
     </>
   )
+}
+
+/**
+ * The people offered as lead: active users who can see the project, plus the
+ * current lead even when disabled or no longer able to see it, so the select
+ * shows who leads until someone picks another.
+ */
+function leadChoices(users: { id: string; name: string; disabled: boolean }[], lead: { id: string; name: string } | null | undefined) {
+  const choices = users.filter((u) => !u.disabled || u.id === lead?.id)
+  if (lead && !choices.some((u) => u.id === lead.id)) choices.push({ ...lead, disabled: false })
+  return choices
 }

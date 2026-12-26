@@ -8,7 +8,7 @@ A private project is seen by its members and by every Owner and Admin. For every
 
 User names and labels are shared by the whole workspace and stay visible to everyone.
 
-In a private project an issue can only be assigned to someone who sees the project, and mentioning someone who does not notifies nobody.
+In a private project an issue can only be assigned to someone who sees the project, a milestone can only be led by such a person, and mentioning someone who does not notifies nobody.
 
 ## Membership
 
@@ -27,10 +27,10 @@ Other settings (states, archiving, visibility and so on) and webhooks remain for
 
 Only Owners and Admins change it. Before the change, the app asks for confirmation.
 
-- **To private**: the members stay, and you are added if you are not one. The confirmation says how many people will lose access and how many issues will be unassigned.
+- **To private**: the members stay, and you are added if you are not one. The confirmation says how many people will lose access, how many issues will be unassigned and how many milestones will lose their lead.
 - **To workspace**: everyone sees the project and its issues again. Membership does not change.
 
-People also lose access when they are removed from a private project or leave it, and when an Owner or Admin who is not a member becomes a Member. In each case, and when a project is made private, the issues of that project assigned to someone who can no longer see it are unassigned, with an entry in each issue's history.
+People also lose access when they are removed from a private project or leave it, and when an Owner or Admin who is not a member becomes a Member. In each case, and when a project is made private, the issues of that project assigned to someone who can no longer see it are unassigned, and its milestones led by such a person lose their lead, with an entry in each history.
 
 ## Moving issues
 
@@ -69,7 +69,7 @@ The Linear-compatible API reports projects as teams:
 
 `viewerMembership` is set when you are a member. `viewerCanJoin` and `viewerCanLeave` follow the [membership rules](#membership): in a private project only Owners and Admins can join by themselves. Both are `false` for an archived team.
 
-A [Plane import](../README.md#import-from-plane) creates secret Plane projects as private. An imported issue of a private project whose Plane assignee cannot see the project is left unassigned and listed in the report.
+A [Plane import](../README.md#import-from-plane) creates secret Plane projects as private. An imported issue of a private project whose Plane assignee cannot see the project is left unassigned, and an imported milestone whose Plane lead cannot see it is left without a lead; both are listed in the report.
 
 ## History
 

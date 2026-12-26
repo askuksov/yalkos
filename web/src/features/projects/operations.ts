@@ -23,14 +23,14 @@ export const UpdateProjectMutation = graphql(`
 // What turning the project to a visibility takes away; Owners and Admins only.
 export const ProjectAccessImpactQuery = graphql(`
   query ProjectAccessImpact($id: String!, $visibility: ProjectVisibility!) {
-    project(id: $id) { id accessImpact(visibility: $visibility) { usersLosingAccess issuesUnassigned } }
+    project(id: $id) { id accessImpact(visibility: $visibility) { usersLosingAccess issuesUnassigned milestonesLeadCleared } }
   }
 `)
 
 // What removing a user takes away; members ask it too.
 export const ProjectRemovalImpactQuery = graphql(`
   query ProjectRemovalImpact($id: String!, $userId: ID!) {
-    project(id: $id) { id accessImpact(removeUserId: $userId) { usersLosingAccess issuesUnassigned } }
+    project(id: $id) { id accessImpact(removeUserId: $userId) { usersLosingAccess issuesUnassigned milestonesLeadCleared } }
   }
 `)
 

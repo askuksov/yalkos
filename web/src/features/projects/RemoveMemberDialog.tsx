@@ -73,6 +73,7 @@ function ConfirmRemoval({ project, user, self, onClose, onRemoved }: Omit<Props,
       <>
         {counts.usersLosingAccess > 0 && <p>{self ? t('members.losesAccessSelf') : t('members.losesAccess', { name: user.name })}</p>}
         <p>{t('visibility.issuesUnassigned', { count: counts.issuesUnassigned })}</p>
+        {counts.milestonesLeadCleared > 0 && <p>{t('visibility.milestonesLeadCleared', { count: counts.milestonesLeadCleared })}</p>}
       </>
     )
   }

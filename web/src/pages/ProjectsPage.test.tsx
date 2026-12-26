@@ -56,7 +56,7 @@ describe('browse projects', () => {
     serve({
       ...signedInAs(member),
       BrowseProjects: browse([secret()]),
-      ProjectRemovalImpact: () => ({ project: { id: 'p2', accessImpact: { usersLosingAccess: 1, issuesUnassigned: 4 } } }),
+      ProjectRemovalImpact: () => ({ project: { id: 'p2', accessImpact: { usersLosingAccess: 1, issuesUnassigned: 4, milestonesLeadCleared: 0 } } }),
       RemoveProjectMember: () => ({ removeProjectMember: { id: 'p2', isMember: false } }),
     })
     renderAt('/projects')

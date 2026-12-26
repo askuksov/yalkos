@@ -10,7 +10,7 @@ import as from '../../app/app.module.css'
 import { PageHeader } from '../../app/PageHeader'
 import { useCurrentProject } from '../../app/projectContext'
 import { errorMessage, request } from '../../api/client'
-import { useMembers } from '../../api/hooks'
+import { useProjectUsers } from '../../api/hooks'
 import type { MilestoneFieldsFragment } from '../../gql/graphql'
 import { compareNames } from '../../i18n'
 import { Avatar } from '../../ui/Avatar'
@@ -111,7 +111,7 @@ export function NewMilestone({ projectId, projectKey, onClose }: { projectId: st
   const { t } = useTranslation(['issues', 'common'])
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const users = useMembers().data ?? []
+  const users = useProjectUsers(projectId) ?? []
   const [name, setName] = useState('')
   const [date, setDate] = useState('')
   const [lead, setLead] = useState('')

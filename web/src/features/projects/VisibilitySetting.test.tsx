@@ -17,8 +17,8 @@ beforeEach(() => {
 
 type Vars = Record<string, unknown> | undefined
 
-const impact = (usersLosingAccess: number, issuesUnassigned: number) => () => ({
-  project: { id: 'p1', accessImpact: { usersLosingAccess, issuesUnassigned } },
+const impact = (usersLosingAccess: number, issuesUnassigned: number, milestonesLeadCleared = 0) => () => ({
+  project: { id: 'p1', accessImpact: { usersLosingAccess, issuesUnassigned, milestonesLeadCleared } },
 })
 
 const updated = (v: Vars) => ({
@@ -51,6 +51,29 @@ describe('project visibility', () => {
     expect(
       await within(dialog).findByText("1 workspace member who isn't in this project will lose access · 1 issue will be unassigned."),
     ).toBeInTheDocument()
+  })
+
+  it('says how many milestones lose their lead', async () => {
+    serve({ ...signedInAs(owner), ProjectAccessImpact: impact(3, 12, 2) })
+    renderAt('/p/YLK/settings')
+    await userEvent.click(await screen.findByRole('radio', { name: 'Private' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Make project private' })
+    expect(
+      await within(dialog).findByText("3 workspace members who aren't in this project will lose access · 12 issues will be unassigned."),
+    ).toBeInTheDocument()
+    // A sentence of its own, so a translation keeps its own word order.
+    expect(within(dialog).getByText('2 milestones will lose their lead.')).toBeInTheDocument()
+  })
+
+  it('uses the singular for one milestone', async () => {
+    serve({ ...signedInAs(owner), ProjectAccessImpact: impact(1, 0, 1) })
+    renderAt('/p/YLK/settings')
+    await userEvent.click(await screen.findByRole('radio', { name: 'Private' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Make project private' })
+    expect(
+      await within(dialog).findByText("1 workspace member who isn't in this project will lose access · 0 issues will be unassigned."),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('1 milestone will lose its lead.')).toBeInTheDocument()
   })
 
   it('asks for fresh counts on every opening, also while an earlier request still runs', async () => {

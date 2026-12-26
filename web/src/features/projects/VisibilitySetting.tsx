@@ -114,7 +114,15 @@ function ConfirmVisibility({ project, target, onClose }: { project: CurrentProje
   if (!toPrivate) body = <p>{t('visibility.toWorkspaceBody')}</p>
   else if (impact.isError) body = <p role="alert" className={s.error}>{errorMessage(impact.error)}</p>
   else if (!counts) body = <p>{t('common:status.loading')}</p>
-  else body = <p>{t('visibility.toPrivateBody', { count: counts.usersLosingAccess, issues: counts.issuesUnassigned })}</p>
+  else {
+    body = (
+      <>
+        <p>{t('visibility.toPrivateBody', { count: counts.usersLosingAccess, issues: counts.issuesUnassigned })}</p>
+        {/* Only when some lose their lead: most projects have none. */}
+        {counts.milestonesLeadCleared > 0 && <p>{t('visibility.milestonesLeadCleared', { count: counts.milestonesLeadCleared })}</p>}
+      </>
+    )
+  }
   return (
     <>
       {body}
