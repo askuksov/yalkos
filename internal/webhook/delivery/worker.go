@@ -32,6 +32,8 @@ type Worker struct {
 	// Delays are the waits after failed attempts, indexed by the number of
 	// failures so far; DefaultDelays when empty.
 	Delays []time.Duration
+	// Now is the clock; time.Now when nil.
+	Now func() time.Time
 }
 
 // Timeout implements river.Worker.
@@ -39,17 +41,27 @@ func (*Worker) Timeout(*river.Job[webhook.DeliveryArgs]) time.Duration { return 
 
 // retryAt is when a job that just failed is tried again: the wait after this
 // many failures, counted from the start of the attempt. len(job.Errors) does
-// not include the current failure yet.
+// not include the current failure yet. An attempt that outlasted its wait is
+// tried again right away: River replaces a retry time already past with its
+// own schedule, which waits up to minutes for the fourth attempt.
 func (w *Worker) retryAt(job *river.Job[webhook.DeliveryArgs]) time.Time {
 	delays := w.Delays
 	if len(delays) == 0 {
 		delays = DefaultDelays
 	}
-	from := time.Now()
+	now := time.Now()
+	if w.Now != nil {
+		now = w.Now()
+	}
+	from := now
 	if job.AttemptedAt != nil {
 		from = *job.AttemptedAt
 	}
-	return from.Add(delays[min(len(job.Errors), len(delays)-1)])
+	at := from.Add(delays[min(len(job.Errors), len(delays)-1)])
+	if at.Before(now) {
+		return now
+	}
+	return at
 }
 
 // NextRetry implements river.Worker.

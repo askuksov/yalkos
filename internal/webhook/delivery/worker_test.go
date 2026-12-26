@@ -36,7 +36,7 @@ func job(attemptedAt time.Time, failures int) *river.Job[webhook.DeliveryArgs] {
 
 func TestNextRetrySchedule(t *testing.T) {
 	at := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
-	w := &delivery.Worker{}
+	w := &delivery.Worker{Now: func() time.Time { return at }}
 	for _, c := range []struct {
 		failures int
 		want     time.Duration
@@ -50,9 +50,15 @@ func TestNextRetrySchedule(t *testing.T) {
 	if got := w.NextRetry(job(later, 0)); !got.Equal(later.Add(time.Minute)) {
 		t.Fatalf("NextRetry = %v, want %v", got, later.Add(time.Minute))
 	}
-	custom := &delivery.Worker{Delays: []time.Duration{time.Second, 2 * time.Second}}
+	custom := &delivery.Worker{Delays: []time.Duration{time.Second, 2 * time.Second}, Now: w.Now}
 	if got := custom.NextRetry(job(at, 1)); !got.Equal(at.Add(2 * time.Second)) {
 		t.Fatalf("custom delays: %v", got)
+	}
+	// An attempt that outlasted its wait is tried again right away, never at a
+	// time already past: River would replace that with its own, longer schedule.
+	slow := &delivery.Worker{Delays: []time.Duration{time.Second}, Now: func() time.Time { return at.Add(3 * time.Second) }}
+	if got := slow.NextRetry(job(at, 0)); !got.Equal(at.Add(3 * time.Second)) {
+		t.Fatalf("attempt longer than its wait: NextRetry = %v, want now %v", got, at.Add(3*time.Second))
 	}
 	if !reflectEqual(delivery.DefaultDelays, []time.Duration{time.Minute, time.Hour, 6 * time.Hour}) {
 		t.Fatalf("DefaultDelays = %v", delivery.DefaultDelays)
