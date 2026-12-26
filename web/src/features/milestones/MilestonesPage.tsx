@@ -111,10 +111,14 @@ export function NewMilestone({ projectId, projectKey, onClose }: { projectId: st
   const { t } = useTranslation(['issues', 'common'])
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const users = useProjectUsers(projectId) ?? []
+  const projectUsers = useProjectUsers(projectId)
+  const users = projectUsers ?? []
   const [name, setName] = useState('')
   const [date, setDate] = useState('')
-  const [lead, setLead] = useState('')
+  const [picked, setLead] = useState('')
+  // A picked lead who has since lost sight of the project (a live update
+  // reloaded the list) is dropped; while the list loads the pick stays.
+  const lead = picked && projectUsers && !projectUsers.some((u) => u.id === picked && !u.disabled) ? '' : picked
   const [description, setDescription] = useState('')
   const [uploading, setUploading] = useState(false)
   const create = useMutation({

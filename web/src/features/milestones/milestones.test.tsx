@@ -268,6 +268,29 @@ describe('milestones', () => {
       expect(select).toHaveValue(member.id)
     })
 
+    it('drops the picked lead of a new milestone when that person loses access', async () => {
+      let members = [{ id: owner.id, name: owner.name }, { id: member.id, name: member.name }]
+      const base = signedInAs(owner, [project({ visibility: 'PRIVATE', members })])
+      serve(handlers({
+        ...base,
+        Project: () => ({ project: project({ visibility: 'PRIVATE', members }) }),
+        CreateMilestone: () => ({ createMilestone: { id: 'm-new' } }),
+      }))
+      const view = renderAt('/p/YLK/milestones?new=1')
+      const dialog = await screen.findByRole('dialog', { name: 'New milestone' })
+      const select = within(dialog).getByRole('combobox', { name: 'Lead' })
+      await waitFor(() => expect(leadOptions(select)).toEqual(['No lead', 'Andrii', 'Olga']))
+      await userEvent.selectOptions(select, member.id)
+
+      members = [{ id: owner.id, name: owner.name }]
+      await refetchAndSettle(view.client, { queryKey: ['project'] })
+      await waitFor(() => expect(leadOptions(select)).toEqual(['No lead', 'Olga']))
+      expect(select).toHaveValue('')
+      await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Q1')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Create milestone' }))
+      await waitFor(() => expect(callsOf('CreateMilestone')).toEqual([{ projectId: 'p1', input: { name: 'Q1' } }]))
+    })
+
     it('offers as lead of a new milestone only users who can see the project', async () => {
       serve(privateHandlers())
       renderAt('/p/YLK/milestones?new=1')
