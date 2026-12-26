@@ -125,7 +125,9 @@ func nameTaken(err error) bool {
 
 func takenErr() error { return kit.Input("name", kit.ReasonTaken, "a milestone with this name exists") }
 
-func checkLead(ctx context.Context, tx *q.Queries, id *uuid.UUID) error {
+// checkLead validates the lead of a milestone of projectID (nil is none): an
+// active user who can see the project, the rule for issue assignees too.
+func checkLead(ctx context.Context, tx *q.Queries, projectID uuid.UUID, id *uuid.UUID) error {
 	if id == nil {
 		return nil
 	}
@@ -138,6 +140,13 @@ func checkLead(ctx context.Context, tx *q.Queries, id *uuid.UUID) error {
 	}
 	if u.Disabled {
 		return kit.Input("leadId", kit.ReasonNotAllowed, "user is disabled")
+	}
+	sees, err := access.UsersWhoCanSee(ctx, tx, projectID, []uuid.UUID{*id})
+	if err != nil {
+		return fmt.Errorf("lead access: %w", err)
+	}
+	if !sees[*id] {
+		return kit.Input("leadId", kit.ReasonNotMember, "user is not a member of this private project")
 	}
 	return nil
 }
@@ -208,7 +217,7 @@ func (s *Service) Create(ctx context.Context, actor account.User, projectID uuid
 		if err := s.lockProject(ctx, tx, access.Of(actor), projectID); err != nil {
 			return err
 		}
-		if err := checkLead(ctx, tx, in.LeadID); err != nil {
+		if err := checkLead(ctx, tx, projectID, in.LeadID); err != nil {
 			return err
 		}
 		now := s.now()
@@ -280,7 +289,7 @@ func (s *Service) Update(ctx context.Context, actor account.User, id uuid.UUID, 
 			next.TargetDate = dateOnly(p.TargetDate.Value)
 		}
 		if p.LeadID.Set {
-			if err := checkLead(ctx, tx, p.LeadID.Value); err != nil {
+			if err := checkLead(ctx, tx, cur.ProjectID, p.LeadID.Value); err != nil {
 				return err
 			}
 			next.LeadID = p.LeadID.Value

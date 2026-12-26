@@ -130,3 +130,89 @@ func TestMilestonesOfPrivateHidden(t *testing.T) {
 		}
 	}
 }
+
+// privateWithMember creates a private project with the Member in it and an
+// outsider (a Member of the workspace who is not in the project).
+func privateWithMember(t *testing.T, e env) (project.Project, account.User) {
+	t.Helper()
+	ctx := context.Background()
+	p, err := e.projects.Create(ctx, e.users.Owner, project.CreateInput{Key: "PRV", Name: "Secret", Visibility: "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.projects.AddMember(ctx, e.users.Owner, p.ID, e.users.Member.ID); err != nil {
+		t.Fatal(err)
+	}
+	return p, testfx.AddUser(t, e.pool, e.users.Owner, account.RoleMember)
+}
+
+func wantNotMember(t *testing.T, what string, err error) {
+	t.Helper()
+	var in *kit.InputError
+	if !errors.As(err, &in) || in.Field != "leadId" || in.Reason != kit.ReasonNotMember {
+		t.Errorf("%s = %v, want leadId not_member", what, err)
+	}
+}
+
+func TestLeadMustSeePrivateProject(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p, outsider := privateWithMember(t, e)
+
+	_, err := e.milestones.Create(ctx, e.users.Member, p.ID, milestone.CreateInput{Name: "m", LeadID: &outsider.ID})
+	wantNotMember(t, "Create with outsider lead", err)
+
+	m, err := e.milestones.Create(ctx, e.users.Member, p.ID, milestone.CreateInput{Name: "member led", LeadID: &e.users.Member.ID})
+	if err != nil {
+		t.Fatalf("Create with member lead: %v", err)
+	}
+	_, err = e.milestones.Update(ctx, e.users.Member, m.ID, milestone.Patch{LeadID: kit.Opt[uuid.UUID]{Set: true, Value: &outsider.ID}})
+	wantNotMember(t, "Update to outsider lead", err)
+
+	// An Admin who is not a member sees every project.
+	if _, err := e.milestones.Create(ctx, e.users.Member, p.ID, milestone.CreateInput{Name: "admin led", LeadID: &e.users.Admin.ID}); err != nil {
+		t.Errorf("Create with admin lead: %v", err)
+	}
+	if _, err := e.milestones.Create(ctx, e.users.Member, e.ylk.ID, milestone.CreateInput{Name: "open", LeadID: &outsider.ID}); err != nil {
+		t.Errorf("Create in workspace project with outsider lead: %v", err)
+	}
+}
+
+// A lead stored before the rule stays until the lead itself is changed.
+func TestUpdateKeepsUntouchedHiddenLead(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p, outsider := privateWithMember(t, e)
+	m, err := e.milestones.Create(ctx, e.users.Member, p.ID, milestone.CreateInput{Name: "m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE milestones SET lead_id = $1 WHERE id = $2`, outsider.ID, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	name := "renamed"
+	got, err := e.milestones.Update(ctx, e.users.Member, m.ID, milestone.Patch{Name: &name})
+	if err != nil {
+		t.Fatalf("Update name: %v", err)
+	}
+	if got.LeadID == nil || *got.LeadID != outsider.ID {
+		t.Errorf("lead = %v, want unchanged %v", got.LeadID, outsider.ID)
+	}
+}
+
+func TestClearLeadInPrivateProject(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	p, _ := privateWithMember(t, e)
+	m, err := e.milestones.Create(ctx, e.users.Member, p.ID, milestone.CreateInput{Name: "m", LeadID: &e.users.Member.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.milestones.Update(ctx, e.users.Member, m.ID, milestone.Patch{LeadID: kit.Opt[uuid.UUID]{Set: true}})
+	if err != nil {
+		t.Fatalf("Update lead to none: %v", err)
+	}
+	if got.LeadID != nil {
+		t.Errorf("lead = %v, want none", *got.LeadID)
+	}
+}
