@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GraphQLRequestError } from '../../api/client'
-import { conn, issueRow, labelsData, milestone, owner, pageIssue, project, signedInAs, timeline } from '../../test/fixtures'
+import { conn, issueRow, labelsData, member, milestone, owner, pageIssue, project, signedInAs, timeline } from '../../test/fixtures'
 import { refetchAndSettle, renderAt } from '../../test/render'
 import { callsOf, deferred, mocked, serve } from '../../test/serve'
 import { ToastProvider } from '../../ui/Toast'
@@ -245,6 +245,66 @@ describe('milestones', () => {
       await userEvent.type(within(dialog).getByRole('textbox', { name: 'Description' }), '@')
       expect(await mentionNames()).toEqual(['Olga'])
     })
+
+    const leadOptions = (select: HTMLElement) => within(select).getAllByRole('option').map((o) => o.textContent)
+
+    it('offers as lead only users who can see the project', async () => {
+      serve(privateHandlers())
+      renderAt('/p/YLK/milestones/m1')
+      const select = await screen.findByRole('combobox', { name: 'Lead' })
+      await waitFor(() => expect(leadOptions(select)).toEqual(['No lead', 'Olga']))
+    })
+
+    it('keeps showing a stored lead who no longer sees the project', async () => {
+      serve(handlers({
+        ...signedInAs(owner, [project({ visibility: 'PRIVATE', members: [{ id: owner.id, name: owner.name }] })]),
+        MilestonePage: () => ({
+          milestone: { ...bank, lead: { id: member.id, name: member.name }, description: '', createdBy: { id: owner.id }, development: [] },
+        }),
+      }))
+      renderAt('/p/YLK/milestones/m1')
+      const select = await screen.findByRole('combobox', { name: 'Lead' })
+      await waitFor(() => expect(leadOptions(select)).toEqual(['No lead', 'Andrii', 'Olga']))
+      expect(select).toHaveValue(member.id)
+    })
+
+    it('drops the picked lead of a new milestone when that person loses access', async () => {
+      let members = [{ id: owner.id, name: owner.name }, { id: member.id, name: member.name }]
+      const base = signedInAs(owner, [project({ visibility: 'PRIVATE', members })])
+      serve(handlers({
+        ...base,
+        Project: () => ({ project: project({ visibility: 'PRIVATE', members }) }),
+        CreateMilestone: () => ({ createMilestone: { id: 'm-new' } }),
+      }))
+      const view = renderAt('/p/YLK/milestones?new=1')
+      const dialog = await screen.findByRole('dialog', { name: 'New milestone' })
+      const select = within(dialog).getByRole('combobox', { name: 'Lead' })
+      await waitFor(() => expect(leadOptions(select)).toEqual(['No lead', 'Andrii', 'Olga']))
+      await userEvent.selectOptions(select, member.id)
+
+      members = [{ id: owner.id, name: owner.name }]
+      await refetchAndSettle(view.client, { queryKey: ['project'] })
+      await waitFor(() => expect(leadOptions(select)).toEqual(['No lead', 'Olga']))
+      expect(select).toHaveValue('')
+      await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Q1')
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Create milestone' }))
+      await waitFor(() => expect(callsOf('CreateMilestone')).toEqual([{ projectId: 'p1', input: { name: 'Q1' } }]))
+    })
+
+    it('offers as lead of a new milestone only users who can see the project', async () => {
+      serve(privateHandlers())
+      renderAt('/p/YLK/milestones?new=1')
+      const dialog = await screen.findByRole('dialog', { name: 'New milestone' })
+      const select = within(dialog).getByRole('combobox', { name: 'Lead' })
+      await waitFor(() => expect(leadOptions(select)).toEqual(['No lead', 'Olga']))
+    })
+  })
+
+  it('offers every workspace user as lead in a workspace project', async () => {
+    serve(handlers())
+    renderAt('/p/YLK/milestones/m1')
+    const select = await screen.findByRole('combobox', { name: 'Lead' })
+    await waitFor(() => expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['No lead', 'Andrii', 'Olga']))
   })
 
   it('shows milestone issues as a list with a fixed filter', async () => {

@@ -28,6 +28,8 @@ type AccessImpact struct {
 	UsersLosingAccess int `json:"usersLosingAccess"`
 	// Live issues whose assignee would not see the project and would be unassigned.
 	IssuesUnassigned int `json:"issuesUnassigned"`
+	// Milestones whose lead would not see the project and would lose the lead.
+	MilestonesLeadCleared int `json:"milestonesLeadCleared"`
 }
 
 type APIKey struct {
