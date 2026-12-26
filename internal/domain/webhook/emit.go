@@ -137,9 +137,13 @@ func movedOutOfPrivate(c event.Change, private map[uuid.UUID]bool) *uuid.UUID {
 }
 
 // sourceKeys are the diff keys of a moved issue whose previous values belong
-// to the project it left: the project, its number there, its state, its
-// milestone and its parent.
-var sourceKeys = []string{"projectId", "number", "stateId", "milestoneId", "parentId"}
+// to the project it left: the project, its number there, its state and the
+// completion times that state set, its milestone, its parent and the assignee
+// who cannot see the target. TestSourceKeysCoverIssueHistory makes every new
+// issue history key take a side.
+var sourceKeys = []string{
+	"projectId", "number", "stateId", "completedAt", "canceledAt", "milestoneId", "parentId", "assigneeId",
+}
 
 // withoutSource is a move without the previous values that name the project
 // the issue left.
