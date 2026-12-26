@@ -15,8 +15,8 @@ beforeEach(() => {
   mocked.mockReset()
 })
 
-const impact = (usersLosingAccess: number, issuesUnassigned: number) => () => ({
-  project: { id: 'p1', accessImpact: { usersLosingAccess, issuesUnassigned } },
+const impact = (usersLosingAccess: number, issuesUnassigned: number, milestonesLeadCleared = 0) => () => ({
+  project: { id: 'p1', accessImpact: { usersLosingAccess, issuesUnassigned, milestonesLeadCleared } },
 })
 
 const removed = () => ({ removeProjectMember: { id: 'p1', isMember: false } })
@@ -86,6 +86,20 @@ describe('project members', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
+  it('says how many milestones lose their lead, and nothing about milestones when none do', async () => {
+    serve({ ...signedInAs(owner, [project({ visibility: 'PRIVATE' })]), ProjectRemovalImpact: impact(1, 3, 1) })
+    renderAt('/p/YLK/settings')
+    await userEvent.click(await within(await screen.findByRole('list', { name: 'Members' })).findByRole('button', { name: 'Remove Andrii' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Andrii?' })
+    expect(await within(dialog).findByText('1 milestone will lose its lead.')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    serve({ ...signedInAs(owner, [project({ visibility: 'PRIVATE' })]), ProjectRemovalImpact: impact(1, 3, 2) })
+    await userEvent.click(within(await screen.findByRole('list', { name: 'Members' })).getByRole('button', { name: 'Remove Andrii' }))
+    const again = await screen.findByRole('dialog', { name: 'Remove Andrii?' })
+    expect(await within(again).findByText('2 milestones will lose their lead.')).toBeInTheDocument()
+  })
+
   it('uses the singular for one issue and skips the access line for a user who still sees it', async () => {
     serve({ ...signedInAs(owner, [project({ visibility: 'PRIVATE' })]), ProjectRemovalImpact: impact(0, 1) })
     renderAt('/p/YLK/settings')
@@ -93,6 +107,7 @@ describe('project members', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Remove Andrii?' })
     expect(await within(dialog).findByText('1 issue will be unassigned.')).toBeInTheDocument()
     expect(within(dialog).queryByText(/no longer see/)).not.toBeInTheDocument()
+    expect(within(dialog).queryByText(/milestone/)).not.toBeInTheDocument()
   })
 
   it('a member leaving a private project confirms and lands on the projects list', async () => {
