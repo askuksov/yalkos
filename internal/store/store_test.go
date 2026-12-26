@@ -90,6 +90,12 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if !tableExists("email_messages") || !tableExists("password_resets") || !inviteEmail() {
 		t.Error("email tables or invites.email are missing after migrating")
 	}
+	// The milestone lead cleanup is a one-off data fix: its rollback changes
+	// nothing.
+	if v, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || v != latest {
+		t.Fatalf("Rollback of the milestone lead cleanup = %d, %v; want %d", v, err, latest)
+	}
+	latest--
 	if v, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || v != latest {
 		t.Fatalf("Rollback of the project visibility migration = %d, %v; want %d", v, err, latest)
 	}
@@ -142,8 +148,8 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MigrationStatus: %v", err)
 	}
-	if current != latest-1 || last != latest+2 {
-		t.Errorf("status = current %d, latest %d; want %d, %d", current, last, latest-1, latest+2)
+	if current != latest-1 || last != latestVersion(t) {
+		t.Errorf("status = current %d, latest %d; want %d, %d", current, last, latest-1, latestVersion(t))
 	}
 	if version, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || version != latest-1 {
 		t.Fatalf("second Rollback = %d, %v; want %d", version, err, latest-1)
@@ -213,8 +219,9 @@ func TestCIKindBackfill(t *testing.T) {
 	if err := store.Migrate(ctx, pool, db.Migrations()); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	// The project visibility and notifications migrations first, then the one under test.
-	for range 3 {
+	// The milestone lead, project visibility and notifications migrations
+	// first, then the one under test.
+	for range 4 {
 		if _, err := store.Rollback(ctx, pool, db.Migrations()); err != nil {
 			t.Fatalf("Rollback: %v", err)
 		}
