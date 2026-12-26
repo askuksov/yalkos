@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
@@ -161,6 +162,8 @@ func TestMoveOutOfPrivateHidesSource(t *testing.T) {
 			"projectId": {From: e.p.ID, To: e.w.ID}, "stateId": {From: uuid.New(), To: uuid.New()},
 			"number": {From: 7, To: 1}, "parentId": {From: uuid.New(), To: nil},
 			"milestoneId": {From: uuid.New(), To: nil}, "title": {From: "old", To: "new"},
+			"completedAt": {From: time.Now(), To: nil}, "canceledAt": {From: nil, To: time.Now()},
+			"assigneeId": {From: uuid.New(), To: nil},
 		},
 	})
 	if err != nil {
@@ -168,7 +171,7 @@ func TestMoveOutOfPrivateHidesSource(t *testing.T) {
 	}
 	e.wantHooks(t, "move P to W", moved, e.a, e.b, e.c)
 	got := e.deliveredData(t, moved)
-	full := `["milestoneId", "number", "parentId", "projectId", "stateId", "title"]`
+	full := `["assigneeId", "canceledAt", "completedAt", "milestoneId", "number", "parentId", "projectId", "stateId", "title"]`
 	hidden := `["title"]`
 	if got[e.b.ID] != full {
 		t.Errorf("B (scoped to P) built from diff %s, want %s", got[e.b.ID], full)

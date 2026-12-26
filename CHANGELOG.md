@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - In a private project only people who can see it can lead its milestones; a lead who loses access is removed from the milestone, and the confirmations say how many milestones lose their lead. `yalkos import plane` leaves such leads out and lists them in the report.
 
+### Fixed
+
+- Webhooks for all projects no longer receive the previous completion and cancellation times or the removed assignee of an issue moved out of a private project.
+
 ## [0.1.9] - 2026-12-26
 
 ### Added

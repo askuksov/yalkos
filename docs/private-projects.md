@@ -52,7 +52,7 @@ A webhook for all projects does not receive the events of private projects. To g
 Which webhooks get an event is decided when it happens. A delivery queued while the project was still visible to the workspace, and still pending or retrying when it becomes private, is sent with its stored payload.
 
 - An issue moved into a private project is reported only to that project's webhooks, not to webhooks for all projects or for the project it came from.
-- An issue moved out of a private project is reported to webhooks for all projects, without the private project's details.
+- An issue moved out of a private project is reported to webhooks for all projects without the private project's details: its previous project, number, state, completion and cancellation times, milestone, parent and an assignee who lost it in the move are left out.
 
 ## APIs and MCP
 
