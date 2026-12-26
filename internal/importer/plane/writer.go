@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/askuksov/yalkos/internal/auth"
+	"github.com/askuksov/yalkos/internal/domain/access"
 	"github.com/askuksov/yalkos/internal/domain/account"
 	"github.com/askuksov/yalkos/internal/domain/audit"
 	"github.com/askuksov/yalkos/internal/domain/kit"
@@ -603,16 +604,30 @@ func (w *Writer) writeMilestone(ctx context.Context, pp *ProjectPlan, mp Milesto
 	desc := w.description(m.DescriptionHTML, m.Description, r, pp.Key+": "+name+" (milestone description)")
 	created := orTime(m.CreatedAt, w.now())
 	updated := laterOf(orTime(m.UpdatedAt, created), created)
-	var lead *uuid.UUID
+	var planeLead *uuid.UUID
 	if m.Lead != nil {
 		if id, ok := w.users[*m.Lead]; ok {
-			lead = &id
+			planeLead = &id
 		}
 	}
 	creator := w.creator(m.CreatedBy)
+	hiddenLead := false
 	err := w.inTx(ctx, ex, func(tx *q.Queries, mapTo mapFunc) error {
 		if err := lockWritable(ctx, tx, projectID); err != nil {
 			return err
+		}
+		// Nobody leads a milestone of a private project they cannot open;
+		// the project lock keeps membership as it is checked here.
+		lead := planeLead
+		hiddenLead = false
+		if lead != nil {
+			sees, err := access.UsersWhoCanSee(ctx, tx, projectID, []uuid.UUID{*lead})
+			if err != nil {
+				return fmt.Errorf("lead access: %w", err)
+			}
+			if !sees[*lead] {
+				lead, hiddenLead = nil, true
+			}
 		}
 		row, err := tx.ImportCreateMilestone(ctx, q.ImportCreateMilestoneParams{
 			ProjectID: projectID, Name: name, Description: desc, TargetDate: planeDate(m.TargetDate),
@@ -629,6 +644,9 @@ func (w *Writer) writeMilestone(ctx context.Context, pp *ProjectPlan, mp Milesto
 	})
 	if err == nil {
 		r.project(pp.Key).Created.Milestones++
+		if what := pp.Key + ": " + name; hiddenLead && !slices.Contains(r.Dropped.HiddenLeads, what) {
+			r.Dropped.HiddenLeads = append(r.Dropped.HiddenLeads, what)
+		}
 	}
 	return err
 }
