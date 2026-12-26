@@ -42,11 +42,33 @@ FROM old, users u
 WHERE i.id = old.id AND u.id = i.assignee_id
 RETURNING i.id AS issue_id, i.project_id, u.id AS user_id, old.updated_at AS old_updated_at;
 
+-- name: ClearHiddenLeads :many
+-- Clears the lead of the milestones of the given projects when the lead
+-- cannot see the milestone's project. Each row names the milestone, the lead
+-- it had and its former updated_at.
+WITH old AS (
+    SELECT m.id, m.updated_at FROM milestones m
+    JOIN projects p ON p.id = m.project_id
+    JOIN users u ON u.id = m.lead_id
+    WHERE m.project_id = ANY(@project_ids::uuid[])
+      AND NOT can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
+    FOR UPDATE OF m
+)
+UPDATE milestones m SET lead_id = NULL, updated_at = @now
+FROM old, users u
+WHERE m.id = old.id AND u.id = m.lead_id
+RETURNING m.id AS milestone_id, m.project_id, u.id AS user_id, old.updated_at AS old_updated_at;
+
+-- name: ListLedMilestoneProjects :many
+-- The projects with a milestone led by user_id, each once.
+SELECT DISTINCT project_id FROM milestones WHERE lead_id = @user_id ORDER BY project_id;
+
 -- name: AccessImpact :one
 -- What turning the project to @visibility and removing removed_user (NULL:
 -- no one) from its members would take away: the active users who see it now
--- and would not after, and its live issues whose assignee would not see it.
--- The removed user is judged as a viewer with no membership.
+-- and would not after, its live issues whose assignee would not see it and
+-- its milestones whose lead would not see it. The removed user is judged as a
+-- viewer with no membership.
 WITH users_after AS (
     SELECT u.id, u.disabled,
            can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin')) AS sees_now,
@@ -58,7 +80,9 @@ WITH users_after AS (
 SELECT
     (SELECT count(*) FROM users_after a WHERE NOT a.disabled AND a.sees_now AND NOT a.sees_after)::int AS users_losing_access,
     (SELECT count(*) FROM issues i JOIN users_after a ON a.id = i.assignee_id
-     WHERE i.project_id = @project_id AND i.deleted_at IS NULL AND NOT a.sees_after)::int AS issues_unassigned;
+     WHERE i.project_id = @project_id AND i.deleted_at IS NULL AND NOT a.sees_after)::int AS issues_unassigned,
+    (SELECT count(*) FROM milestones m JOIN users_after a ON a.id = m.lead_id
+     WHERE m.project_id = @project_id AND NOT a.sees_after)::int AS milestones_lead_cleared;
 
 -- name: MoveImpactUnassigned :many
 -- The users who would be unassigned when the live issues issue_ids move into

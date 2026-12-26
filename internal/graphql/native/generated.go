@@ -51,8 +51,9 @@ type DirectiveRoot struct {
 
 type ComplexityRoot struct {
 	AccessImpact struct {
-		IssuesUnassigned  func(childComplexity int) int
-		UsersLosingAccess func(childComplexity int) int
+		IssuesUnassigned      func(childComplexity int) int
+		MilestonesLeadCleared func(childComplexity int) int
+		UsersLosingAccess     func(childComplexity int) int
 	}
 
 	ApiKey struct {
@@ -797,6 +798,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AccessImpact.IssuesUnassigned(childComplexity), true
+	case "AccessImpact.milestonesLeadCleared":
+		if e.ComplexityRoot.AccessImpact.MilestonesLeadCleared == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccessImpact.MilestonesLeadCleared(childComplexity), true
 	case "AccessImpact.usersLosingAccess":
 		if e.ComplexityRoot.AccessImpact.UsersLosingAccess == nil {
 			break
@@ -4396,6 +4403,8 @@ type AccessImpact {
   usersLosingAccess: Int!
   "Live issues whose assignee would not see the project and would be unassigned."
   issuesUnassigned: Int!
+  "Milestones whose lead would not see the project and would lose the lead."
+  milestonesLeadCleared: Int!
 }
 
 "What moving an issue with its sub-issues would take away."
@@ -4737,6 +4746,8 @@ func (ec *executionContext) childFields_AccessImpact(ctx context.Context, field 
 		return ec.fieldContext_AccessImpact_usersLosingAccess(ctx, field)
 	case "issuesUnassigned":
 		return ec.fieldContext_AccessImpact_issuesUnassigned(ctx, field)
+	case "milestonesLeadCleared":
+		return ec.fieldContext_AccessImpact_milestonesLeadCleared(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type AccessImpact", field.Name)
 }
@@ -7446,6 +7457,29 @@ func (ec *executionContext) _AccessImpact_issuesUnassigned(ctx context.Context, 
 	)
 }
 func (ec *executionContext) fieldContext_AccessImpact_issuesUnassigned(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AccessImpact", field, false, false, "Int")
+}
+
+func (ec *executionContext) _AccessImpact_milestonesLeadCleared(ctx context.Context, field graphql.CollectedField, obj *AccessImpact) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AccessImpact_milestonesLeadCleared(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.MilestonesLeadCleared, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AccessImpact_milestonesLeadCleared(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("AccessImpact", field, false, false, "Int")
 }
 
@@ -21459,6 +21493,11 @@ func (ec *executionContext) _AccessImpact(ctx context.Context, sel ast.Selection
 			}
 		case "issuesUnassigned":
 			out.Values[i] = ec._AccessImpact_issuesUnassigned(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "milestonesLeadCleared":
+			out.Values[i] = ec._AccessImpact_milestonesLeadCleared(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

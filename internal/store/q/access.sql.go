@@ -24,7 +24,9 @@ WITH users_after AS (
 SELECT
     (SELECT count(*) FROM users_after a WHERE NOT a.disabled AND a.sees_now AND NOT a.sees_after)::int AS users_losing_access,
     (SELECT count(*) FROM issues i JOIN users_after a ON a.id = i.assignee_id
-     WHERE i.project_id = $1 AND i.deleted_at IS NULL AND NOT a.sees_after)::int AS issues_unassigned
+     WHERE i.project_id = $1 AND i.deleted_at IS NULL AND NOT a.sees_after)::int AS issues_unassigned,
+    (SELECT count(*) FROM milestones m JOIN users_after a ON a.id = m.lead_id
+     WHERE m.project_id = $1 AND NOT a.sees_after)::int AS milestones_lead_cleared
 `
 
 type AccessImpactParams struct {
@@ -34,18 +36,20 @@ type AccessImpactParams struct {
 }
 
 type AccessImpactRow struct {
-	UsersLosingAccess int32
-	IssuesUnassigned  int32
+	UsersLosingAccess     int32
+	IssuesUnassigned      int32
+	MilestonesLeadCleared int32
 }
 
 // What turning the project to @visibility and removing removed_user (NULL:
 // no one) from its members would take away: the active users who see it now
-// and would not after, and its live issues whose assignee would not see it.
-// The removed user is judged as a viewer with no membership.
+// and would not after, its live issues whose assignee would not see it and
+// its milestones whose lead would not see it. The removed user is judged as a
+// viewer with no membership.
 func (q *Queries) AccessImpact(ctx context.Context, arg AccessImpactParams) (AccessImpactRow, error) {
 	row := q.db.QueryRow(ctx, accessImpact, arg.ProjectID, arg.Visibility, arg.RemovedUser)
 	var i AccessImpactRow
-	err := row.Scan(&i.UsersLosingAccess, &i.IssuesUnassigned)
+	err := row.Scan(&i.UsersLosingAccess, &i.IssuesUnassigned, &i.MilestonesLeadCleared)
 	return i, err
 }
 
@@ -90,6 +94,86 @@ func (q *Queries) CanSeeProject(ctx context.Context, arg CanSeeProjectParams) (b
 	var visible bool
 	err := row.Scan(&visible)
 	return visible, err
+}
+
+const clearHiddenLeads = `-- name: ClearHiddenLeads :many
+WITH old AS (
+    SELECT m.id, m.updated_at FROM milestones m
+    JOIN projects p ON p.id = m.project_id
+    JOIN users u ON u.id = m.lead_id
+    WHERE m.project_id = ANY($2::uuid[])
+      AND NOT can_see_project(p.id, p.visibility, u.id, u.role IN ('owner', 'admin'))
+    FOR UPDATE OF m
+)
+UPDATE milestones m SET lead_id = NULL, updated_at = $1
+FROM old, users u
+WHERE m.id = old.id AND u.id = m.lead_id
+RETURNING m.id AS milestone_id, m.project_id, u.id AS user_id, old.updated_at AS old_updated_at
+`
+
+type ClearHiddenLeadsParams struct {
+	Now        time.Time
+	ProjectIds []uuid.UUID
+}
+
+type ClearHiddenLeadsRow struct {
+	MilestoneID  uuid.UUID
+	ProjectID    uuid.UUID
+	UserID       uuid.UUID
+	OldUpdatedAt time.Time
+}
+
+// Clears the lead of the milestones of the given projects when the lead
+// cannot see the milestone's project. Each row names the milestone, the lead
+// it had and its former updated_at.
+func (q *Queries) ClearHiddenLeads(ctx context.Context, arg ClearHiddenLeadsParams) ([]ClearHiddenLeadsRow, error) {
+	rows, err := q.db.Query(ctx, clearHiddenLeads, arg.Now, arg.ProjectIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClearHiddenLeadsRow
+	for rows.Next() {
+		var i ClearHiddenLeadsRow
+		if err := rows.Scan(
+			&i.MilestoneID,
+			&i.ProjectID,
+			&i.UserID,
+			&i.OldUpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLedMilestoneProjects = `-- name: ListLedMilestoneProjects :many
+SELECT DISTINCT project_id FROM milestones WHERE lead_id = $1 ORDER BY project_id
+`
+
+// The projects with a milestone led by user_id, each once.
+func (q *Queries) ListLedMilestoneProjects(ctx context.Context, userID *uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listLedMilestoneProjects, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var project_id uuid.UUID
+		if err := rows.Scan(&project_id); err != nil {
+			return nil, err
+		}
+		items = append(items, project_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const moveImpactFollowers = `-- name: MoveImpactFollowers :one

@@ -130,13 +130,14 @@ func TestLeavePrivateProject(t *testing.T) {
 }
 
 type impact struct {
-	UsersLosingAccess int `json:"usersLosingAccess"`
-	IssuesUnassigned  int `json:"issuesUnassigned"`
+	UsersLosingAccess     int `json:"usersLosingAccess"`
+	IssuesUnassigned      int `json:"issuesUnassigned"`
+	MilestonesLeadCleared int `json:"milestonesLeadCleared"`
 }
 
 func accessImpact(t *testing.T, c *client, projectID, args string) (impact, result) {
 	t.Helper()
-	r := c.do(`query($id: String!) { project(id: $id) { accessImpact`+args+` { usersLosingAccess issuesUnassigned } } }`,
+	r := c.do(`query($id: String!) { project(id: $id) { accessImpact`+args+` { usersLosingAccess issuesUnassigned milestonesLeadCleared } } }`,
 		map[string]any{"id": projectID})
 	var got struct {
 		AccessImpact impact `json:"accessImpact"`
@@ -155,11 +156,13 @@ func TestAccessImpact(t *testing.T) {
 		createIssue(t, f.admin, map[string]any{"projectId": w.ID, "title": "for O", "assigneeId": f.oID})
 	}
 	createIssue(t, f.admin, map[string]any{"projectId": w.ID, "title": "for M", "assigneeId": f.mID})
+	createMilestone(t, f.admin, w.ID, map[string]any{"name": "led by O", "leadId": f.oID})
+	createMilestone(t, f.admin, w.ID, map[string]any{"name": "led by M", "leadId": f.mID})
 
 	for name, c := range map[string]*client{"owner": f.owner, "admin": f.admin} {
 		got, r := accessImpact(t, c, w.ID, `(visibility: PRIVATE)`)
-		if len(r.Errors) > 0 || got != (impact{1, 3}) {
-			t.Fatalf("%s: make private impact = %+v (%s), want 1 user, 3 issues", name, got, r.raw)
+		if len(r.Errors) > 0 || got != (impact{1, 3, 1}) {
+			t.Fatalf("%s: make private impact = %+v (%s), want 1 user, 3 issues, 1 milestone", name, got, r.raw)
 		}
 	}
 	if got, r := accessImpact(t, f.admin, w.ID, `(visibility: WORKSPACE)`); len(r.Errors) > 0 || got != (impact{}) {
@@ -181,10 +184,11 @@ func TestAccessImpact(t *testing.T) {
 		createIssue(t, f.admin, map[string]any{"projectId": p.ID, "title": "for M", "assigneeId": f.mID})
 	}
 	createIssue(t, f.admin, map[string]any{"projectId": p.ID, "title": "for Admin", "assigneeId": f.adminID})
+	createMilestone(t, f.admin, p.ID, map[string]any{"name": "led by M", "leadId": f.mID})
 	for name, c := range map[string]*client{"admin": f.admin, "member": f.m} {
 		got, r := accessImpact(t, c, p.ID, `(removeUserId: "`+f.mID+`")`)
-		if len(r.Errors) > 0 || got != (impact{1, 2}) {
-			t.Fatalf("%s: remove M impact = %+v (%s), want 1 user, 2 issues", name, got, r.raw)
+		if len(r.Errors) > 0 || got != (impact{1, 2, 1}) {
+			t.Fatalf("%s: remove M impact = %+v (%s), want 1 user, 2 issues, 1 milestone", name, got, r.raw)
 		}
 	}
 	if got, r := accessImpact(t, f.admin, p.ID, `(removeUserId: "`+f.adminID+`")`); len(r.Errors) > 0 || got != (impact{}) {

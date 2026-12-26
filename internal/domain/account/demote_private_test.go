@@ -115,3 +115,55 @@ func TestDemoteUnassigns(t *testing.T) {
 		t.Fatalf("after promotion: notifier %d, events %d", notified, len(rec.Events(t)))
 	}
 }
+
+// An Admin who leads a milestone of a private project they are not in, and
+// is assigned to nothing, loses the lead when demoted to Member.
+func TestDemoteClearsLeadOnly(t *testing.T) {
+	pool, users, clock := testfx.New(t)
+	ctx := context.Background()
+	owner, admin := users.Owner, users.Admin
+	projects := project.New(pool, clock)
+	rec := eventtest.NewRecorder(t, pool)
+	projects.SetEmitter(rec)
+	svc := account.New(pool, clock, "http://yalkos.test")
+	svc.SetDemotionHook(projects.UnassignDemoted)
+	notified := 0
+	svc.SetAccessNotifier(func(context.Context, *q.Queries) error {
+		notified++
+		return nil
+	})
+	rec.Probe = func(context.Context, pgx.Tx, event.Change) error {
+		if notified == 0 {
+			return errors.New("milestone event before the access notification")
+		}
+		return nil
+	}
+	p, err := projects.Create(ctx, owner, project.CreateInput{Key: "PRV", Name: "Secret", Visibility: "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO milestones (project_id, name, lead_id, sort_order, created_at, updated_at)
+		VALUES ($1, 'm', $2, 0, '2025-12-31 00:00:00+00', '2025-12-31 00:00:00+00') RETURNING id`, p.ID, admin.ID).Scan(&m); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.UpdateMemberRole(ctx, owner, admin.ID, account.RoleMember); err != nil {
+		t.Fatal(err)
+	}
+	var lead *uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT lead_id FROM milestones WHERE id = $1`, m).Scan(&lead); err != nil {
+		t.Fatal(err)
+	}
+	if lead != nil {
+		t.Fatalf("milestone lead = %v, want none", *lead)
+	}
+	events := rec.Events(t)
+	if len(events) != 1 || events[0].Resource != event.Milestone || events[0].Action != event.Update ||
+		events[0].EntityID != m || events[0].ActorID != owner.ID {
+		t.Fatalf("events = %+v", events)
+	}
+	if ch, ok := events[0].Diff["leadId"]; !ok || len(events[0].Diff) != 1 || ch.To != nil {
+		t.Fatalf("event diff = %+v", events[0].Diff)
+	}
+}

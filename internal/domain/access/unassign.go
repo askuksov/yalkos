@@ -48,3 +48,38 @@ func UnassignHidden(ctx context.Context, tx *q.Queries, projectIDs, issueIDs []u
 	}
 	return out, nil
 }
+
+// ClearedLead is a milestone whose lead lost sight of its project and was
+// cleared; UserID is that former lead and PrevUpdatedAt the milestone's
+// updated_at before the change.
+type ClearedLead struct {
+	MilestoneID, ProjectID, UserID uuid.UUID
+	PrevUpdatedAt                  time.Time
+}
+
+// ClearHiddenLeads clears the lead of the milestones of projectIDs whose lead
+// cannot see the project, and records an "update" history entry with the
+// lead change per milestone (by actor, nil for the system). Callers report
+// each returned row as a milestone update.
+func ClearHiddenLeads(ctx context.Context, tx *q.Queries, projectIDs []uuid.UUID, actor *uuid.UUID, now time.Time) ([]ClearedLead, error) {
+	rows, err := tx.ClearHiddenLeads(ctx, q.ClearHiddenLeadsParams{Now: now, ProjectIds: projectIDs})
+	if err != nil {
+		return nil, fmt.Errorf("clear hidden leads: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	out := make([]ClearedLead, len(rows))
+	events := make([]audit.Event, len(rows))
+	for i, r := range rows {
+		out[i] = ClearedLead{MilestoneID: r.MilestoneID, ProjectID: r.ProjectID, UserID: r.UserID, PrevUpdatedAt: r.OldUpdatedAt}
+		events[i] = audit.Event{
+			EntityType: "milestone", Action: "update", EntityID: r.MilestoneID, ProjectID: &out[i].ProjectID, ActorID: actor,
+			Changes: map[string]audit.Change{"leadId": {From: r.UserID, To: nil}}, At: now,
+		}
+	}
+	if err := audit.RecordMany(ctx, tx, events); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

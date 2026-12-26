@@ -246,7 +246,7 @@ func (r *projectResolver) AccessImpact(ctx context.Context, obj *Project, visibi
 	if err != nil {
 		return nil, err
 	}
-	return &AccessImpact{UsersLosingAccess: loss.Users, IssuesUnassigned: loss.Issues}, nil
+	return &AccessImpact{UsersLosingAccess: loss.Users, IssuesUnassigned: loss.Issues, MilestonesLeadCleared: loss.Milestones}, nil
 }
 
 // Projects is the resolver for the projects field.

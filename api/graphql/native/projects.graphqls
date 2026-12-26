@@ -44,6 +44,8 @@ type AccessImpact {
   usersLosingAccess: Int!
   "Live issues whose assignee would not see the project and would be unassigned."
   issuesUnassigned: Int!
+  "Milestones whose lead would not see the project and would lose the lead."
+  milestonesLeadCleared: Int!
 }
 
 "What moving an issue with its sub-issues would take away."
