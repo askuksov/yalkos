@@ -117,9 +117,11 @@ func memberChange(ctx context.Context, tx *q.Queries, projectID uuid.UUID, chang
 }
 
 // unassignHidden unassigns, by actor, the issues of projectIDs whose assignee
-// no longer sees the issue's project, and reports each as an ordinary issue
-// update; issueIDs narrows it to those issues (nil for all). The caller
-// holds the projects' locks.
+// no longer sees the issue's project and clears the lead of their milestones
+// whose lead no longer sees it, and reports each as an ordinary issue or
+// milestone update; issueIDs narrows the issues to those (nil for all), the
+// milestones are always all of the projects'. Every path that takes access
+// away runs through here. The caller holds the projects' locks.
 func (s *Service) unassignHidden(ctx context.Context, ptx pgx.Tx, tx *q.Queries, projectIDs, issueIDs []uuid.UUID, actor uuid.UUID, now time.Time) error {
 	rows, err := access.UnassignHidden(ctx, tx, projectIDs, issueIDs, &actor, now)
 	if err != nil {
@@ -134,14 +136,28 @@ func (s *Service) unassignHidden(ctx context.Context, ptx pgx.Tx, tx *q.Queries,
 			return err
 		}
 	}
+	leads, err := access.ClearHiddenLeads(ctx, tx, projectIDs, &actor, now)
+	if err != nil {
+		return err
+	}
+	for _, r := range leads {
+		if err := s.emit(ctx, ptx, event.Change{
+			Resource: event.Milestone, Action: event.Update, EntityID: r.MilestoneID, ProjectIDs: []uuid.UUID{r.ProjectID},
+			ActorID: actor, At: now, Diff: map[string]audit.Change{"leadId": {From: r.UserID, To: nil}},
+			PrevUpdatedAt: r.PrevUpdatedAt,
+		}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
 // UnassignDemoted unassigns userID, who has just lost the Owner or Admin
-// role, from the issues of the private projects they no longer see, by
-// actor, in the role change's transaction. Every project is locked first,
-// in id order (the order of every writer that holds several projects), and
-// only then are the user's issues read: an assignment, a member removal or a
+// role, from the issues of the private projects they no longer see and
+// clears them as lead of those projects' milestones, by actor, in the role
+// change's transaction. Every project is locked first, in id order (the
+// order of every writer that holds several projects), and only then are the
+// user's issues and milestones read: an assignment, a member removal or a
 // visibility change runs under its project's lock, so it either commits
 // before this and is seen here, or waits and then sees the new role.
 //
@@ -157,11 +173,16 @@ func (s *Service) UnassignDemoted(ctx context.Context, ptx pgx.Tx, tx *q.Queries
 	if err != nil {
 		return fmt.Errorf("assigned issues: %w", err)
 	}
-	if len(assigned) == 0 {
+	projectIDs, err := tx.ListLedMilestoneProjects(ctx, &userID)
+	if err != nil {
+		return fmt.Errorf("led milestones: %w", err)
+	}
+	if len(assigned) == 0 && len(projectIDs) == 0 {
 		return nil
 	}
+	// No issue ids would mean every issue of the projects: an empty list
+	// narrows to none.
 	issueIDs := make([]uuid.UUID, len(assigned))
-	var projectIDs []uuid.UUID
 	for i, a := range assigned {
 		issueIDs[i] = a.ID
 		if !slices.Contains(projectIDs, a.ProjectID) {

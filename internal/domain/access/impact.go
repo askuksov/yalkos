@@ -10,10 +10,10 @@ import (
 )
 
 // Loss is what a change of a project's visibility or members would take
-// away: the active users who would lose sight of it and the live issues that
-// would be unassigned.
+// away: the active users who would lose sight of it, the live issues that
+// would be unassigned and the milestones that would lose their lead.
 type Loss struct {
-	Users, Issues int
+	Users, Issues, Milestones int
 }
 
 // Impact returns what turning the project to visibility and removing removed
@@ -24,7 +24,7 @@ func Impact(ctx context.Context, db *q.Queries, projectID uuid.UUID, visibility 
 	if err != nil {
 		return Loss{}, fmt.Errorf("access impact: %w", err)
 	}
-	return Loss{Users: int(r.UsersLosingAccess), Issues: int(r.IssuesUnassigned)}, nil
+	return Loss{Users: int(r.UsersLosingAccess), Issues: int(r.IssuesUnassigned), Milestones: int(r.MilestonesLeadCleared)}, nil
 }
 
 // MoveLoss is what moving issues into another project would take away: the
