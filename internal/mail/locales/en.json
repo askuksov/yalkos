@@ -42,5 +42,21 @@
   "notification.more": "…and more in your inbox",
   "notification.email.inbox": "Open your inbox:",
   "notification.email.button": "Open your inbox",
-  "notification.email.manage": "Manage notifications:"
+  "notification.email.manage": "Manage notifications:",
+  "security.two_factor_on.subject": "Two-factor authentication is on",
+  "security.two_factor_on.body": "Two-factor authentication was turned on for your Yalkos account.",
+  "security.two_factor_off.subject": "Two-factor authentication is off",
+  "security.two_factor_off.body": "Two-factor authentication was turned off for your Yalkos account.",
+  "security.two_factor_reset.subject": "Your two-factor authentication was reset",
+  "security.two_factor_reset.body": "The server operator reset two-factor authentication for your Yalkos account.",
+  "security.authenticator_replaced.subject": "Your authenticator was replaced",
+  "security.authenticator_replaced.body": "The authenticator app of your Yalkos account was replaced. The old one no longer works.",
+  "security.recovery_codes_new.subject": "New recovery codes were created",
+  "security.recovery_codes_new.body": "New recovery codes were created for your Yalkos account. The old ones no longer work.",
+  "security.recovery_sign_in.subject": "A recovery code was used to sign in",
+  "security.recovery_sign_in.body": "A recovery code was used to sign in to your Yalkos account on {at} from {ip}.",
+  "security.unknownAddress": "an unknown address",
+  "security.action": "Review your security settings:",
+  "security.button": "Security settings",
+  "security.notYou": "If this was not you, change your password and contact the workspace owner."
 }

@@ -66,7 +66,7 @@ type TwoFactorSetup struct {
 // which ConfirmTwoFactorSetup turns on.
 func (s *Service) StartTwoFactorSetup(ctx context.Context, userID uuid.UUID, password string) (TwoFactorSetup, error) {
 	var setup TwoFactorSetup
-	err := s.withPassword(ctx, userID, password, func(tx *q.Queries, u q.User) error {
+	err := s.withPassword(ctx, userID, password, func(_ pgx.Tx, tx *q.Queries, u q.User) error {
 		if u.TotpEnabledAt != nil {
 			return ErrTwoFactorEnabled
 		}
@@ -85,7 +85,7 @@ func (s *Service) StartTwoFactorSetup(ctx context.Context, userID uuid.UUID, pas
 // current one keeps working until ConfirmTwoFactorSetup.
 func (s *Service) ReplaceAuthenticator(ctx context.Context, userID uuid.UUID, password, code string) (TwoFactorSetup, error) {
 	var setup TwoFactorSetup
-	err := s.withPassword(ctx, userID, password, func(tx *q.Queries, u q.User) error {
+	err := s.withPassword(ctx, userID, password, func(_ pgx.Tx, tx *q.Queries, u q.User) error {
 		if u.TotpEnabledAt == nil {
 			return ErrTwoFactorOff
 		}
@@ -111,7 +111,7 @@ func (s *Service) ConfirmTwoFactorSetup(ctx context.Context, userID uuid.UUID, c
 	}
 	var codes []string
 	err := s.limitCodeFailures(userID, func() error {
-		return s.inTx(ctx, func(tx *q.Queries) error {
+		return kit.InTxWith(ctx, s.pool, s.q, func(pgtx pgx.Tx, tx *q.Queries) error {
 			u, err := tx.LockUser(ctx, userID)
 			if err != nil {
 				return fmt.Errorf("lock user: %w", err)
@@ -138,7 +138,14 @@ func (s *Service) ConfirmTwoFactorSetup(ctx context.Context, userID uuid.UUID, c
 			if err := tx.DeleteUserSessionsExcept(ctx, q.DeleteUserSessionsExceptParams{UserID: userID, Keep: keep}); err != nil {
 				return fmt.Errorf("delete sessions: %w", err)
 			}
-			return tx.DeleteUserChallenges(ctx, userID)
+			if err := tx.DeleteUserChallenges(ctx, userID); err != nil {
+				return fmt.Errorf("delete challenges: %w", err)
+			}
+			event := "two_factor_on"
+			if u.TotpSecret != nil {
+				event = "authenticator_replaced"
+			}
+			return s.queueSecurityEmail(ctx, pgtx, tx, u, event, "")
 		})
 	})
 	if err != nil {
@@ -155,7 +162,7 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, userID uuid.UUID,
 	}
 	var codes []string
 	err := s.limitCodeFailures(userID, func() error {
-		return s.inTx(ctx, func(tx *q.Queries) error {
+		return kit.InTxWith(ctx, s.pool, s.q, func(pgtx pgx.Tx, tx *q.Queries) error {
 			u, err := tx.LockUser(ctx, userID)
 			if err != nil {
 				return fmt.Errorf("lock user: %w", err)
@@ -163,8 +170,10 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, userID uuid.UUID,
 			if _, err := s.checkSecondFactor(ctx, tx, u, code, false); err != nil {
 				return err
 			}
-			codes, err = s.newRecoveryCodes(ctx, tx, userID)
-			return err
+			if codes, err = s.newRecoveryCodes(ctx, tx, userID); err != nil {
+				return err
+			}
+			return s.queueSecurityEmail(ctx, pgtx, tx, u, "recovery_codes_new", "")
 		})
 	})
 	if err != nil {
@@ -176,7 +185,7 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, userID uuid.UUID,
 // DisableTwoFactor turns two-factor authentication off; it takes the password
 // and a code or a recovery code.
 func (s *Service) DisableTwoFactor(ctx context.Context, userID uuid.UUID, password, code string) error {
-	return s.withPassword(ctx, userID, password, func(tx *q.Queries, u q.User) error {
+	return s.withPassword(ctx, userID, password, func(pgtx pgx.Tx, tx *q.Queries, u q.User) error {
 		w, err := tx.GetWorkspace(ctx)
 		if err != nil {
 			return fmt.Errorf("get workspace: %w", err)
@@ -193,7 +202,10 @@ func (s *Service) DisableTwoFactor(ctx context.Context, userID uuid.UUID, passwo
 		if err := tx.DeleteRecoveryCodes(ctx, userID); err != nil {
 			return fmt.Errorf("delete recovery codes: %w", err)
 		}
-		return tx.DeleteUserChallenges(ctx, userID)
+		if err := tx.DeleteUserChallenges(ctx, userID); err != nil {
+			return fmt.Errorf("delete challenges: %w", err)
+		}
+		return s.queueSecurityEmail(ctx, pgtx, tx, u, "two_factor_off", "")
 	})
 }
 
@@ -295,7 +307,7 @@ func (s *Service) checkSecondFactor(ctx context.Context, tx *q.Queries, u q.User
 
 // withPassword checks the user's password and runs fn in a transaction that
 // holds the user's row lock. Wrong passwords and codes count against the limit.
-func (s *Service) withPassword(ctx context.Context, userID uuid.UUID, password string, fn func(*q.Queries, q.User) error) error {
+func (s *Service) withPassword(ctx context.Context, userID uuid.UUID, password string, fn func(pgx.Tx, *q.Queries, q.User) error) error {
 	if s.secretKey == nil {
 		return ErrTwoFactorUnavailable
 	}
@@ -311,12 +323,12 @@ func (s *Service) withPassword(ctx context.Context, userID uuid.UUID, password s
 		if !ok {
 			return ErrInvalidCredentials
 		}
-		return s.inTx(ctx, func(tx *q.Queries) error {
+		return kit.InTxWith(ctx, s.pool, s.q, func(pgtx pgx.Tx, tx *q.Queries) error {
 			cur, err := s.lockUnchanged(ctx, tx, u)
 			if err != nil {
 				return err
 			}
-			return fn(tx, cur)
+			return fn(pgtx, tx, cur)
 		})
 	})
 }
