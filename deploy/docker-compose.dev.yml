@@ -40,6 +40,7 @@ services:
       SMTP_USERNAME: ""
       SMTP_PASSWORD: ""
       SMTP_PASSWORD_FILE: ""
+      SECRET_KEY_FILE: ""
       SMTP_FROM: Yalkos <yalkos@localhost>
       # A bot polls from one place only: use a bot of your own here, not the production one.
       TELEGRAM_BOT_TOKEN: ${YALKOS_TELEGRAM_BOT_TOKEN:-}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
 )
@@ -439,5 +440,24 @@ func TestTelegramTokenAndFileConflict(t *testing.T) {
 	}
 	if err != nil && strings.Contains(err.Error(), "123:abc") {
 		t.Errorf("the error shows the token: %v", err)
+	}
+}
+
+func TestLoadSecretKeyFile(t *testing.T) {
+	prev := readFile
+	t.Cleanup(func() { readFile = prev })
+	readFile = func(name string) ([]byte, error) {
+		t.Errorf("Load read %s", name)
+		return nil, os.ErrNotExist
+	}
+	for _, path := range []string{"", "/x"} {
+		env := map[string]string{"DATABASE_URL": "postgres://x", "SECRET_KEY_FILE": path}
+		cfg, err := Load(func(k string) string { return env[k] })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.SecretKeyFile != path {
+			t.Errorf("SecretKeyFile = %q, want %q", cfg.SecretKeyFile, path)
+		}
 	}
 }
