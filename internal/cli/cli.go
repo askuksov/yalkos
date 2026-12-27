@@ -44,6 +44,8 @@ Commands:
   migrate status  Show applied and latest migration versions
   user set-password --email <email>
                   Set a user's password (read from stdin) and end their sessions
+  user reset-2fa --email <email> | --all [--yes]
+                  Turn off a user's two-factor authentication and end their sessions
   import plane --url <base url> --workspace <slug> [--project KEY]...
                [--as <email>] [--dry-run] [--report <file>]
                   Copy a Plane workspace into Yalkos; the API key is read from the
@@ -76,11 +78,16 @@ func Run(args []string, env Env) int {
 	case "healthcheck":
 		return healthcheck(env)
 	case "user":
-		if len(args) < 2 || args[1] != "set-password" {
-			_, _ = fmt.Fprintf(env.Stderr, "user: expected \"set-password\"\n\n%s", usage)
-			return 2
+		if len(args) >= 2 {
+			switch args[1] {
+			case "set-password":
+				return setPassword(args[2:], env)
+			case "reset-2fa":
+				return resetTwoFactor(args[2:], env)
+			}
 		}
-		return setPassword(args[2:], env)
+		_, _ = fmt.Fprintf(env.Stderr, "user: expected \"set-password\" or \"reset-2fa\"\n\n%s", usage)
+		return 2
 	case "import":
 		return importCmd(args[1:], env)
 	case "migrate":

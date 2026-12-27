@@ -319,3 +319,23 @@ func TestRunFailsWaitingEmailWhenOff(t *testing.T) {
 		t.Errorf("no count logged: %s", logs)
 	}
 }
+
+func TestRunRefusesUnreadableSecretKey(t *testing.T) {
+	url, _ := testdb.New(t)
+	path := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(path, []byte("too short\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, file := range map[string]string{"malformed": path, "missing": path + ".none"} {
+		t.Run(name, func(t *testing.T) {
+			// The timeout only matters if the server starts after all.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			err := app.Run(ctx, config.Config{DatabaseURL: url, ListenAddr: "127.0.0.1:0", DataDir: t.TempDir(), SecretKeyFile: file},
+				fstest.MapFS{}, quiet, func(string) { cancel() })
+			if err == nil || !strings.Contains(err.Error(), "SECRET_KEY_FILE") {
+				t.Errorf("Run = %v, want an error naming SECRET_KEY_FILE", err)
+			}
+		})
+	}
+}
