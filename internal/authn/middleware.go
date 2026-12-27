@@ -22,6 +22,11 @@ const CookieName = "yalkos_session"
 
 const sessionMaxAge = 30 * 24 * time.Hour
 
+// GatedPath is the only path open to a session whose user has to set up
+// two-factor authentication first: the native GraphQL endpoint, which limits
+// such a session to the setup itself.
+const GatedPath = "/api/graphql"
+
 // Authenticator resolves credentials to users (implemented by account.Service).
 type Authenticator interface {
 	UserByAPIKey(ctx context.Context, key string) (account.User, error)
@@ -35,6 +40,9 @@ type Actor struct {
 	Via string
 	// SessionToken is set when Via == "session" (needed for logout and password change).
 	SessionToken string
+	// TwoFactorGated: this session's user has to set up two-factor
+	// authentication before doing anything else. Never set for API keys.
+	TwoFactorGated bool
 }
 
 type ctxKey int
@@ -88,6 +96,9 @@ func ClearSessionCookie(ctx context.Context) {
 // is not consulted. Cookie-authenticated unsafe requests from a foreign Origin
 // get 403 (CSRF defence on top of SameSite=Lax; also surfaces a wrong BASE_URL).
 //
+// A session that has to set up two-factor authentication gets 403 on every path
+// but GatedPath, so a new route is closed to it by default.
+//
 // The client address is the connection peer unless the peer is inside a trusted
 // prefix; then it is the last X-Forwarded-For entry, the address that proxy saw.
 func Middleware(a Authenticator, baseURL *url.URL, logger *slog.Logger, trusted ...netip.Prefix) func(http.Handler) http.Handler {
@@ -114,15 +125,17 @@ func Middleware(a Authenticator, baseURL *url.URL, logger *slog.Logger, trusted 
 				unsafe := r.Method != http.MethodGet && r.Method != http.MethodHead
 				if o := r.Header.Get("Origin"); unsafe && o != "" && !strings.EqualFold(o, origin) {
 					logger.Warn("cross-origin request with session cookie rejected", slog.String("origin", o))
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusForbidden)
-					_, _ = w.Write([]byte(`{"error":"request origin does not match BASE_URL"}`))
+					forbidden(w, `{"error":"request origin does not match BASE_URL"}`)
 					return
 				}
 				u, err := a.UserBySession(ctx, c.Value)
 				switch {
 				case err == nil:
-					actor = &Actor{User: u, Via: "session", SessionToken: c.Value}
+					if u.TwoFactorGated && r.URL.Path != GatedPath {
+						forbidden(w, `{"error":"two-factor authentication must be set up first"}`)
+						return
+					}
+					actor = &Actor{User: u, Via: "session", SessionToken: c.Value, TwoFactorGated: u.TwoFactorGated}
 				case !errors.Is(err, account.ErrUnauthenticated):
 					logger.Error("session lookup failed", slog.String("error", err.Error()))
 				}
@@ -134,6 +147,13 @@ func Middleware(a Authenticator, baseURL *url.URL, logger *slog.Logger, trusted 
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// forbidden answers 403 with a JSON body.
+func forbidden(w http.ResponseWriter, body string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = w.Write([]byte(body))
 }
 
 // clientIP returns the host of remoteAddr. When that peer is inside a trusted

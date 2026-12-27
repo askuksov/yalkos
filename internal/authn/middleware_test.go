@@ -112,6 +112,52 @@ func TestActorFromSessionCookie(t *testing.T) {
 	}
 }
 
+// A session that has to set up two-factor authentication passes on the native
+// GraphQL endpoint only; API keys are never limited, whatever their user says.
+func TestGatedSessionActor(t *testing.T) {
+	gated := account.User{ID: uuid.New(), TwoFactorGated: true}
+	u, _ := url.Parse("http://localhost:8080")
+	mw := Middleware(fakeAuth{
+		keys:     map[string]account.User{"yal_api_gated": gated},
+		sessions: map[string]account.User{"sess-gated": gated, "sess-good": sessionUser},
+	}, u, quiet)
+	send := func(path, session, key string) (*Actor, *httptest.ResponseRecorder) {
+		req := httptest.NewRequest("POST", path, nil)
+		if session != "" {
+			req.AddCookie(&http.Cookie{Name: CookieName, Value: session})
+		}
+		if key != "" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
+		var seen *Actor
+		rec := httptest.NewRecorder()
+		mw(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			seen, _ = ActorFrom(r.Context())
+		})).ServeHTTP(rec, req)
+		return seen, rec
+	}
+
+	if a, rec := send("/api/graphql", "sess-gated", ""); a == nil || !a.TwoFactorGated || rec.Code != http.StatusOK {
+		t.Errorf("gated session on native GraphQL: actor %+v, status %d", a, rec.Code)
+	}
+	for _, p := range []string{"/graphql", "/api/graphql/", "/api/GraphQL", "/anything"} {
+		a, rec := send(p, "sess-gated", "")
+		if a != nil || rec.Code != http.StatusForbidden {
+			t.Errorf("gated session on %s: actor %+v, status %d, want 403", p, a, rec.Code)
+		}
+		if rec.Header().Get("Content-Type") != "application/json" ||
+			rec.Body.String() != `{"error":"two-factor authentication must be set up first"}` {
+			t.Errorf("gated session on %s: %v %s", p, rec.Header(), rec.Body.String())
+		}
+	}
+	if a, rec := send("/graphql", "sess-good", ""); a == nil || a.TwoFactorGated || rec.Code != http.StatusOK {
+		t.Errorf("ordinary session: actor %+v, status %d", a, rec.Code)
+	}
+	if a, rec := send("/graphql", "", "yal_api_gated"); a == nil || a.TwoFactorGated || rec.Code != http.StatusOK {
+		t.Errorf("API key: actor %+v, status %d", a, rec.Code)
+	}
+}
+
 func TestInvalidKeyIgnoresCookie(t *testing.T) {
 	req := httptest.NewRequest("POST", "/api/graphql", nil)
 	req.Header.Set("Authorization", "Bearer yal_api_bad")
