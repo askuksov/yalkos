@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -16,6 +16,12 @@ const owner = { id: 'u1', name: 'Olga', email: 'o@example.com', role: 'OWNER', d
 const inviteURL = 'http://localhost/invite/t0ken'
 const expiresAt = '2026-12-06T10:00:00Z'
 
+const twoFactor = (over: Record<string, unknown> = {}) => ({ available: true, enabled: true, required: false, recoveryCodesLeft: 10, ...over })
+
+const person = (id: string, name: string, over: Record<string, unknown> = {}) => ({
+  id, name, email: `${id}@example.com`, role: 'MEMBER', disabled: false, twoFactorEnabled: false, ...over,
+})
+
 beforeEach(() => {
   vi.mocked(request).mockReset()
   serve({
@@ -25,6 +31,7 @@ beforeEach(() => {
     Members: () => ({ members: [owner] }),
     Invites: () => ({ invites: [{ id: 'i1', role: 'MEMBER', expiresAt }] }),
     CreateInvite: () => ({ createInvite: { url: inviteURL, emailQueued: false, invite: { id: 'i2' } } }),
+    TwoFactorStatus: () => ({ twoFactorStatus: twoFactor() }),
   })
 })
 
@@ -195,5 +202,122 @@ describe('MembersPage', () => {
       const readsAfter = await renderInvites('SENT', minutesAgo(1))
       expect(await readsAfter(30_000)).toBe(0)
     })
+  })
+})
+
+describe('MembersPage two-factor authentication', () => {
+  const switchName = 'Require two-factor authentication for everyone'
+  const team = [
+    { ...owner, twoFactorEnabled: true },
+    person('u2', 'Ann'),
+    person('u3', 'Bob'),
+    person('u4', 'Cid', { twoFactorEnabled: true }),
+    person('u5', 'Dan', { disabled: true }),
+  ]
+
+  function serveTeam(viewer: Record<string, unknown>, status: () => Record<string, unknown> = () => twoFactor(), members: unknown[] = team) {
+    serve({
+      Projects: () => ({ projects: { nodes: [] } }),
+      SetupStatus: () => ({ setupStatus: { needed: false, emailEnabled: false } }),
+      Viewer: () => ({ viewer }),
+      Members: () => ({ members }),
+      Invites: () => ({ invites: [] }),
+      TwoFactorStatus: () => ({ twoFactorStatus: status() }),
+      SetTwoFactorRequired: (vars) => ({ setTwoFactorRequired: { required: vars?.required } }),
+    })
+  }
+
+  const cellsOf = async (name: string) => {
+    const row = (await screen.findByRole('cell', { name })).closest('tr')!
+    return within(row)
+  }
+
+  it('members show 2FA column for admins', async () => {
+    serveTeam({ ...owner, id: 'u9', role: 'ADMIN' })
+    renderAt('/settings/members')
+    expect((await cellsOf('Ann')).getByRole('cell', { name: 'Off' })).toBeInTheDocument()
+    expect((await cellsOf('Cid')).getByRole('cell', { name: 'On' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '2FA' })).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: switchName })).not.toBeInTheDocument()
+  })
+
+  it('member does not see the column', async () => {
+    serveTeam({ ...owner, id: 'u2', role: 'MEMBER' })
+    renderAt('/settings/members')
+    await cellsOf('Cid')
+    expect(screen.queryByRole('columnheader', { name: '2FA' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('cell', { name: 'Off' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: switchName })).not.toBeInTheDocument()
+    expect(callsOf('TwoFactorStatus')).toEqual([])
+  })
+
+  it('owner switch disabled without own 2FA', async () => {
+    serveTeam(owner, () => twoFactor({ enabled: false }))
+    renderAt('/settings/members')
+    const toggle = await screen.findByRole('switch', { name: switchName })
+    expect(toggle).toBeDisabled()
+    expect(toggle).not.toBeChecked()
+    expect(toggle).toHaveAccessibleDescription('Turn on your own two-factor authentication first.')
+    expect(screen.getByRole('link', { name: 'Turn on your own two-factor authentication' })).toHaveAttribute('href', '/settings/security')
+  })
+
+  it('owner switch disabled without a server key', async () => {
+    serveTeam(owner, () => twoFactor({ available: false, enabled: false }))
+    renderAt('/settings/members')
+    const toggle = await screen.findByRole('switch', { name: switchName })
+    expect(toggle).toBeDisabled()
+    expect(toggle).toHaveAccessibleDescription('The server has no secret key.')
+    expect(screen.queryByRole('link', { name: 'Turn on your own two-factor authentication' })).not.toBeInTheDocument()
+  })
+
+  it('owner turns the requirement on after confirming', async () => {
+    const user = userEvent.setup()
+    let required = false
+    serveTeam(owner, () => twoFactor({ required }))
+    renderAt('/settings/members')
+    const toggle = await screen.findByRole('switch', { name: switchName })
+    await cellsOf('Ann')
+    await user.click(toggle)
+    const dialog = await screen.findByRole('dialog', { name: 'Require two-factor authentication?' })
+    expect(within(dialog).getByText('2 members do not have two-factor authentication. They must set it up before they can continue.')).toBeInTheDocument()
+    expect(callsOf('SetTwoFactorRequired')).toEqual([])
+    expect(toggle).not.toBeChecked()
+
+    const reads = callsOf('Members').length
+    required = true
+    await user.click(within(dialog).getByRole('button', { name: 'Require' }))
+    await waitFor(() => expect(toggle).toBeChecked())
+    expect(callsOf('SetTwoFactorRequired')).toEqual([{ required: true }])
+    expect(callsOf('Members').length).toBeGreaterThan(reads)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('says when every active member already has it', async () => {
+    const user = userEvent.setup()
+    serveTeam(owner, () => twoFactor(), [team[0], team[3], team[4]])
+    renderAt('/settings/members')
+    await cellsOf('Cid')
+    await user.click(await screen.findByRole('switch', { name: switchName }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Every active member already has two-factor authentication.')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(callsOf('SetTwoFactorRequired')).toEqual([])
+  })
+
+  it('owner turns the requirement off without confirming', async () => {
+    const user = userEvent.setup()
+    let required = true
+    // Turning off stays possible without a key or own two-factor authentication.
+    serveTeam(owner, () => twoFactor({ required, available: false, enabled: false }))
+    renderAt('/settings/members')
+    const toggle = await screen.findByRole('switch', { name: switchName })
+    expect(toggle).toBeChecked()
+    expect(toggle).toBeEnabled()
+    required = false
+    await user.click(toggle)
+    await waitFor(() => expect(toggle).not.toBeChecked())
+    expect(callsOf('SetTwoFactorRequired')).toEqual([{ required: false }])
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

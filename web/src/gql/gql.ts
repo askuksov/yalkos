@@ -25,10 +25,11 @@ type Documents = {
     "\n  mutation RequestPasswordReset($email: String!) {\n    requestPasswordReset(email: $email)\n  }\n": typeof types.RequestPasswordResetDocument,
     "\n  query PasswordReset($token: String!) {\n    passwordReset(token: $token)\n  }\n": typeof types.PasswordResetDocument,
     "\n  mutation ResetPassword($token: String!, $password: String!) {\n    resetPassword(token: $token, password: $password) { user { id } twoFactorChallenge }\n  }\n": typeof types.ResetPasswordDocument,
-    "\n  query Members {\n    members { id name email role disabled }\n  }\n": typeof types.MembersDocument,
+    "\n  query Members {\n    members { id name email role disabled twoFactorEnabled }\n  }\n": typeof types.MembersDocument,
     "\n  query Invites {\n    invites { id role createdAt expiresAt email emailStatus emailError }\n  }\n": typeof types.InvitesDocument,
     "\n  mutation CreateInvite($role: Role!, $days: Int, $email: String) {\n    createInvite(role: $role, expiresInDays: $days, email: $email) { url emailQueued invite { id } }\n  }\n": typeof types.CreateInviteDocument,
     "\n  mutation RevokeInvite($id: ID!) {\n    revokeInvite(id: $id)\n  }\n": typeof types.RevokeInviteDocument,
+    "\n  mutation SetTwoFactorRequired($required: Boolean!) {\n    setTwoFactorRequired(required: $required) { required }\n  }\n": typeof types.SetTwoFactorRequiredDocument,
     "\n  mutation UpdateMemberRole($userId: ID!, $role: Role!) {\n    updateMemberRole(userId: $userId, role: $role) { id role }\n  }\n": typeof types.UpdateMemberRoleDocument,
     "\n  mutation SetMemberDisabled($userId: ID!, $disabled: Boolean!) {\n    setMemberDisabled(userId: $userId, disabled: $disabled) { id disabled }\n  }\n": typeof types.SetMemberDisabledDocument,
     "\n  query ApiKeys {\n    apiKeys { id name displayPrefix createdAt lastUsedAt }\n  }\n": typeof types.ApiKeysDocument,
@@ -143,10 +144,11 @@ const documents: Documents = {
     "\n  mutation RequestPasswordReset($email: String!) {\n    requestPasswordReset(email: $email)\n  }\n": types.RequestPasswordResetDocument,
     "\n  query PasswordReset($token: String!) {\n    passwordReset(token: $token)\n  }\n": types.PasswordResetDocument,
     "\n  mutation ResetPassword($token: String!, $password: String!) {\n    resetPassword(token: $token, password: $password) { user { id } twoFactorChallenge }\n  }\n": types.ResetPasswordDocument,
-    "\n  query Members {\n    members { id name email role disabled }\n  }\n": types.MembersDocument,
+    "\n  query Members {\n    members { id name email role disabled twoFactorEnabled }\n  }\n": types.MembersDocument,
     "\n  query Invites {\n    invites { id role createdAt expiresAt email emailStatus emailError }\n  }\n": types.InvitesDocument,
     "\n  mutation CreateInvite($role: Role!, $days: Int, $email: String) {\n    createInvite(role: $role, expiresInDays: $days, email: $email) { url emailQueued invite { id } }\n  }\n": types.CreateInviteDocument,
     "\n  mutation RevokeInvite($id: ID!) {\n    revokeInvite(id: $id)\n  }\n": types.RevokeInviteDocument,
+    "\n  mutation SetTwoFactorRequired($required: Boolean!) {\n    setTwoFactorRequired(required: $required) { required }\n  }\n": types.SetTwoFactorRequiredDocument,
     "\n  mutation UpdateMemberRole($userId: ID!, $role: Role!) {\n    updateMemberRole(userId: $userId, role: $role) { id role }\n  }\n": types.UpdateMemberRoleDocument,
     "\n  mutation SetMemberDisabled($userId: ID!, $disabled: Boolean!) {\n    setMemberDisabled(userId: $userId, disabled: $disabled) { id disabled }\n  }\n": types.SetMemberDisabledDocument,
     "\n  query ApiKeys {\n    apiKeys { id name displayPrefix createdAt lastUsedAt }\n  }\n": types.ApiKeysDocument,
@@ -311,7 +313,7 @@ export function graphql(source: "\n  mutation ResetPassword($token: String!, $pa
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Members {\n    members { id name email role disabled }\n  }\n"): (typeof documents)["\n  query Members {\n    members { id name email role disabled }\n  }\n"];
+export function graphql(source: "\n  query Members {\n    members { id name email role disabled twoFactorEnabled }\n  }\n"): (typeof documents)["\n  query Members {\n    members { id name email role disabled twoFactorEnabled }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -324,6 +326,10 @@ export function graphql(source: "\n  mutation CreateInvite($role: Role!, $days: 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation RevokeInvite($id: ID!) {\n    revokeInvite(id: $id)\n  }\n"): (typeof documents)["\n  mutation RevokeInvite($id: ID!) {\n    revokeInvite(id: $id)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation SetTwoFactorRequired($required: Boolean!) {\n    setTwoFactorRequired(required: $required) { required }\n  }\n"): (typeof documents)["\n  mutation SetTwoFactorRequired($required: Boolean!) {\n    setTwoFactorRequired(required: $required) { required }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

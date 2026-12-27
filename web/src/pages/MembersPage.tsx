@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useId, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 
 import { PageHeader } from '../app/PageHeader'
 import st from '../app/settings.module.css'
@@ -8,12 +9,13 @@ import { errorMessage, request } from '../api/client'
 import { useEmailEnabled, useViewer } from '../api/hooks'
 import {
   CreateInviteMutation, InvitesQuery, MembersQuery, RevokeInviteMutation, SetMemberDisabledMutation,
-  UpdateMemberRoleMutation,
+  SetTwoFactorRequiredMutation, TwoFactorStatusQuery, UpdateMemberRoleMutation,
 } from '../api/operations'
 import type { EmailStatus, Role } from '../gql/graphql'
 import { useCopy } from '../lib/clipboard'
 import { formatDateTime } from '../lib/date'
 import { Button } from '../ui/Button'
+import { Dialog } from '../ui/Dialog'
 
 // While an invite created less than this ago waits for its email, the
 // invites reload often: the first attempt is about to finish.
@@ -90,6 +92,7 @@ export function MembersPage() {
                 <th>{t('members.name')}</th>
                 <th>{t('members.email')}</th>
                 <th>{t('members.role')}</th>
+                {isAdmin && <th>{t('members.twoFactor')}</th>}
                 <th className={st.end}>{t('members.status')}</th>
               </tr>
             </thead>
@@ -112,6 +115,7 @@ export function MembersPage() {
                       t(`roles.${m.role}`)
                     )}
                   </td>
+                  {isAdmin && <td>{m.twoFactorEnabled != null && t(m.twoFactorEnabled ? 'members.twoFactorOn' : 'members.twoFactorOff')}</td>}
                   <td className={st.end}>
                     {isAdmin && m.role !== 'OWNER' && m.id !== me?.id ? (
                       <Button size="sm" onClick={() => toggle.mutate({ userId: m.id, disabled: !m.disabled })}>
@@ -128,6 +132,13 @@ export function MembersPage() {
             </tbody>
           </table>
         </div>
+
+        {isOwner && (
+          <TwoFactorRequirement
+            // Unknown until the list is loaded: the confirmation waits for it.
+            membersWithout={members.data?.members.filter((m) => !m.disabled && m.twoFactorEnabled === false).length}
+          />
+        )}
 
         {isAdmin && (
           <section className={st.section}>
@@ -205,6 +216,71 @@ export function MembersPage() {
         )}
       </div>
     </>
+  )
+}
+
+/** The Owner's switch that makes two-factor authentication mandatory; turning it on is confirmed. */
+function TwoFactorRequirement({ membersWithout }: { membersWithout?: number }) {
+  const { t } = useTranslation(['settings', 'common'])
+  const qc = useQueryClient()
+  const id = useId()
+  const hintId = useId()
+  const [confirming, setConfirming] = useState(false)
+  const status = useQuery({ queryKey: ['twoFactorStatus'], queryFn: () => request(TwoFactorStatusQuery), select: (d) => d.twoFactorStatus })
+  const save = useMutation({
+    mutationFn: (required: boolean) => request(SetTwoFactorRequiredMutation, { required }),
+    onSuccess: () => setConfirming(false),
+    // Also after a failure: a request that timed out may have been applied.
+    onSettled: () =>
+      Promise.all([qc.invalidateQueries({ queryKey: ['twoFactorStatus'] }), qc.invalidateQueries({ queryKey: ['members'] })]),
+  })
+  const s = status.data
+  if (!s) return status.error ? <p role="alert">{t('common:status.loadFailed')}</p> : null
+  // Only turning on needs the server key and the Owner's own two-factor authentication.
+  const blocked = s.required ? null : !s.available ? 'key' : !s.enabled ? 'own' : null
+  const close = () => {
+    setConfirming(false)
+    save.reset()
+  }
+  return (
+    <section className={st.section}>
+      <div className={st.inlineRow}>
+        <input
+          id={id}
+          type="checkbox"
+          role="switch"
+          checked={s.required}
+          disabled={!!blocked || save.isPending}
+          aria-describedby={blocked ? hintId : undefined}
+          onChange={(e) => {
+            save.reset()
+            if (e.target.checked) setConfirming(true)
+            else save.mutate(false)
+          }}
+        />
+        <label htmlFor={id}>{t('members.requireTwoFactor')}</label>
+      </div>
+      {blocked && (
+        <p id={hintId} className={st.hint}>
+          {blocked === 'key' ? (
+            t('members.requireNoKey')
+          ) : (
+            <Trans t={t} i18nKey="members.requireOwnFirst" components={{ security: <Link to="/settings/security" /> }} />
+          )}
+        </p>
+      )}
+      {save.error && !confirming && <p role="alert">{errorMessage(save.error)}</p>}
+      <Dialog open={confirming} onClose={close} title={t('members.requireTitle')}>
+        <p>{membersWithout === undefined ? t('common:status.loading') : t('members.requireBody', { count: membersWithout })}</p>
+        {save.error && <p role="alert">{errorMessage(save.error)}</p>}
+        <div className={st.actions}>
+          <Button onClick={close}>{t('common:actions.cancel')}</Button>
+          <Button variant="primary" disabled={membersWithout === undefined || save.isPending} onClick={() => save.mutate(true)}>
+            {t('members.requireConfirm')}
+          </Button>
+        </div>
+      </Dialog>
+    </section>
   )
 }
 
