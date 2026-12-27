@@ -69,7 +69,7 @@ export const ResetPasswordMutation = graphql(`
 
 export const MembersQuery = graphql(`
   query Members {
-    members { id name email role disabled }
+    members { id name email role disabled twoFactorEnabled }
   }
 `)
 
@@ -88,6 +88,12 @@ export const CreateInviteMutation = graphql(`
 export const RevokeInviteMutation = graphql(`
   mutation RevokeInvite($id: ID!) {
     revokeInvite(id: $id)
+  }
+`)
+
+export const SetTwoFactorRequiredMutation = graphql(`
+  mutation SetTwoFactorRequired($required: Boolean!) {
+    setTwoFactorRequired(required: $required) { required }
   }
 `)
 

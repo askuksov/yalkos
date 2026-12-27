@@ -34,7 +34,18 @@
       "pending": "Sending",
       "sent": "Sent",
       "failed": "Failed"
-    }
+    },
+    "twoFactor": "2FA",
+    "twoFactorOn": "On",
+    "twoFactorOff": "Off",
+    "requireTwoFactor": "Require two-factor authentication for everyone",
+    "requireNoKey": "The server has no secret key.",
+    "requireOwnFirst": "<security>Turn on your own two-factor authentication</security> first.",
+    "requireTitle": "Require two-factor authentication?",
+    "requireBody_zero": "Every active member already has two-factor authentication.",
+    "requireBody_one": "{{count}} member does not have two-factor authentication. They must set it up before they can continue.",
+    "requireBody_other": "{{count}} members do not have two-factor authentication. They must set it up before they can continue.",
+    "requireConfirm": "Require"
   },
   "apiKeys": {
     "title": "API keys",
