@@ -130,6 +130,7 @@ type result struct {
 	Data   map[string]json.RawMessage `json:"data"`
 	Errors []gqlErr                   `json:"errors"`
 	raw    string
+	header http.Header
 }
 
 // client is a browser-like client (cookie jar) or an API client (fixed Authorization).
@@ -153,7 +154,18 @@ func (s server) apiClient(t *testing.T, key string) *client {
 
 func (c *client) do(query string, vars map[string]any) result {
 	c.t.Helper()
-	body, _ := json.Marshal(map[string]any{"query": query, "variables": vars})
+	return c.send(map[string]any{"query": query, "variables": vars})
+}
+
+// doNamed runs the operation called name of a document with several.
+func (c *client) doNamed(query, name string) result {
+	c.t.Helper()
+	return c.send(map[string]any{"query": query, "operationName": name})
+}
+
+func (c *client) send(request map[string]any) result {
+	c.t.Helper()
+	body, _ := json.Marshal(request)
 	req, _ := http.NewRequest("POST", c.s.url, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if c.auth != "" {
@@ -173,6 +185,7 @@ func (c *client) do(query string, vars map[string]any) result {
 		c.t.Fatalf("decode %s: %v", raw, err)
 	}
 	r.raw = string(raw)
+	r.header = resp.Header
 	return r
 }
 
@@ -242,9 +255,9 @@ func TestSetupLoginViewerFlow(t *testing.T) {
 	if r := b.do(`{ viewer { id } }`, nil); r.code() != "AUTHENTICATION_ERROR" {
 		t.Fatalf("viewer after logout: %s", r.raw)
 	}
-	r := b.do(`mutation($e: String!, $p: String!) { login(email: $e, password: $p) { name } }`,
+	r := b.do(`mutation($e: String!, $p: String!) { login(email: $e, password: $p) { user { name } } }`,
 		map[string]any{"e": "owner@example.com", "p": "owner-password"})
-	if r.str(t, "login", "name") != "Olga" {
+	if r.str(t, "login", "user.name") != "Olga" {
 		t.Fatalf("login: %s", r.raw)
 	}
 	if r := b.do(`{ viewer { name } }`, nil); r.str(t, "viewer", "name") != "Olga" {
@@ -253,7 +266,7 @@ func TestSetupLoginViewerFlow(t *testing.T) {
 }
 
 func TestLoginLimitBehindTrustedProxy(t *testing.T) {
-	const login = `mutation($e: String!, $p: String!) { login(email: $e, password: $p) { name } }`
+	const login = `mutation($e: String!, $p: String!) { login(email: $e, password: $p) { user { name } } }`
 	attempt := func(b *client, ip, password string) result {
 		b.forwardedFor = ip
 		return b.do(login, map[string]any{"e": "owner@example.com", "p": password})
@@ -271,7 +284,7 @@ func TestLoginLimitBehindTrustedProxy(t *testing.T) {
 
 	t.Run("trusted proxy", func(t *testing.T) {
 		s := newServerTrusting(t, netip.MustParsePrefix("127.0.0.0/8"))
-		if r := run(t, s); r.str(t, "login", "name") != "Olga" {
+		if r := run(t, s); r.str(t, "login", "user.name") != "Olga" {
 			t.Fatalf("login from a second client address: %s", r.raw)
 		}
 	})
@@ -425,8 +438,8 @@ func TestResetPasswordSetsCookie(t *testing.T) {
 	if r := anon.do(valid, map[string]any{"t": "bogus"}); len(r.Errors) > 0 || string(r.Data["passwordReset"]) != "false" {
 		t.Fatalf("passwordReset of a bogus token: %s", r.raw)
 	}
-	const reset = `mutation($t: String!, $p: String!) { resetPassword(token: $t, password: $p) { email } }`
-	if r := anon.do(reset, map[string]any{"t": token, "p": "new-owner-password"}); r.str(t, "resetPassword", "email") != "owner@example.com" {
+	const reset = `mutation($t: String!, $p: String!) { resetPassword(token: $t, password: $p) { user { email } } }`
+	if r := anon.do(reset, map[string]any{"t": token, "p": "new-owner-password"}); r.str(t, "resetPassword", "user.email") != "owner@example.com" {
 		t.Fatalf("resetPassword: %s", r.raw)
 	}
 	if r := anon.do(`{ viewer { email } }`, nil); r.str(t, "viewer", "email") != "owner@example.com" {
@@ -488,11 +501,11 @@ func TestApiKeyFlow(t *testing.T) {
 func TestValidationError(t *testing.T) {
 	s := newServer(t)
 	ownerBrowser(t, s)
-	r := s.browser(t).do(`mutation { login(email: "", password: "x") { id } }`, nil)
+	r := s.browser(t).do(`mutation { login(email: "", password: "x") { user { id } } }`, nil)
 	if r.code() != "INVALID_INPUT" || r.field() != "email" {
 		t.Fatalf("got %s", r.raw)
 	}
-	r = s.browser(t).do(`mutation { login(email: "owner@example.com", password: "nope-nope") { id } }`, nil)
+	r = s.browser(t).do(`mutation { login(email: "owner@example.com", password: "nope-nope") { user { id } } }`, nil)
 	if r.code() != "AUTHENTICATION_ERROR" || r.Errors[0].Message != "Invalid email or password" {
 		t.Fatalf("wrong password: %s", r.raw)
 	}
@@ -502,7 +515,7 @@ func TestInternalErrorHidden(t *testing.T) {
 	s := newServer(t)
 	b := ownerBrowser(t, s)
 	s.pool.Close()
-	r := b.do(`mutation { login(email: "owner@example.com", password: "owner-password") { id } }`, nil)
+	r := b.do(`mutation { login(email: "owner@example.com", password: "owner-password") { user { id } } }`, nil)
 	if r.code() != "INTERNAL_ERROR" || r.Errors[0].Message != "Internal error" {
 		t.Fatalf("got %s", r.raw)
 	}
@@ -518,7 +531,7 @@ func TestComplexityLimit(t *testing.T) {
 	var sb strings.Builder
 	sb.WriteString("mutation {")
 	for i := range 25 {
-		fmt.Fprintf(&sb, ` a%d: login(email: "owner@example.com", password: "guess-%d") { id }`, i, i)
+		fmt.Fprintf(&sb, ` a%d: login(email: "owner@example.com", password: "guess-%d") { user { id } }`, i, i)
 	}
 	sb.WriteString(" }")
 	r := s.browser(t).do(sb.String(), nil)

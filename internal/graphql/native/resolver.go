@@ -80,7 +80,7 @@ func roleOut(r account.Role) Role { return Role(strings.ToUpper(string(r))) }
 func roleIn(r Role) account.Role  { return account.Role(strings.ToLower(string(r))) }
 
 func userOut(u account.User) *User {
-	return &User{ID: u.ID.String(), Name: u.Name, Email: u.Email, Role: roleOut(u.Role), Disabled: u.Disabled, CreatedAt: u.CreatedAt}
+	return &User{ID: u.ID.String(), Name: u.Name, Email: u.Email, Role: roleOut(u.Role), Disabled: u.Disabled, CreatedAt: u.CreatedAt, TwoFactorEnabled: &u.TwoFactorEnabled}
 }
 
 func inviteOut(i account.Invite) *Invite {

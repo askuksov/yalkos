@@ -1,6 +1,8 @@
 package native
 
 import (
+	"maps"
+	"slices"
 	"testing"
 	"time"
 )
@@ -18,3 +20,7 @@ func SetAfterInboxPage(t testing.TB, f func()) {
 	afterInboxPage = f
 	t.Cleanup(func() { afterInboxPage = nil })
 }
+
+// GatedAllowed lists the root fields open to a session that has to set up
+// two-factor authentication.
+func GatedAllowed() []string { return slices.Sorted(maps.Keys(gatedAllowed)) }

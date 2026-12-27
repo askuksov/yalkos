@@ -20,7 +20,7 @@ export const SetupMutation = graphql(`
 
 export const LoginMutation = graphql(`
   mutation Login($email: String!, $password: String!) {
-    login(email: $email, password: $password) { id }
+    login(email: $email, password: $password) { user { id } twoFactorChallenge }
   }
 `)
 
@@ -56,7 +56,7 @@ export const PasswordResetQuery = graphql(`
 
 export const ResetPasswordMutation = graphql(`
   mutation ResetPassword($token: String!, $password: String!) {
-    resetPassword(token: $token, password: $password) { id }
+    resetPassword(token: $token, password: $password) { user { id } twoFactorChallenge }
   }
 `)
 

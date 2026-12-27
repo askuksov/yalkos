@@ -15,6 +15,37 @@ type User {
   role: Role!
   disabled: Boolean!
   createdAt: Time!
+  "Null unless the viewer is this user, the Owner or an admin."
+  twoFactorEnabled: Boolean
+}
+
+"Either user (signed in) or twoFactorChallenge (send a code with verifyTwoFactor)."
+type SignInResult {
+  user: User
+  twoFactorChallenge: String
+}
+
+type VerifyTwoFactorResult {
+  user: User!
+  "Set only when a recovery code was used."
+  recoveryCodesLeft: Int
+}
+
+type TwoFactorStatus {
+  "True when the server can use two-factor authentication."
+  available: Boolean!
+  enabled: Boolean!
+  "Required by the workspace."
+  required: Boolean!
+  "Required and not yet on."
+  setupRequired: Boolean!
+  recoveryCodesLeft: Int!
+}
+
+"What an authenticator app needs: the URI for a QR code, or the secret for typing it in."
+type TwoFactorSetup {
+  secret: String!
+  otpauthUri: String!
 }
 
 "How the invite email went. A message waiting for a retry is PENDING."
@@ -119,6 +150,8 @@ type Query {
   apiKeys: [ApiKey!]!
   "Owner or admin: the email configuration."
   emailSettings: EmailSettings!
+  "The two-factor state of the current user."
+  twoFactorStatus: TwoFactorStatus!
 }
 
 input SetupInput {
@@ -138,14 +171,28 @@ input AcceptInviteInput {
 
 type Mutation {
   setup(input: SetupInput!): User!
-  login(email: String!, password: String!): User!
+  "Public: signs in, or returns a challenge when the user has two-factor authentication on."
+  login(email: String!, password: String!): SignInResult!
+  "Public: finishes a sign-in with a code of the authenticator or a recovery code."
+  verifyTwoFactor(challenge: String!, code: String!): VerifyTwoFactorResult!
+  "Stores a new pending secret; confirmTwoFactorSetup turns it on."
+  startTwoFactorSetup(password: String!): TwoFactorSetup!
+  "Like startTwoFactorSetup while two-factor authentication is on; the current authenticator works until confirmation."
+  replaceAuthenticator(password: String!, code: String!): TwoFactorSetup!
+  "Turns the pending secret on, ends the other sessions and returns recovery codes, shown only once."
+  confirmTwoFactorSetup(code: String!): [String!]!
+  "Replaces the recovery codes."
+  regenerateRecoveryCodes(code: String!): [String!]!
+  disableTwoFactor(password: String!, code: String!): Boolean!
+  "Owner only: makes two-factor authentication mandatory, or optional again."
+  setTwoFactorRequired(required: Boolean!): TwoFactorStatus!
   logout: Boolean!
   changePassword(current: String!, next: String!): Boolean!
   acceptInvite(input: AcceptInviteInput!): User!
   "Public: emails a password reset link when the address belongs to an active account. The answer is the same either way."
   requestPasswordReset(email: String!): Boolean!
-  "Public: sets a new password with a reset link, ends the user's other sessions and signs in."
-  resetPassword(token: String!, password: String!): User!
+  "Public: sets a new password with a reset link, ends the user's other sessions and signs in (see login)."
+  resetPassword(token: String!, password: String!): SignInResult!
   "With email, the invite remembers the address and, when email is set up, sends the link to it."
   createInvite(role: Role!, expiresInDays: Int = 7, email: String): CreatedInvite!
   revokeInvite(id: ID!): Boolean!

@@ -36,6 +36,12 @@ func Unauthenticated(ctx context.Context) *gqlerror.Error {
 	return newErr(ctx, "Authentication required", "AUTHENTICATION_ERROR", "authentication error", true)
 }
 
+// TwoFactorRequired is returned when a session that has to set up two-factor
+// authentication asks for anything else.
+func TwoFactorRequired(ctx context.Context) *gqlerror.Error {
+	return newErr(ctx, "Set up two-factor authentication to continue.", "TWO_FACTOR_REQUIRED", "forbidden", true)
+}
+
 // From maps a domain error to a GraphQL error. Unknown errors become
 // INTERNAL_ERROR with a generic message.
 func From(ctx context.Context, err error) *gqlerror.Error {
@@ -79,6 +85,18 @@ func From(ctx context.Context, err error) *gqlerror.Error {
 		return newErr(ctx, "This invite link is invalid or has expired.", "INVITE_INVALID", "invalid input", true)
 	case errors.Is(err, account.ErrResetInvalid):
 		return newErr(ctx, "This password reset link is invalid or has expired.", "RESET_LINK_INVALID", "invalid input", true)
+	case errors.Is(err, account.ErrChallengeInvalid):
+		return newErr(ctx, "This sign-in has expired. Sign in again.", "SIGN_IN_EXPIRED", "authentication error", true)
+	case errors.Is(err, account.ErrTwoFactorUnavailable):
+		return newErr(ctx, "Two-factor authentication is not available on this server.", "TWO_FACTOR_UNAVAILABLE", "invalid input", true)
+	case errors.Is(err, account.ErrTwoFactorEnabled):
+		return newErr(ctx, "Two-factor authentication is already on.", "CONFLICT", "invalid input", true)
+	case errors.Is(err, account.ErrTwoFactorOff):
+		return newErr(ctx, "Two-factor authentication is not on and no setup is pending.", "CONFLICT", "invalid input", true)
+	case errors.Is(err, account.ErrTwoFactorEnforced):
+		return newErr(ctx, "Two-factor authentication is required in this workspace and cannot be turned off.", "FORBIDDEN", "forbidden", true)
+	case errors.Is(err, account.ErrOwnerNeedsTwoFactor):
+		return newErr(ctx, "Turn on two-factor authentication for your own account first.", "FORBIDDEN", "forbidden", true)
 	case errors.Is(err, notification.ErrTelegramOff):
 		return newErr(ctx, "Telegram is not configured on this server.", "TELEGRAM_NOT_CONFIGURED", "invalid input", true)
 	case errors.Is(err, account.ErrEmailOff), errors.Is(err, email.ErrOff):
