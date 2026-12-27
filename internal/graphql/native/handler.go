@@ -65,6 +65,7 @@ func NewHandler(d Deps) http.Handler {
 	// batched logins are rejected before any resolver runs.
 	srv.Use(extension.FixedComplexityLimit(maxComplexity))
 	srv.Use(rootFieldLimit{})
+	srv.Use(twoFactorGate{})
 	srv.SetErrorPresenter(gqlerr.Presenter(func(_ context.Context, err error) {
 		logger.Error("graphql internal error", slog.String("api", "native"), slog.String("error", err.Error()))
 	}))

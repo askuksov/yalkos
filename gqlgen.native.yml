@@ -21,6 +21,10 @@ omit_slice_element_pointers: true
 nullable_input_omittable: true
 
 models:
+  User:
+    fields:
+      twoFactorEnabled:
+        resolver: true
   Date:
     model: github.com/askuksov/yalkos/internal/graphql/native.Date
   Project:

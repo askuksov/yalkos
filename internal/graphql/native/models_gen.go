@@ -437,6 +437,12 @@ type SetupStatus struct {
 	EmailEnabled bool `json:"emailEnabled"`
 }
 
+// Either user (signed in) or twoFactorChallenge (send a code with verifyTwoFactor).
+type SignInResult struct {
+	User               *User   `json:"user,omitempty"`
+	TwoFactorChallenge *string `json:"twoFactorChallenge,omitempty"`
+}
+
 type StateTypeComparator struct {
 	Eq  graphql.Omittable[*StateType]  `json:"eq,omitempty"`
 	In  graphql.Omittable[[]StateType] `json:"in,omitempty"`
@@ -468,6 +474,23 @@ type TimelineConnection struct {
 type TimelineEdge struct {
 	Node   TimelineItem `json:"node"`
 	Cursor string       `json:"cursor"`
+}
+
+// What an authenticator app needs: the URI for a QR code, or the secret for typing it in.
+type TwoFactorSetup struct {
+	Secret     string `json:"secret"`
+	OtpauthURI string `json:"otpauthUri"`
+}
+
+type TwoFactorStatus struct {
+	// True when the server can use two-factor authentication.
+	Available bool `json:"available"`
+	Enabled   bool `json:"enabled"`
+	// Required by the workspace.
+	Required bool `json:"required"`
+	// Required and not yet on.
+	SetupRequired     bool `json:"setupRequired"`
+	RecoveryCodesLeft int  `json:"recoveryCodesLeft"`
 }
 
 // in: one of these types; null: true for issues without a type.
@@ -554,6 +577,8 @@ type User struct {
 	Role      Role      `json:"role"`
 	Disabled  bool      `json:"disabled"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Null unless the viewer is this user, the Owner or an admin.
+	TwoFactorEnabled *bool `json:"twoFactorEnabled,omitempty"`
 }
 
 // isMe: true means assigned to the viewer, false means not assigned to the viewer.
@@ -564,6 +589,12 @@ type UserComparator struct {
 	Nin  graphql.Omittable[[]string] `json:"nin,omitempty"`
 	Null graphql.Omittable[*bool]    `json:"null,omitempty"`
 	IsMe graphql.Omittable[*bool]    `json:"isMe,omitempty"`
+}
+
+type VerifyTwoFactorResult struct {
+	User *User `json:"user"`
+	// Set only when a recovery code was used.
+	RecoveryCodesLeft *int `json:"recoveryCodesLeft,omitempty"`
 }
 
 // How the invite email went. A message waiting for a retry is PENDING.

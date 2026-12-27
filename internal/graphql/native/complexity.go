@@ -125,6 +125,12 @@ func complexity() ComplexityRoot {
 	c.Project.Members = func(child int) int { return listCost(child, memberWeight) }
 	c.State.Project = func(child int) int { return listCost(child, backEdgeCost) }
 	c.Mutation.Login = func(child int, _, _ string) int { return authCost + child }
+	c.Mutation.VerifyTwoFactor = func(child int, _, _ string) int { return authCost + child }
+	c.Mutation.StartTwoFactorSetup = func(child int, _ string) int { return authCost + child }
+	c.Mutation.ReplaceAuthenticator = func(child int, _, _ string) int { return authCost + child }
+	c.Mutation.ConfirmTwoFactorSetup = func(child int, _ string) int { return authCost + child }
+	c.Mutation.RegenerateRecoveryCodes = func(child int, _ string) int { return authCost + child }
+	c.Mutation.DisableTwoFactor = func(child int, _, _ string) int { return authCost + child }
 	c.Mutation.Setup = func(child int, _ SetupInput) int { return authCost + child }
 	c.Mutation.AcceptInvite = func(child int, _ AcceptInviteInput) int { return authCost + child }
 	c.Mutation.ChangePassword = func(child int, _, _ string) int { return authCost + child }
@@ -157,21 +163,26 @@ func (rootFieldLimit) MutateOperationContext(_ context.Context, oc *graphql.Oper
 	return nil
 }
 
-// countFields counts fields of one selection level, expanding fragments
-// (validation has already rejected fragment cycles).
+// countFields counts fields of one selection level, expanding fragments.
 func countFields(set ast.SelectionSet, frags ast.FragmentDefinitionList) int {
 	n := 0
+	eachField(set, frags, func(*ast.Field) { n++ })
+	return n
+}
+
+// eachField calls f for every field of one selection level, expanding fragments
+// (validation has already rejected fragment cycles).
+func eachField(set ast.SelectionSet, frags ast.FragmentDefinitionList, f func(*ast.Field)) {
 	for _, sel := range set {
 		switch s := sel.(type) {
 		case *ast.Field:
-			n++
+			f(s)
 		case *ast.InlineFragment:
-			n += countFields(s.SelectionSet, frags)
+			eachField(s.SelectionSet, frags, f)
 		case *ast.FragmentSpread:
 			if def := frags.ForName(s.Name); def != nil {
-				n += countFields(def.SelectionSet, frags)
+				eachField(def.SelectionSet, frags, f)
 			}
 		}
 	}
-	return n
 }

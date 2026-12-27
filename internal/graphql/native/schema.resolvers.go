@@ -27,13 +27,91 @@ func (r *mutationResolver) Setup(ctx context.Context, input SetupInput) (*User, 
 }
 
 // Login is the resolver for the login field.
-func (r *mutationResolver) Login(ctx context.Context, email string, password string) (*User, error) {
+func (r *mutationResolver) Login(ctx context.Context, email string, password string) (*SignInResult, error) {
 	u, token, err := r.Accounts.Login(ctx, email, password, authn.ClientIP(ctx))
+	return signIn(ctx, u, token, err)
+}
+
+// VerifyTwoFactor is the resolver for the verifyTwoFactor field.
+func (r *mutationResolver) VerifyTwoFactor(ctx context.Context, challenge string, code string) (*VerifyTwoFactorResult, error) {
+	res, err := r.Accounts.VerifyTwoFactor(ctx, challenge, code, authn.ClientIP(ctx))
 	if err != nil {
 		return nil, err
 	}
-	authn.SetSessionCookie(ctx, token)
-	return userOut(u), nil
+	authn.SetSessionCookie(ctx, res.Session)
+	return &VerifyTwoFactorResult{User: userOut(res.User), RecoveryCodesLeft: res.RecoveryCodesLeft}, nil
+}
+
+// StartTwoFactorSetup is the resolver for the startTwoFactorSetup field.
+func (r *mutationResolver) StartTwoFactorSetup(ctx context.Context, password string) (*TwoFactorSetup, error) {
+	a, err := sessionActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	setup, err := r.Accounts.StartTwoFactorSetup(ctx, a.User.ID, password)
+	if err != nil {
+		return nil, passwordError(err)
+	}
+	return twoFactorSetupOut(setup), nil
+}
+
+// ReplaceAuthenticator is the resolver for the replaceAuthenticator field.
+func (r *mutationResolver) ReplaceAuthenticator(ctx context.Context, password string, code string) (*TwoFactorSetup, error) {
+	a, err := sessionActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	setup, err := r.Accounts.ReplaceAuthenticator(ctx, a.User.ID, password, code)
+	if err != nil {
+		return nil, passwordError(err)
+	}
+	return twoFactorSetupOut(setup), nil
+}
+
+// ConfirmTwoFactorSetup is the resolver for the confirmTwoFactorSetup field.
+func (r *mutationResolver) ConfirmTwoFactorSetup(ctx context.Context, code string) ([]string, error) {
+	a, err := sessionActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.Accounts.ConfirmTwoFactorSetup(ctx, a.User.ID, code, a.SessionToken)
+}
+
+// RegenerateRecoveryCodes is the resolver for the regenerateRecoveryCodes field.
+func (r *mutationResolver) RegenerateRecoveryCodes(ctx context.Context, code string) ([]string, error) {
+	a, err := sessionActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return r.Accounts.RegenerateRecoveryCodes(ctx, a.User.ID, code)
+}
+
+// DisableTwoFactor is the resolver for the disableTwoFactor field.
+func (r *mutationResolver) DisableTwoFactor(ctx context.Context, password string, code string) (bool, error) {
+	a, err := sessionActor(ctx)
+	if err != nil {
+		return false, err
+	}
+	if err := r.Accounts.DisableTwoFactor(ctx, a.User.ID, password, code); err != nil {
+		return false, passwordError(err)
+	}
+	return true, nil
+}
+
+// SetTwoFactorRequired is the resolver for the setTwoFactorRequired field.
+func (r *mutationResolver) SetTwoFactorRequired(ctx context.Context, required bool) (*TwoFactorStatus, error) {
+	a, err := sessionActor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.Accounts.SetTwoFactorRequired(ctx, a.User, required); err != nil {
+		return nil, err
+	}
+	st, err := r.Accounts.TwoFactorStatus(ctx, a.User.ID)
+	if err != nil {
+		return nil, err
+	}
+	return twoFactorStatusOut(st), nil
 }
 
 // Logout is the resolver for the logout field.
@@ -78,13 +156,9 @@ func (r *mutationResolver) RequestPasswordReset(ctx context.Context, email strin
 }
 
 // ResetPassword is the resolver for the resetPassword field.
-func (r *mutationResolver) ResetPassword(ctx context.Context, token string, password string) (*User, error) {
+func (r *mutationResolver) ResetPassword(ctx context.Context, token string, password string) (*SignInResult, error) {
 	u, session, err := r.Accounts.ResetPasswordWithToken(ctx, token, password)
-	if err != nil {
-		return nil, err
-	}
-	authn.SetSessionCookie(ctx, session)
-	return userOut(u), nil
+	return signIn(ctx, u, session, err)
 }
 
 // CreateInvite is the resolver for the createInvite field.
@@ -305,13 +379,39 @@ func (r *queryResolver) EmailSettings(ctx context.Context) (*EmailSettings, erro
 	return emailSettingsOut(r.Email.Settings()), nil
 }
 
+// TwoFactorStatus is the resolver for the twoFactorStatus field.
+func (r *queryResolver) TwoFactorStatus(ctx context.Context) (*TwoFactorStatus, error) {
+	a, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, err := r.Accounts.TwoFactorStatus(ctx, a.User.ID)
+	if err != nil {
+		return nil, err
+	}
+	return twoFactorStatusOut(st), nil
+}
+
+// TwoFactorEnabled is the resolver for the twoFactorEnabled field.
+func (r *userResolver) TwoFactorEnabled(ctx context.Context, obj *User) (*bool, error) {
+	a, ok := authn.ActorFrom(ctx)
+	if !ok || (a.User.ID.String() != obj.ID && a.User.Role != account.RoleOwner && a.User.Role != account.RoleAdmin) {
+		return nil, nil
+	}
+	return obj.TwoFactorEnabled, nil
+}
+
 // Mutation returns MutationResolver implementation.
 func (r *Resolver) Mutation() MutationResolver { return &mutationResolver{r} }
 
 // Query returns QueryResolver implementation.
 func (r *Resolver) Query() QueryResolver { return &queryResolver{r} }
 
+// User returns UserResolver implementation.
+func (r *Resolver) User() UserResolver { return &userResolver{r} }
+
 type (
 	mutationResolver struct{ *Resolver }
 	queryResolver    struct{ *Resolver }
+	userResolver     struct{ *Resolver }
 )
