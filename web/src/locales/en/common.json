@@ -71,7 +71,8 @@
     "logOut": "Log out",
     "projectSettingsTitle": "{{name}} settings",
     "labels": "Labels",
-    "projectMilestones": "Milestones"
+    "projectMilestones": "Milestones",
+    "security": "Security"
   },
   "notFound": {
     "page": "Page not found",

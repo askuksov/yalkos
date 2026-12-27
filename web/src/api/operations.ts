@@ -9,6 +9,7 @@ export const SetupStatusQuery = graphql(`
 export const ViewerQuery = graphql(`
   query Viewer {
     viewer { id name email role }
+    twoFactorStatus { setupRequired }
   }
 `)
 
@@ -322,5 +323,41 @@ export const TelegramQuery = graphql(`
 export const CreateTelegramLinkMutation = graphql(`
   mutation CreateTelegramLink {
     createTelegramLink
+  }
+`)
+
+export const TwoFactorStatusQuery = graphql(`
+  query TwoFactorStatus {
+    twoFactorStatus { available enabled required recoveryCodesLeft }
+  }
+`)
+
+export const StartTwoFactorSetupMutation = graphql(`
+  mutation StartTwoFactorSetup($password: String!) {
+    startTwoFactorSetup(password: $password) { secret otpauthUri }
+  }
+`)
+
+export const ReplaceAuthenticatorMutation = graphql(`
+  mutation ReplaceAuthenticator($password: String!, $code: String!) {
+    replaceAuthenticator(password: $password, code: $code) { secret otpauthUri }
+  }
+`)
+
+export const ConfirmTwoFactorSetupMutation = graphql(`
+  mutation ConfirmTwoFactorSetup($code: String!) {
+    confirmTwoFactorSetup(code: $code)
+  }
+`)
+
+export const RegenerateRecoveryCodesMutation = graphql(`
+  mutation RegenerateRecoveryCodes($code: String!) {
+    regenerateRecoveryCodes(code: $code)
+  }
+`)
+
+export const DisableTwoFactorMutation = graphql(`
+  mutation DisableTwoFactor($password: String!, $code: String!) {
+    disableTwoFactor(password: $password, code: $code)
   }
 `)

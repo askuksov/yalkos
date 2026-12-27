@@ -1,13 +1,10 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bell, Cable, ChevronDown, ChevronRight, CircleUser, Compass, Inbox, KeyRound, LogOut, Mail, Plus, Search, Tags, Users, Webhook } from 'lucide-react'
+import { Bell, Cable, ChevronDown, ChevronRight, CircleUser, Compass, Inbox, KeyRound, LogOut, Mail, Plus, Search, ShieldCheck, Tags, Users, Webhook } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { NavLink, useLocation, useNavigate } from 'react-router'
+import { NavLink, useLocation } from 'react-router'
 
-import { request } from '../api/client'
 import { useIsAdmin, useProjects, useViewer } from '../api/hooks'
-import { LogoutMutation } from '../api/operations'
-import { startSession } from '../auth/session'
+import { useLogout } from '../auth/useLogout'
 import { usePalette } from '../features/command/palette'
 import { useInboxCount } from '../features/inbox/inbox'
 import { useCreateIssue } from '../features/issues/createIssue'
@@ -119,6 +116,10 @@ export function Sidebar() {
           <Bell size={15} aria-hidden />
           <span className={s.navLabel}>{t('notifications:nav.settings')}</span>
         </NavLink>
+        <NavLink to="/settings/security" className={s.navLink}>
+          <ShieldCheck size={15} aria-hidden />
+          <span className={s.navLabel}>{t('nav.security')}</span>
+        </NavLink>
         <NavLink to="/settings/api-keys" className={s.navLink}>
           <KeyRound size={15} aria-hidden />
           <span className={s.navLabel}>{t('nav.apiKeys')}</span>
@@ -155,18 +156,9 @@ export function Sidebar() {
 function UserMenu() {
   const { t } = useTranslation()
   const viewer = useViewer().data
-  const qc = useQueryClient()
-  const navigate = useNavigate()
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const [open, setOpen] = useState(false)
-  const logout = useMutation({
-    mutationFn: () => request(LogoutMutation),
-    onSuccess: () => {
-      startSession()
-      qc.clear()
-      navigate('/login', { replace: true })
-    },
-  })
+  const logout = useLogout()
   if (!viewer) return null
   return (
     <>
