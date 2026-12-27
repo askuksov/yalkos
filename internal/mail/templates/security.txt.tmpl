@@ -1,0 +1,9 @@
+{{define "subject"}}{{.subject}}{{end}}
+{{define "content" -}}
+{{.body}}
+
+{{t "security.action" .}}
+{{.settingsURL}}
+
+{{t "security.notYou" .}}
+{{end}}

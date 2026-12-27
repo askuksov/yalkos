@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/askuksov/yalkos/internal/auth"
+	"github.com/askuksov/yalkos/internal/domain/kit"
 	"github.com/askuksov/yalkos/internal/store/q"
 )
 
@@ -55,7 +56,7 @@ func (s *Service) VerifyTwoFactor(ctx context.Context, challenge, code, ip strin
 	err = s.limitCodeFailures(pre.UserID, func() error {
 		// A wrong code is kept apart so that counting it is committed.
 		var wrong error
-		err := s.inTx(ctx, func(tx *q.Queries) error {
+		err := kit.InTxWith(ctx, s.pool, s.q, func(pgtx pgx.Tx, tx *q.Queries) error {
 			u, err := tx.LockUser(ctx, pre.UserID)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrChallengeInvalid
@@ -91,6 +92,9 @@ func (s *Service) VerifyTwoFactor(ctx context.Context, challenge, code, ip strin
 				}
 				left := int(n)
 				res.RecoveryCodesLeft = &left
+				if err := s.queueSecurityEmail(ctx, pgtx, tx, u, "recovery_sign_in", ip); err != nil {
+					return err
+				}
 			}
 			res.User = toUser(u)
 			res.Session, err = s.newSession(ctx, tx, u.ID)

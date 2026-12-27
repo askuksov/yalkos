@@ -8,6 +8,7 @@ import (
 	htmltemplate "html/template"
 	"io/fs"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	texttemplate "text/template"
@@ -26,6 +27,7 @@ const (
 	KindPasswordReset Kind = "password_reset"
 	KindTest          Kind = "test"
 	KindNotification  Kind = "notification"
+	KindSecurity      Kind = "security"
 )
 
 // InviteData fills the invite email.
@@ -68,6 +70,17 @@ type NotificationIssue struct {
 	Lines                  []string
 }
 
+// SecurityData fills the email about a change of a user's two-factor
+// settings, or a sign-in with a recovery code.
+type SecurityData struct {
+	// Event is one of securityEvents.
+	Event string
+	At    time.Time
+	// IP is the client address, shown for a sign-in.
+	IP                   string
+	SettingsURL, BaseURL string
+}
+
 const fallbackLang = "en"
 
 // Catalogs and templates are parsed once; a broken embedded file stops the
@@ -85,8 +98,8 @@ type kindTemplates struct {
 // Render fills the subject, text and HTML of the kind of email for the
 // recipient to, in language lang (English when lang has no catalog). data
 // must be the struct that belongs to the kind: InviteData, ResetData,
-// TestData or NotificationData; links, the instance URL and times are
-// required.
+// TestData, NotificationData or SecurityData; links, the instance URL and
+// times are required.
 func Render(kind Kind, lang, to string, data any) (Message, error) {
 	tmpl, ok := templates[kind]
 	if !ok {
@@ -128,11 +141,22 @@ const (
 	keyValidHours   = "password_reset.validHours"
 	keyValidMinutes = "password_reset.validMinutes"
 	keyMoreIssues   = "notification.moreIssues"
+	keyUnknownIP    = "security.unknownAddress"
 )
+
+// securityEvents are the events a security email can be about; each has a
+// "security.<event>.subject" and ".body" text.
+var securityEvents = []string{
+	"two_factor_on", "two_factor_off", "two_factor_reset",
+	"authenticator_replaced", "recovery_codes_new", "recovery_sign_in",
+}
 
 // codeKeys lists every catalog key that Go code selects.
 func codeKeys() []string {
-	keys := []string{keyValidOneHour, keyValidHours, keyValidMinutes}
+	keys := []string{keyValidOneHour, keyValidHours, keyValidMinutes, keyUnknownIP}
+	for _, e := range securityEvents {
+		keys = append(keys, "security."+e+".subject", "security."+e+".body")
+	}
 	for _, k := range roleKeys {
 		keys = append(keys, k)
 	}
@@ -257,6 +281,37 @@ func templateVars(kind Kind, lang string, data any) (map[string]any, error) {
 			}
 			vars["more"] = more
 		}
+	case KindSecurity:
+		d, ok := data.(SecurityData)
+		if !ok {
+			return nil, wrongData
+		}
+		if err := requireFields(kind,
+			field{"a known Event", slices.Contains(securityEvents, d.Event)},
+			field{"At", !d.At.IsZero()},
+			field{"SettingsURL", d.SettingsURL != ""},
+			field{"BaseURL", d.BaseURL != ""},
+		); err != nil {
+			return nil, err
+		}
+		vars["settingsURL"] = d.SettingsURL
+		vars["baseURL"] = d.BaseURL
+		vars["at"] = formatTime(d.At)
+		vars["ip"] = d.IP
+		if d.IP == "" {
+			unknown, err := translate(keyUnknownIP, vars)
+			if err != nil {
+				return nil, err
+			}
+			vars["ip"] = unknown
+		}
+		for _, part := range []string{"subject", "body"} {
+			text, err := translate("security."+d.Event+"."+part, vars)
+			if err != nil {
+				return nil, err
+			}
+			vars[part] = text
+		}
 	default:
 		return nil, fmt.Errorf("mail: unknown kind %q", kind)
 	}
@@ -356,7 +411,7 @@ func mustLoadCatalogs() map[string]map[string]string {
 func mustParseTemplates() map[Kind]kindTemplates {
 	funcs := map[string]any{"t": translate}
 	out := map[Kind]kindTemplates{}
-	for _, kind := range []Kind{KindInvite, KindPasswordReset, KindTest, KindNotification} {
+	for _, kind := range []Kind{KindInvite, KindPasswordReset, KindTest, KindNotification, KindSecurity} {
 		text := texttemplate.Must(texttemplate.New(string(kind)).
 			Option("missingkey=error").Funcs(funcs).
 			ParseFS(files, "templates/layout.txt.tmpl", "templates/"+string(kind)+".txt.tmpl"))

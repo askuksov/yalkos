@@ -381,6 +381,8 @@ func TestQueueRejectsMismatchedLink(t *testing.T) {
 		"reset with both":          {Kind: mail.KindPasswordReset, InviteID: &inv, PasswordResetID: &reset},
 		"notification with invite": {Kind: mail.KindNotification, InviteID: &inv},
 		"notification with reset":  {Kind: mail.KindNotification, PasswordResetID: &reset},
+		"security with invite":     {Kind: mail.KindSecurity, InviteID: &inv},
+		"security with reset":      {Kind: mail.KindSecurity, PasswordResetID: &reset},
 	} {
 		o.Message = message("ann@example.com")
 		err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
@@ -426,6 +428,24 @@ func TestQueueNotificationEmail(t *testing.T) {
 	if err != nil || !live.Live {
 		t.Fatalf("GetEmailForSend = %+v, %v; want live", live, err)
 	}
+	if err := e.worker.Work(context.Background(), job(id, 1, start)); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if r := e.mustGet(t, id); r.status != "sent" {
+		t.Fatalf("row = %+v", r)
+	}
+	if len(e.sender.sent) != 1 || e.sender.sent[0] != m {
+		t.Fatalf("sent = %+v, want %+v", e.sender.sent, m)
+	}
+}
+
+// A security email has no link either and is sent even to a person disabled
+// meanwhile: it tells what happened to their account.
+func TestQueueSecurityEmail(t *testing.T) {
+	e := newEnv(t, &fakeSender{})
+	m := message("ann@example.com")
+	e.exec(t, `UPDATE users SET email = 'ann@example.com', disabled = true WHERE id = $1`, e.owner)
+	id := e.queue(t, email.Outgoing{Kind: mail.KindSecurity, Message: m})
 	if err := e.worker.Work(context.Background(), job(id, 1, start)); err != nil {
 		t.Fatalf("Work: %v", err)
 	}

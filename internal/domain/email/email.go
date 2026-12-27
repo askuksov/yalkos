@@ -44,7 +44,8 @@ type Options struct {
 
 // Outgoing is a rendered message to queue and what its link points to: an
 // invite or a password reset. While the message waits, a revoked, used or
-// expired target cancels it. A notification email points to neither.
+// expired target cancels it. Notification and security emails point to
+// neither.
 type Outgoing struct {
 	Kind            mail.Kind
 	Message         mail.Message
@@ -118,7 +119,7 @@ func (s *Service) Queue(ctx context.Context, tx pgx.Tx, db *q.Queries, o Outgoin
 
 // check reports an outgoing message whose kind and link disagree: an invite
 // email points to an invite, a reset email to a password reset, a
-// notification email to nothing, and no other kind is stored.
+// notification or security email to nothing, and no other kind is stored.
 func (o Outgoing) check() error {
 	switch o.Kind {
 	case mail.KindInvite:
@@ -132,6 +133,10 @@ func (o Outgoing) check() error {
 	case mail.KindNotification:
 		if o.InviteID != nil || o.PasswordResetID != nil {
 			return errors.New("a notification email points to no invite and no reset")
+		}
+	case mail.KindSecurity:
+		if o.InviteID != nil || o.PasswordResetID != nil {
+			return errors.New("a security email points to no invite and no reset")
 		}
 	default:
 		return fmt.Errorf("email kind %q cannot be queued", o.Kind)

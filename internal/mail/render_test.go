@@ -45,6 +45,13 @@ var (
 		SettingsURL: "https://t.example/settings/notifications",
 		BaseURL:     "https://t.example",
 	}
+	securityData = ymail.SecurityData{
+		Event:       "recovery_sign_in",
+		At:          time.Date(2026, 12, 8, 11, 30, 0, 0, time.FixedZone("", 2*3600)),
+		IP:          "203.0.113.7",
+		SettingsURL: "https://t.example/settings/security",
+		BaseURL:     "https://t.example",
+	}
 )
 
 func render(t *testing.T, kind ymail.Kind, lang string, data any) ymail.Message {
@@ -178,6 +185,39 @@ func TestRenderNotification(t *testing.T) {
 	}
 }
 
+func TestRenderSecurity(t *testing.T) {
+	const warning = "If this was not you, change your password and contact the workspace owner."
+	subjects := map[string]string{}
+	for _, event := range []string{"two_factor_on", "two_factor_off", "two_factor_reset",
+		"authenticator_replaced", "recovery_codes_new", "recovery_sign_in"} {
+		d := securityData
+		d.Event = event
+		m := render(t, ymail.KindSecurity, "en", d)
+		if other, ok := subjects[m.Subject]; ok || m.Subject == "" {
+			t.Errorf("%s: subject %q is empty or that of %s", event, m.Subject, other)
+		}
+		subjects[m.Subject] = event
+		if !strings.Contains(m.Text, warning+"\n\nSent by Yalkos\n") || !strings.Contains(m.HTML, warning) {
+			t.Errorf("%s: does not end with the warning:\n%s", event, m.Text)
+		}
+		for _, s := range []string{m.Text, m.HTML} {
+			if !strings.Contains(s, d.SettingsURL) {
+				t.Errorf("%s: no settings link:\n%s", event, s)
+			}
+			signIn := strings.Contains(s, "2026-12-08 09:30 UTC") && strings.Contains(s, d.IP)
+			if signIn != (event == "recovery_sign_in") {
+				t.Errorf("%s: time and address shown = %v:\n%s", event, signIn, s)
+			}
+		}
+	}
+
+	d := securityData
+	d.IP = ""
+	if m := render(t, ymail.KindSecurity, "en", d); !strings.Contains(m.Text, "from an unknown address.") {
+		t.Errorf("sign-in without an address:\n%s", m.Text)
+	}
+}
+
 func TestRenderGolden(t *testing.T) {
 	for _, c := range []struct {
 		kind ymail.Kind
@@ -187,6 +227,7 @@ func TestRenderGolden(t *testing.T) {
 		{ymail.KindPasswordReset, resetData},
 		{ymail.KindTest, testData},
 		{ymail.KindNotification, notificationData},
+		{ymail.KindSecurity, securityData},
 	} {
 		m := render(t, c.kind, "en", c.data)
 		checkGolden(t, string(c.kind)+".txt.golden", "Subject: "+m.Subject+"\n\n"+m.Text)
@@ -207,6 +248,7 @@ func TestRenderRejectsBadData(t *testing.T) {
 	reset := func(f func(*ymail.ResetData)) ymail.ResetData { d := resetData; f(&d); return d }
 	test := func(f func(*ymail.TestData)) ymail.TestData { d := testData; f(&d); return d }
 	note := func(f func(*ymail.NotificationData)) ymail.NotificationData { d := notificationData; f(&d); return d }
+	sec := func(f func(*ymail.SecurityData)) ymail.SecurityData { d := securityData; f(&d); return d }
 	cases := []struct {
 		name string
 		kind ymail.Kind
@@ -230,6 +272,11 @@ func TestRenderRejectsBadData(t *testing.T) {
 		{"notification without InboxURL", ymail.KindNotification, note(func(d *ymail.NotificationData) { d.InboxURL = "" })},
 		{"notification without SettingsURL", ymail.KindNotification, note(func(d *ymail.NotificationData) { d.SettingsURL = "" })},
 		{"notification without BaseURL", ymail.KindNotification, note(func(d *ymail.NotificationData) { d.BaseURL = "" })},
+		{"security with test data", ymail.KindSecurity, testData},
+		{"security with unknown event", ymail.KindSecurity, sec(func(d *ymail.SecurityData) { d.Event = "notYou" })},
+		{"security without At", ymail.KindSecurity, sec(func(d *ymail.SecurityData) { d.At = time.Time{} })},
+		{"security without SettingsURL", ymail.KindSecurity, sec(func(d *ymail.SecurityData) { d.SettingsURL = "" })},
+		{"security without BaseURL", ymail.KindSecurity, sec(func(d *ymail.SecurityData) { d.BaseURL = "" })},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
