@@ -15,7 +15,7 @@ import type { TypedDocumentNode as DocumentNode } from '@graphql-typed-document-
  */
 type Documents = {
     "\n  query SetupStatus {\n    setupStatus { needed emailEnabled }\n  }\n": typeof types.SetupStatusDocument,
-    "\n  query Viewer {\n    viewer { id name email role }\n  }\n": typeof types.ViewerDocument,
+    "\n  query Viewer {\n    viewer { id name email role }\n    twoFactorStatus { setupRequired }\n  }\n": typeof types.ViewerDocument,
     "\n  mutation Setup($input: SetupInput!) {\n    setup(input: $input) { id }\n  }\n": typeof types.SetupDocument,
     "\n  mutation Login($email: String!, $password: String!) {\n    login(email: $email, password: $password) { user { id } twoFactorChallenge }\n  }\n": typeof types.LoginDocument,
     "\n  mutation VerifyTwoFactor($challenge: String!, $code: String!) {\n    verifyTwoFactor(challenge: $challenge, code: $code) { user { id } recoveryCodesLeft }\n  }\n": typeof types.VerifyTwoFactorDocument,
@@ -63,6 +63,12 @@ type Documents = {
     "\n  mutation TestNotificationChannel($id: ID!) {\n    testNotificationChannel(id: $id) { ok error }\n  }\n": typeof types.TestNotificationChannelDocument,
     "\n  query Telegram {\n    telegram { configured botUsername }\n  }\n": typeof types.TelegramDocument,
     "\n  mutation CreateTelegramLink {\n    createTelegramLink\n  }\n": typeof types.CreateTelegramLinkDocument,
+    "\n  query TwoFactorStatus {\n    twoFactorStatus { available enabled required recoveryCodesLeft }\n  }\n": typeof types.TwoFactorStatusDocument,
+    "\n  mutation StartTwoFactorSetup($password: String!) {\n    startTwoFactorSetup(password: $password) { secret otpauthUri }\n  }\n": typeof types.StartTwoFactorSetupDocument,
+    "\n  mutation ReplaceAuthenticator($password: String!, $code: String!) {\n    replaceAuthenticator(password: $password, code: $code) { secret otpauthUri }\n  }\n": typeof types.ReplaceAuthenticatorDocument,
+    "\n  mutation ConfirmTwoFactorSetup($code: String!) {\n    confirmTwoFactorSetup(code: $code)\n  }\n": typeof types.ConfirmTwoFactorSetupDocument,
+    "\n  mutation RegenerateRecoveryCodes($code: String!) {\n    regenerateRecoveryCodes(code: $code)\n  }\n": typeof types.RegenerateRecoveryCodesDocument,
+    "\n  mutation DisableTwoFactor($password: String!, $code: String!) {\n    disableTwoFactor(password: $password, code: $code)\n  }\n": typeof types.DisableTwoFactorDocument,
     "\n  query PaletteIssue($id: String!) {\n    issue(id: $id) { id identifier title project { id key } }\n  }\n": typeof types.PaletteIssueDocument,
     "\n  query PaletteSearch($filter: IssueFilter, $first: Int) {\n    issues(filter: $filter, first: $first, orderBy: { field: UPDATED_AT, direction: DESC }) {\n      nodes { id identifier title project { id key } state { name type color } }\n    }\n  }\n": typeof types.PaletteSearchDocument,
     "\n  query PaletteChildCount($id: String!) {\n    issue(id: $id) { id children(first: 1) { totalCount } milestone { id } }\n  }\n": typeof types.PaletteChildCountDocument,
@@ -127,7 +133,7 @@ type Documents = {
 };
 const documents: Documents = {
     "\n  query SetupStatus {\n    setupStatus { needed emailEnabled }\n  }\n": types.SetupStatusDocument,
-    "\n  query Viewer {\n    viewer { id name email role }\n  }\n": types.ViewerDocument,
+    "\n  query Viewer {\n    viewer { id name email role }\n    twoFactorStatus { setupRequired }\n  }\n": types.ViewerDocument,
     "\n  mutation Setup($input: SetupInput!) {\n    setup(input: $input) { id }\n  }\n": types.SetupDocument,
     "\n  mutation Login($email: String!, $password: String!) {\n    login(email: $email, password: $password) { user { id } twoFactorChallenge }\n  }\n": types.LoginDocument,
     "\n  mutation VerifyTwoFactor($challenge: String!, $code: String!) {\n    verifyTwoFactor(challenge: $challenge, code: $code) { user { id } recoveryCodesLeft }\n  }\n": types.VerifyTwoFactorDocument,
@@ -175,6 +181,12 @@ const documents: Documents = {
     "\n  mutation TestNotificationChannel($id: ID!) {\n    testNotificationChannel(id: $id) { ok error }\n  }\n": types.TestNotificationChannelDocument,
     "\n  query Telegram {\n    telegram { configured botUsername }\n  }\n": types.TelegramDocument,
     "\n  mutation CreateTelegramLink {\n    createTelegramLink\n  }\n": types.CreateTelegramLinkDocument,
+    "\n  query TwoFactorStatus {\n    twoFactorStatus { available enabled required recoveryCodesLeft }\n  }\n": types.TwoFactorStatusDocument,
+    "\n  mutation StartTwoFactorSetup($password: String!) {\n    startTwoFactorSetup(password: $password) { secret otpauthUri }\n  }\n": types.StartTwoFactorSetupDocument,
+    "\n  mutation ReplaceAuthenticator($password: String!, $code: String!) {\n    replaceAuthenticator(password: $password, code: $code) { secret otpauthUri }\n  }\n": types.ReplaceAuthenticatorDocument,
+    "\n  mutation ConfirmTwoFactorSetup($code: String!) {\n    confirmTwoFactorSetup(code: $code)\n  }\n": types.ConfirmTwoFactorSetupDocument,
+    "\n  mutation RegenerateRecoveryCodes($code: String!) {\n    regenerateRecoveryCodes(code: $code)\n  }\n": types.RegenerateRecoveryCodesDocument,
+    "\n  mutation DisableTwoFactor($password: String!, $code: String!) {\n    disableTwoFactor(password: $password, code: $code)\n  }\n": types.DisableTwoFactorDocument,
     "\n  query PaletteIssue($id: String!) {\n    issue(id: $id) { id identifier title project { id key } }\n  }\n": types.PaletteIssueDocument,
     "\n  query PaletteSearch($filter: IssueFilter, $first: Int) {\n    issues(filter: $filter, first: $first, orderBy: { field: UPDATED_AT, direction: DESC }) {\n      nodes { id identifier title project { id key } state { name type color } }\n    }\n  }\n": types.PaletteSearchDocument,
     "\n  query PaletteChildCount($id: String!) {\n    issue(id: $id) { id children(first: 1) { totalCount } milestone { id } }\n  }\n": types.PaletteChildCountDocument,
@@ -259,7 +271,7 @@ export function graphql(source: "\n  query SetupStatus {\n    setupStatus { need
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query Viewer {\n    viewer { id name email role }\n  }\n"): (typeof documents)["\n  query Viewer {\n    viewer { id name email role }\n  }\n"];
+export function graphql(source: "\n  query Viewer {\n    viewer { id name email role }\n    twoFactorStatus { setupRequired }\n  }\n"): (typeof documents)["\n  query Viewer {\n    viewer { id name email role }\n    twoFactorStatus { setupRequired }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
@@ -448,6 +460,30 @@ export function graphql(source: "\n  query Telegram {\n    telegram { configured
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation CreateTelegramLink {\n    createTelegramLink\n  }\n"): (typeof documents)["\n  mutation CreateTelegramLink {\n    createTelegramLink\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query TwoFactorStatus {\n    twoFactorStatus { available enabled required recoveryCodesLeft }\n  }\n"): (typeof documents)["\n  query TwoFactorStatus {\n    twoFactorStatus { available enabled required recoveryCodesLeft }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation StartTwoFactorSetup($password: String!) {\n    startTwoFactorSetup(password: $password) { secret otpauthUri }\n  }\n"): (typeof documents)["\n  mutation StartTwoFactorSetup($password: String!) {\n    startTwoFactorSetup(password: $password) { secret otpauthUri }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ReplaceAuthenticator($password: String!, $code: String!) {\n    replaceAuthenticator(password: $password, code: $code) { secret otpauthUri }\n  }\n"): (typeof documents)["\n  mutation ReplaceAuthenticator($password: String!, $code: String!) {\n    replaceAuthenticator(password: $password, code: $code) { secret otpauthUri }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ConfirmTwoFactorSetup($code: String!) {\n    confirmTwoFactorSetup(code: $code)\n  }\n"): (typeof documents)["\n  mutation ConfirmTwoFactorSetup($code: String!) {\n    confirmTwoFactorSetup(code: $code)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation RegenerateRecoveryCodes($code: String!) {\n    regenerateRecoveryCodes(code: $code)\n  }\n"): (typeof documents)["\n  mutation RegenerateRecoveryCodes($code: String!) {\n    regenerateRecoveryCodes(code: $code)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation DisableTwoFactor($password: String!, $code: String!) {\n    disableTwoFactor(password: $password, code: $code)\n  }\n"): (typeof documents)["\n  mutation DisableTwoFactor($password: String!, $code: String!) {\n    disableTwoFactor(password: $password, code: $code)\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

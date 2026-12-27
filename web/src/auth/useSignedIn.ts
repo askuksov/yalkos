@@ -1,10 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router'
 
+import { FEW_RECOVERY_CODES } from './recoveryCodes'
 import { startSession } from './session'
-
-/** With this many recovery codes or fewer left, sign-in leads to Security. */
-const FEW_RECOVERY_CODES = 3
 
 /**
  * Enters the app once a session is open. recoveryCodesLeft is set when a

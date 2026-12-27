@@ -21,7 +21,9 @@ import { ProjectIssuesPage } from '../pages/ProjectIssuesPage'
 import { ProjectsPage } from '../pages/ProjectsPage'
 import { ProjectSettingsPage } from '../pages/ProjectSettingsPage'
 import { ResetPasswordPage } from '../pages/ResetPasswordPage'
+import { SecurityPage } from '../pages/SecurityPage'
 import { SetupPage } from '../pages/SetupPage'
+import { TwoFactorRequiredPage } from '../pages/TwoFactorRequiredPage'
 import { WebhookPage } from '../pages/WebhookPage'
 import { WebhooksPage } from '../pages/WebhooksPage'
 import { AdminOnly } from './AdminOnly'
@@ -38,6 +40,15 @@ export const routes: RouteObject[] = [
       { path: '/forgot-password', element: <ForgotPasswordPage /> },
       { path: '/reset-password/:token', element: <ResetPasswordPage /> },
       { path: '/invite/:token', element: <InvitePage /> },
+      {
+        // Outside the shell: no sidebar and no live stream until setup is done.
+        path: '/two-factor-setup',
+        element: (
+          <RequireAuth>
+            <TwoFactorRequiredPage />
+          </RequireAuth>
+        ),
+      },
       {
         element: (
           <RequireAuth>
@@ -62,6 +73,7 @@ export const routes: RouteObject[] = [
           { path: 'projects', element: <ProjectsPage /> },
           { path: 'issue/:identifier', element: <IssuePage /> },
           { path: 'settings/members', element: <MembersPage /> },
+          { path: 'settings/security', element: <SecurityPage /> },
           { path: 'settings/api-keys', element: <ApiKeysPage /> },
           { path: 'settings/notifications', element: <NotificationSettingsPage /> },
           { path: 'settings/labels', element: <LabelsSettingsPage /> },

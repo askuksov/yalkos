@@ -17,7 +17,9 @@ const startedUnder = new WeakMap<object, number>()
  * Sends the user to /login when any query or mutation reports that the
  * session is gone (expired, revoked, signed out elsewhere). An auth error from
  * a mutation that started under an earlier session (before a new sign-in) is
- * ignored: it says nothing about the current session. Renders nothing.
+ * ignored: it says nothing about the current session. A refusal because
+ * two-factor authentication must be set up first reads the viewer again, so
+ * that RequireAuth leads to the setup page. Renders nothing.
  */
 export function SessionWatcher() {
   const qc = useQueryClient()
@@ -36,7 +38,12 @@ export function SessionWatcher() {
   useEffect(() => {
     if (isPublic(pathname)) return
     const onError = (err: unknown) => {
-      if (!(err instanceof GraphQLRequestError) || err.code !== 'AUTHENTICATION_ERROR') return
+      if (!(err instanceof GraphQLRequestError)) return
+      if (err.code === 'TWO_FACTOR_REQUIRED') {
+        void qc.refetchQueries({ queryKey: ['viewer'] }, { cancelRefetch: false })
+        return
+      }
+      if (err.code !== 'AUTHENTICATION_ERROR') return
       startSession()
       qc.clear()
       navigate('/login', { replace: true, state: { from: pathname + search } })

@@ -24,5 +24,9 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   // A failed background refetch keeps what is shown; only a first load can fail the app.
   if ((setup.error && !setup.data) || (viewer.error && !viewer.data)) return <p role="alert">{t('status.loadFailed')}</p>
   if (!viewer.data) return <p className="page">{t('status.loading')}</p>
+  // A session that still has to set up two-factor authentication can do nothing else.
+  if (viewer.data.twoFactorStatus?.setupRequired && location.pathname !== '/two-factor-setup') {
+    return <Navigate to="/two-factor-setup" replace />
+  }
   return children
 }
