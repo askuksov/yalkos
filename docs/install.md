@@ -255,7 +255,7 @@ An older image does not run on a database that a newer version has migrated: `/r
 
 ## Backup and restore
 
-A complete backup is two files: the database dump and an archive of the uploaded files (the `/data` volume). Take both together. Run in the directory with `docker-compose.yml` and `.env`:
+A complete backup is two files: the database dump and an archive of the uploaded files (the `/data` volume). Take both together. If you use [two-factor authentication](two-factor.md), also keep a copy of the [secret key](#secret-key), stored apart from these two. Run in the directory with `docker-compose.yml` and `.env`:
 
 ```sh
 docker compose exec -T db pg_dump -U yalkos yalkos > yalkos.sql.tmp &&
@@ -320,6 +320,7 @@ Settings go into `.env`, next to the compose file. The compose file passes them 
 | `YALKOS_SMTP_PASSWORD` | empty | Passed as `SMTP_PASSWORD` |
 | `YALKOS_SMTP_PASSWORD_FILE` | empty | Passed as `SMTP_PASSWORD_FILE` |
 | `YALKOS_SMTP_FROM` | empty | Passed as `SMTP_FROM` |
+| `YALKOS_SECRET_KEY_FILE` | empty (two-factor authentication unavailable) | Passed as `SECRET_KEY_FILE`, a path inside the container; see [Secret key](#secret-key) |
 | `YALKOS_TELEGRAM_BOT_TOKEN` | empty (bot off) | Passed as `TELEGRAM_BOT_TOKEN` |
 | `YALKOS_TELEGRAM_BOT_TOKEN_FILE` | empty | Passed as `TELEGRAM_BOT_TOKEN_FILE` |
 
@@ -346,10 +347,46 @@ The app reads these from its environment. In the compose setup `DATABASE_URL` an
 | `SMTP_PASSWORD` | empty | Password for the mail server; do not combine with `SMTP_PASSWORD_FILE` |
 | `SMTP_PASSWORD_FILE` | empty | Path of a file holding the password; one trailing newline is removed |
 | `SMTP_FROM` | none (required with `SMTP_HOST`) | Sender address, `yalkos@example.com` or `Yalkos <yalkos@example.com>` |
+| `SECRET_KEY_FILE` | empty | Path of a file holding the key that protects two-factor data: 32 random bytes, base64; one trailing newline is removed. Empty makes two-factor authentication unavailable; see [Secret key](#secret-key) |
 | `TELEGRAM_BOT_TOKEN` | empty | Token of the instance's Telegram bot. Empty turns the bot off; see [Telegram bot](#telegram-bot). Do not combine with `TELEGRAM_BOT_TOKEN_FILE` |
 | `TELEGRAM_BOT_TOKEN_FILE` | empty | Path of a file holding the token; one trailing newline is removed |
 
 An invalid value stops the app at start with a message naming the variable; read it with `docker compose logs app`.
+
+### Secret key
+
+[Two-factor authentication](two-factor.md) needs a secret key: without one nobody can turn it on, and the Owner cannot require it. Create the key once, in the directory with `docker-compose.yml` and `.env`:
+
+```sh
+openssl rand -base64 32 > secret.key
+chmod 600 secret.key
+sudo chown 65532:65532 secret.key
+```
+
+The last line lets the app, which runs as uid 65532, read the file: Compose mounts it with the owner and mode it has on the server.
+
+Mount the file with a compose `secrets:` entry. Put it into `docker-compose.override.yml` next to `docker-compose.yml`, which Compose reads by itself and an upgrade does not replace (if you already have such a file, add the entries to it):
+
+```yaml
+services:
+  app:
+    secrets:
+      - secret_key
+secrets:
+  secret_key:
+    file: ./secret.key
+```
+
+Then point the app at it and recreate the container:
+
+```sh
+echo "YALKOS_SECRET_KEY_FILE=/run/secrets/secret_key" >> .env
+docker compose up -d --wait
+```
+
+If your `docker-compose.yml` has no `SECRET_KEY_FILE` line, it is older than this setting: download the current one first, as in [Upgrade](#upgrade).
+
+Back the key up, separately from the database dumps: someone who has both a dump and the key can read the authenticator secrets. Do not create a new key over an existing one. Losing the key means every user's two-factor authentication must be [reset](two-factor.md#if-the-key-is-lost-or-wrong).
 
 ### Email
 
@@ -408,6 +445,17 @@ To connect, a person opens **Settings → Notifications** and presses **Connect 
   ```sh
   docker compose exec -T app /yalkos user set-password --email you@example.com <<< 'new-password'
   ```
+
+  This does not turn two-factor authentication off.
+
+- **Two-factor reset**. For someone who has lost both the authenticator and the recovery codes:
+
+  ```sh
+  docker compose run --rm app user reset-2fa --email you@example.com
+  ```
+
+  It also works while the server does not start. More in [Two-factor authentication](two-factor.md#reset-from-the-server).
+
 
 - **Import from Plane**: `yalkos import plane` is described in [the README](../README.md#import-from-plane).
 
