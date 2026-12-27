@@ -31,6 +31,9 @@ const signedOut = {
   },
 }
 const owner = { id: 'u1', name: 'Olga', email: 'o@example.com', role: 'OWNER' }
+const signedInResult = { user: { id: 'u1' }, twoFactorChallenge: null }
+const challenged = { user: null, twoFactorChallenge: 'ch1' }
+const wrongCode = () => new GraphQLRequestError('INVALID_INPUT', 'code is incorrect', { field: 'code', reason: 'mismatch' })
 // The shell around protected pages loads these.
 const shell = {
   Projects: () => ({ projects: { nodes: [] } }),
@@ -52,7 +55,7 @@ describe('LoginPage', () => {
       Login: (vars) => {
         expect(vars).toEqual({ email: 'o@example.com', password: 'owner-password' })
         loggedIn = true
-        return { login: { id: 'u1' } }
+        return { login: signedInResult }
       },
     })
     renderAt('/login')
@@ -163,7 +166,7 @@ describe('ResetPasswordPage', () => {
   })
 
   it('does not send passwords that do not match', async () => {
-    serve({ ...signedOut, PasswordReset: () => ({ passwordReset: true }), ResetPassword: () => ({ resetPassword: { id: 'u1' } }) })
+    serve({ ...signedOut, PasswordReset: () => ({ passwordReset: true }), ResetPassword: () => ({ resetPassword: signedInResult }) })
     renderAt('/reset-password/rst123')
     await userEvent.type(await screen.findByLabelText('New password'), 'new-password')
     await userEvent.type(screen.getByLabelText('Confirm password'), 'other-password')
@@ -218,7 +221,7 @@ describe('ResetPasswordPage', () => {
       ResetPassword: (vars) => {
         expect(vars).toEqual({ token: 'rst123', password: 'new-password' })
         done = true
-        return { resetPassword: { id: 'u1' } }
+        return { resetPassword: signedInResult }
       },
     })
     renderAt('/reset-password/rst123')
@@ -228,6 +231,140 @@ describe('ResetPasswordPage', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/my-issues$/))
     expect(await screen.findByRole('button', { name: /Olga/ })).toBeInTheDocument()
     expect(resetReads).toBe(1)
+  })
+})
+
+describe('two-factor sign-in', () => {
+  // A server that asks for a code and signs in once verify accepts it.
+  const serveTwoFactor = (verify: Handler) => {
+    let done = false
+    serve({
+      ...signedOut,
+      ...shell,
+      Viewer: () => {
+        if (!done) throw new GraphQLRequestError('AUTHENTICATION_ERROR', 'Authentication required')
+        return { viewer: owner }
+      },
+      Login: () => ({ login: challenged }),
+      PasswordReset: () => ({ passwordReset: true }),
+      ResetPassword: () => ({ resetPassword: challenged }),
+      VerifyTwoFactor: (vars) => {
+        const result = verify(vars)
+        done = true
+        return { verifyTwoFactor: result }
+      },
+    })
+  }
+  const verified = (recoveryCodesLeft: number | null = null) => ({ user: { id: 'u1' }, recoveryCodesLeft })
+  const signIn = async () => {
+    await userEvent.type(await screen.findByLabelText('Email'), 'o@example.com')
+    await userEvent.type(screen.getByLabelText('Password'), 'owner-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  }
+  const sendCode = async (label: string, code: string) => {
+    await userEvent.type(await screen.findByLabelText(label), code)
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }))
+  }
+  const resetPassword = async () => {
+    await userEvent.type(await screen.findByLabelText('New password'), 'new-password')
+    await userEvent.type(screen.getByLabelText('Confirm password'), 'new-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Set password' }))
+  }
+
+  it('login with 2FA shows the code step and signs in', async () => {
+    serveTwoFactor((vars) => {
+      expect(vars).toEqual({ challenge: 'ch1', code: '123456' })
+      return verified()
+    })
+    renderAt('/login')
+    await signIn()
+    const input = await screen.findByLabelText('Authentication code')
+    expect(input).toHaveAttribute('autocomplete', 'one-time-code')
+    expect(input).toHaveAttribute('inputmode', 'numeric')
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/login$/)
+    await sendCode('Authentication code', '123456')
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/my-issues$/))
+    expect(await screen.findByRole('button', { name: /Olga/ })).toBeInTheDocument()
+  })
+
+  it('wrong code shows the error and keeps the step', async () => {
+    serveTwoFactor(() => {
+      throw wrongCode()
+    })
+    renderAt('/login')
+    await signIn()
+    await sendCode('Authentication code', '000000')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong code. Try again.')
+    expect(screen.getByLabelText('Authentication code')).toBeInTheDocument()
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/login$/)
+  })
+
+  it('expired challenge returns to the password form', async () => {
+    serveTwoFactor(() => {
+      throw new GraphQLRequestError('SIGN_IN_EXPIRED', 'x')
+    })
+    renderAt('/login')
+    await signIn()
+    await sendCode('Authentication code', '123456')
+    expect(await screen.findByRole('alert')).toHaveTextContent('This sign-in has expired. Sign in again.')
+    expect(screen.queryByLabelText('Authentication code')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Start again' }))
+    expect(screen.getByLabelText('Password')).toHaveValue('')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [3, '/settings/security', { recoveryCodesLeft: 3 }],
+    [4, '/my-issues', null],
+  ])('with %i recovery codes left goes to %s', async (left, path, state) => {
+    serveTwoFactor((vars) => {
+      expect(vars).toEqual({ challenge: 'ch1', code: 'ABCDE-FGHJK' })
+      return verified(left)
+    })
+    const { router } = renderAt('/login')
+    await signIn()
+    await userEvent.click(await screen.findByRole('button', { name: 'Use a recovery code' }))
+    expect(screen.getByLabelText('Recovery code')).toHaveAttribute('inputmode', 'text')
+    await sendCode('Recovery code', 'ABCDE-FGHJK')
+    await waitFor(() => expect(router.state.location.pathname).toBe(path))
+    expect(router.state.location.state).toEqual(state)
+  })
+
+  it('reset password with 2FA asks for the code', async () => {
+    serveTwoFactor(() => verified())
+    renderAt('/reset-password/rst123')
+    await resetPassword()
+    await sendCode('Authentication code', '123456')
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/my-issues$/))
+  })
+
+  it('keeps the code step when the used reset link is read again', async () => {
+    let used = false
+    serve({
+      ...signedOut,
+      PasswordReset: () => ({ passwordReset: !used }),
+      ResetPassword: () => {
+        used = true
+        return { resetPassword: challenged }
+      },
+    })
+    const { client } = renderAt('/reset-password/rst123')
+    await resetPassword()
+    await screen.findByLabelText('Authentication code')
+    await refetchAndSettle(client, { queryKey: ['passwordReset'] })
+    expect(screen.getByLabelText('Authentication code')).toBeInTheDocument()
+  })
+
+  it('starts again at sign-in when the challenge of a reset expired', async () => {
+    serveTwoFactor(() => {
+      throw new GraphQLRequestError('SIGN_IN_EXPIRED', 'x')
+    })
+    renderAt('/reset-password/rst123')
+    await resetPassword()
+    await sendCode('Authentication code', '123456')
+    await userEvent.click(await screen.findByRole('button', { name: 'Start again' }))
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/login$/))
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument()
   })
 })
 
@@ -602,7 +739,7 @@ describe('SessionWatcher', () => {
       },
       Login: () => {
         alive = true
-        return { login: { id: 'u1' } }
+        return { login: signedInResult }
       },
     })
     const { router } = renderAt('/settings/api-keys?tab=keys&x=1')
@@ -644,7 +781,7 @@ describe('SessionWatcher', () => {
       },
       Login: () => {
         loggedIn = true
-        return { login: { id: 'u1' } }
+        return { login: signedInResult }
       },
     })
     const { client } = renderAt('/settings/api-keys')
@@ -680,7 +817,7 @@ describe('SessionWatcher', () => {
       CreateApiKey: lost,
       Login: () => {
         loggedIn = true
-        return { login: { id: 'u1' } }
+        return { login: signedInResult }
       },
     })
     renderAt('/settings/api-keys')

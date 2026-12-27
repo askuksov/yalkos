@@ -15,7 +15,10 @@
     "ALREADY_SET_UP": "This instance is already set up.",
     "COMPLEXITY_LIMIT_EXCEEDED": "The request is too large.",
     "CONFLICT": "Someone changed this at the same time. Try again.",
-    "TIMEOUT": "The server took too long to answer. Try again."
+    "TIMEOUT": "The server took too long to answer. Try again.",
+    "SIGN_IN_EXPIRED": "This sign-in has expired. Sign in again.",
+    "TWO_FACTOR_REQUIRED": "Set up two-factor authentication to continue.",
+    "TWO_FACTOR_UNAVAILABLE": "Two-factor authentication is not available on this server."
   },
   "reasons": {
     "required": "Required",

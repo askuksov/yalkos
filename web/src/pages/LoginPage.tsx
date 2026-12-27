@@ -1,37 +1,44 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 
 import { errorMessage, request } from '../api/client'
 import { useEmailEnabled } from '../api/hooks'
 import { LoginMutation } from '../api/operations'
-import { startSession } from '../auth/session'
+import { TwoFactorStep } from '../auth/TwoFactorStep'
+import { useSignedIn } from '../auth/useSignedIn'
 import { Button } from '../ui/Button'
 import { Layout } from './Layout'
 
 export function LoginPage() {
   const { t } = useTranslation('auth')
-  const navigate = useNavigate()
-  const location = useLocation()
-  const qc = useQueryClient()
+  const signedIn = useSignedIn()
   const emailEnabled = useEmailEnabled()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [challenge, setChallenge] = useState<string | null>(null)
   const login = useMutation({
     mutationFn: () => request(LoginMutation, { email, password }),
-    onSuccess: async () => {
-      startSession()
-      // Reset (not just invalidate): RequireAuth is unmounted here, so stale
-      // setupStatus/viewer entries would redirect back on the first render.
-      await qc.resetQueries()
-      const from = (location.state as { from?: string } | null)?.from
-      navigate(from ?? '/', { replace: true })
+    onSuccess: async ({ login: result }) => {
+      if (result.twoFactorChallenge) {
+        setPassword('')
+        setChallenge(result.twoFactorChallenge)
+        return
+      }
+      await signedIn()
     },
   })
   const submit = (e: FormEvent) => {
     e.preventDefault()
     login.mutate()
+  }
+  if (challenge) {
+    return (
+      <Layout title={t('login.title')}>
+        <TwoFactorStep challenge={challenge} onSignedIn={signedIn} onStartAgain={() => setChallenge(null)} />
+      </Layout>
+    )
   }
   return (
     <Layout title={t('login.title')}>

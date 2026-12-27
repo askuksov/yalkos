@@ -18,6 +18,7 @@ type Documents = {
     "\n  query Viewer {\n    viewer { id name email role }\n  }\n": typeof types.ViewerDocument,
     "\n  mutation Setup($input: SetupInput!) {\n    setup(input: $input) { id }\n  }\n": typeof types.SetupDocument,
     "\n  mutation Login($email: String!, $password: String!) {\n    login(email: $email, password: $password) { user { id } twoFactorChallenge }\n  }\n": typeof types.LoginDocument,
+    "\n  mutation VerifyTwoFactor($challenge: String!, $code: String!) {\n    verifyTwoFactor(challenge: $challenge, code: $code) { user { id } recoveryCodesLeft }\n  }\n": typeof types.VerifyTwoFactorDocument,
     "\n  mutation Logout {\n    logout\n  }\n": typeof types.LogoutDocument,
     "\n  mutation AcceptInvite($input: AcceptInviteInput!) {\n    acceptInvite(input: $input) { id }\n  }\n": typeof types.AcceptInviteDocument,
     "\n  query InviteByToken($token: String!) {\n    invite(token: $token) { email role expiresAt }\n  }\n": typeof types.InviteByTokenDocument,
@@ -129,6 +130,7 @@ const documents: Documents = {
     "\n  query Viewer {\n    viewer { id name email role }\n  }\n": types.ViewerDocument,
     "\n  mutation Setup($input: SetupInput!) {\n    setup(input: $input) { id }\n  }\n": types.SetupDocument,
     "\n  mutation Login($email: String!, $password: String!) {\n    login(email: $email, password: $password) { user { id } twoFactorChallenge }\n  }\n": types.LoginDocument,
+    "\n  mutation VerifyTwoFactor($challenge: String!, $code: String!) {\n    verifyTwoFactor(challenge: $challenge, code: $code) { user { id } recoveryCodesLeft }\n  }\n": types.VerifyTwoFactorDocument,
     "\n  mutation Logout {\n    logout\n  }\n": types.LogoutDocument,
     "\n  mutation AcceptInvite($input: AcceptInviteInput!) {\n    acceptInvite(input: $input) { id }\n  }\n": types.AcceptInviteDocument,
     "\n  query InviteByToken($token: String!) {\n    invite(token: $token) { email role expiresAt }\n  }\n": types.InviteByTokenDocument,
@@ -266,6 +268,10 @@ export function graphql(source: "\n  mutation Setup($input: SetupInput!) {\n    
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation Login($email: String!, $password: String!) {\n    login(email: $email, password: $password) { user { id } twoFactorChallenge }\n  }\n"): (typeof documents)["\n  mutation Login($email: String!, $password: String!) {\n    login(email: $email, password: $password) { user { id } twoFactorChallenge }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation VerifyTwoFactor($challenge: String!, $code: String!) {\n    verifyTwoFactor(challenge: $challenge, code: $code) { user { id } recoveryCodesLeft }\n  }\n"): (typeof documents)["\n  mutation VerifyTwoFactor($challenge: String!, $code: String!) {\n    verifyTwoFactor(challenge: $challenge, code: $code) { user { id } recoveryCodesLeft }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

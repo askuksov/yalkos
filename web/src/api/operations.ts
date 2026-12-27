@@ -24,6 +24,12 @@ export const LoginMutation = graphql(`
   }
 `)
 
+export const VerifyTwoFactorMutation = graphql(`
+  mutation VerifyTwoFactor($challenge: String!, $code: String!) {
+    verifyTwoFactor(challenge: $challenge, code: $code) { user { id } recoveryCodesLeft }
+  }
+`)
+
 export const LogoutMutation = graphql(`
   mutation Logout {
     logout
