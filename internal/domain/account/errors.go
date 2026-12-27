@@ -29,6 +29,8 @@ var (
 	ErrTwoFactorOff         = errors.New("two-factor authentication is not on and no setup is pending")
 	ErrTwoFactorEnforced    = errors.New("two-factor authentication is required in this workspace and cannot be turned off")
 	ErrOwnerNeedsTwoFactor  = errors.New("turn on two-factor authentication for your own account first")
+	// ErrChallengeInvalid: the sign-in waiting for a code is unknown or over.
+	ErrChallengeInvalid = errors.New("sign-in has expired, start again")
 	// Startup checks of the secret key, see CheckTwoFactorKey.
 	ErrKeyMissing  = errors.New("two-factor authentication is in use but SECRET_KEY_FILE is not set")
 	ErrKeyMismatch = errors.New("SECRET_KEY_FILE does not match the key 2FA secrets were encrypted with")
