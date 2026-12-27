@@ -92,14 +92,18 @@ type Config struct {
 	// (TELEGRAM_BOT_TOKEN or TELEGRAM_BOT_TOKEN_FILE); the bot is off when it
 	// is empty. The token is never logged.
 	TelegramBotToken string
+	// SecretKeyFile is the path of the instance's secret key file
+	// (SECRET_KEY_FILE). Load does not read it.
+	SecretKeyFile string
 }
 
 // Load reads the configuration through getenv (os.Getenv in production).
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		DatabaseURL: getenv("DATABASE_URL"),
-		ListenAddr:  getenv("LISTEN_ADDR"),
-		LogLevel:    slog.LevelInfo,
+		DatabaseURL:   getenv("DATABASE_URL"),
+		ListenAddr:    getenv("LISTEN_ADDR"),
+		LogLevel:      slog.LevelInfo,
+		SecretKeyFile: getenv("SECRET_KEY_FILE"),
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")
