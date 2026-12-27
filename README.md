@@ -2,7 +2,7 @@
 
 Lightweight, self-hosted issue tracker with a Linear-compatible API.
 
-> Status: 0.1.9. Accounts, invites, API keys, projects (open to the whole workspace or private to their members), issues, labels, milestones, comments and file attachments work in the browser and through the API, boards, lists and issue pages update live, and people are notified in an inbox, by email and in Telegram, Discord, ntfy or chat webhooks about the issues they follow; AI agents such as Claude Code and OpenCode work with issues over MCP; branches, commits and pull requests from GitHub, GitLab, Bitbucket and Forgejo show up on the issues they mention; invites and password resets can go out by email.
+> Status: 0.1.9. Accounts, invites, API keys, projects (open to the whole workspace or private to their members), issues, labels, milestones, comments and file attachments work in the browser and through the API, boards, lists and issue pages update live, and people are notified in an inbox, by email and in Telegram, Discord, ntfy or chat webhooks about the issues they follow; AI agents such as Claude Code and OpenCode work with issues over MCP; branches, commits and pull requests from GitHub, GitLab, Bitbucket and Forgejo show up on the issues they mention; invites and password resets can go out by email; accounts can be protected with [two-factor authentication](docs/two-factor.md), which the Owner can require for everyone.
 
 ## Install
 
@@ -28,7 +28,7 @@ Create a key under **API keys** (it is shown once). Keys look like `yal_api_…`
 | `POST /api/graphql` | Yalkos API |
 | `POST /mcp` | AI agents (MCP): Claude Code, OpenCode |
 
-Send the key as `Authorization: <key>` or `Authorization: Bearer <key>`. Keys act as their user but cannot manage credentials: creating or revoking keys, changing the password and inviting people need a signed-in browser session.
+Send the key as `Authorization: <key>` or `Authorization: Bearer <key>`. Keys act as their user but cannot manage credentials: creating or revoking keys, changing the password, managing two-factor authentication and inviting people need a signed-in browser session.
 
 ### AI agents (MCP)
 

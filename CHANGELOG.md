@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Two-factor authentication with an authenticator app: every user can turn it on under **Settings → Security**, with recovery codes and security emails, and the Owner can require it for everyone. See [docs/two-factor.md](docs/two-factor.md).
+- New setting `SECRET_KEY_FILE` (`YALKOS_SECRET_KEY_FILE` with compose): the key that protects two-factor data; two-factor authentication is unavailable without it. An existing install needs the new `docker-compose.yml`, which passes the setting on.
+- `yalkos user reset-2fa --email <email> | --all` turns two-factor authentication off for a locked-out user, or for everyone when the key is lost.
+
 ### Changed
 
 - In a private project only people who can see it can lead its milestones; a lead who loses access is removed from the milestone, and the confirmations say how many milestones lose their lead. `yalkos import plane` leaves such leads out and lists them in the report.
