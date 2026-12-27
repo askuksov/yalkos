@@ -43,6 +43,12 @@ type User struct {
 	Disabled  bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
+
+	// TwoFactorEnabled: the user signs in with an authenticator code.
+	TwoFactorEnabled bool
+	// TwoFactorGated: the workspace requires two-factor authentication and
+	// the user has not turned it on. Set by UserBySession only.
+	TwoFactorGated bool
 }
 
 // IsAdmin reports Owner or Admin.
@@ -77,6 +83,9 @@ type Service struct {
 	// per 15 min, 3 per email address per hour.
 	resetIP    *ratelimit.Attempts
 	resetEmail *ratelimit.Attempts
+	// Password and code checks of two-factor authentication: 10 failures per
+	// user per 15 min.
+	codeFails *ratelimit.Attempts
 
 	// background runs work that outlives the request; bg tracks it.
 	// resetJobs bounds the reset requests in the background at once.
@@ -85,7 +94,8 @@ type Service struct {
 	resetJobs  chan struct{}
 	logger     *slog.Logger
 
-	// Set once at wiring, see SetDemotionHook and SetAccessNotifier.
+	// Set once at wiring, see SetSecretKey, SetDemotionHook and SetAccessNotifier.
+	secretKey      *auth.SecretKey
 	demoted        DemotionHook
 	accessNotifier func(ctx context.Context, tx *q.Queries) error
 }
@@ -105,6 +115,7 @@ func New(pool *pgxpool.Pool, now func() time.Time, baseURL string) *Service {
 		passwordFails: ratelimit.NewAttempts(10, 15*time.Minute, time.Now),
 		resetIP:       ratelimit.NewAttempts(5, 15*time.Minute, time.Now),
 		resetEmail:    ratelimit.NewAttempts(3, time.Hour, time.Now),
+		codeFails:     ratelimit.NewAttempts(10, 15*time.Minute, time.Now),
 		resetJobs:     make(chan struct{}, maxResetJobs),
 		logger:        slog.Default(),
 	}
@@ -158,7 +169,10 @@ func (s *Service) mailerOn() Mailer {
 func (s *Service) EmailEnabled() bool { return s.mailerOn() != nil }
 
 func toUser(u q.User) User {
-	return User{ID: u.ID, Email: u.Email, Name: u.Name, Role: Role(u.Role), Disabled: u.Disabled, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt}
+	return User{
+		ID: u.ID, Email: u.Email, Name: u.Name, Role: Role(u.Role), Disabled: u.Disabled,
+		CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, TwoFactorEnabled: u.TotpEnabledAt != nil,
+	}
 }
 
 // Workspace is the instance's one workspace.

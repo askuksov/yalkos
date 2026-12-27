@@ -21,7 +21,7 @@ func (q *Queries) CountWorkspaces(ctx context.Context) (int64, error) {
 }
 
 const createWorkspace = `-- name: CreateWorkspace :one
-INSERT INTO workspaces (name) VALUES ($1) RETURNING id, name, created_at, type_group_id, default_type_label_id
+INSERT INTO workspaces (name) VALUES ($1) RETURNING id, name, created_at, type_group_id, default_type_label_id, require_two_factor
 `
 
 func (q *Queries) CreateWorkspace(ctx context.Context, name string) (Workspace, error) {
@@ -33,12 +33,13 @@ func (q *Queries) CreateWorkspace(ctx context.Context, name string) (Workspace, 
 		&i.CreatedAt,
 		&i.TypeGroupID,
 		&i.DefaultTypeLabelID,
+		&i.RequireTwoFactor,
 	)
 	return i, err
 }
 
 const getWorkspace = `-- name: GetWorkspace :one
-SELECT id, name, created_at, type_group_id, default_type_label_id FROM workspaces LIMIT 1
+SELECT id, name, created_at, type_group_id, default_type_label_id, require_two_factor FROM workspaces LIMIT 1
 `
 
 func (q *Queries) GetWorkspace(ctx context.Context) (Workspace, error) {
@@ -50,6 +51,16 @@ func (q *Queries) GetWorkspace(ctx context.Context) (Workspace, error) {
 		&i.CreatedAt,
 		&i.TypeGroupID,
 		&i.DefaultTypeLabelID,
+		&i.RequireTwoFactor,
 	)
 	return i, err
+}
+
+const setRequireTwoFactor = `-- name: SetRequireTwoFactor :exec
+UPDATE workspaces SET require_two_factor = $1
+`
+
+func (q *Queries) SetRequireTwoFactor(ctx context.Context, requireTwoFactor bool) error {
+	_, err := q.db.Exec(ctx, setRequireTwoFactor, requireTwoFactor)
+	return err
 }

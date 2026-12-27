@@ -66,7 +66,7 @@ func (q *Queries) GetAPIKey(ctx context.Context, id uuid.UUID) (ApiKey, error) {
 }
 
 const getAPIKeyUser = `-- name: GetAPIKeyUser :one
-SELECT k.id, k.user_id, k.name, k.key_hash, k.display_prefix, k.created_at, k.last_used_at, k.revoked_at, u.id, u.workspace_id, u.email, u.name, u.password_hash, u.role, u.disabled, u.created_at, u.updated_at
+SELECT k.id, k.user_id, k.name, k.key_hash, k.display_prefix, k.created_at, k.last_used_at, k.revoked_at, u.id, u.workspace_id, u.email, u.name, u.password_hash, u.role, u.disabled, u.created_at, u.updated_at, u.totp_secret, u.totp_enabled_at, u.totp_last_step, u.totp_pending_secret
 FROM api_keys k
 JOIN users u ON u.id = k.user_id
 WHERE k.key_hash = $1 AND k.revoked_at IS NULL AND NOT u.disabled
@@ -98,6 +98,10 @@ func (q *Queries) GetAPIKeyUser(ctx context.Context, keyHash []byte) (GetAPIKeyU
 		&i.User.Disabled,
 		&i.User.CreatedAt,
 		&i.User.UpdatedAt,
+		&i.User.TotpSecret,
+		&i.User.TotpEnabledAt,
+		&i.User.TotpLastStep,
+		&i.User.TotpPendingSecret,
 	)
 	return i, err
 }

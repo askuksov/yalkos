@@ -349,6 +349,13 @@ type ProjectMember struct {
 	CreatedAt time.Time
 }
 
+type RecoveryCode struct {
+	ID       uuid.UUID
+	UserID   uuid.UUID
+	CodeHash []byte
+	UsedAt   *time.Time
+}
+
 type Session struct {
 	TokenHash []byte
 	UserID    uuid.UUID
@@ -379,16 +386,28 @@ type TelegramState struct {
 	UpdateOffset int64
 }
 
+type TwoFactorChallenge struct {
+	TokenHash      []byte
+	UserID         uuid.UUID
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	FailedAttempts int32
+}
+
 type User struct {
-	ID           uuid.UUID
-	WorkspaceID  uuid.UUID
-	Email        string
-	Name         string
-	PasswordHash string
-	Role         string
-	Disabled     bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID                uuid.UUID
+	WorkspaceID       uuid.UUID
+	Email             string
+	Name              string
+	PasswordHash      string
+	Role              string
+	Disabled          bool
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	TotpSecret        []byte
+	TotpEnabledAt     *time.Time
+	TotpLastStep      *int64
+	TotpPendingSecret []byte
 }
 
 type Webhook struct {
@@ -431,4 +450,5 @@ type Workspace struct {
 	CreatedAt          time.Time
 	TypeGroupID        *uuid.UUID
 	DefaultTypeLabelID *uuid.UUID
+	RequireTwoFactor   bool
 }

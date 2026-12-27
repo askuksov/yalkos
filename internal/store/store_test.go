@@ -90,6 +90,25 @@ func TestRollbackRevertsLatest(t *testing.T) {
 	if !tableExists("email_messages") || !tableExists("password_resets") || !inviteEmail() {
 		t.Error("email tables or invites.email are missing after migrating")
 	}
+	if v, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || v != latest {
+		t.Fatalf("Rollback of the two-factor migration = %d, %v; want %d", v, err, latest)
+	}
+	var twoFactorLeft bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+			WHERE (table_name = 'users' AND column_name LIKE 'totp%')
+				OR (table_name = 'workspaces' AND column_name = 'require_two_factor'))
+		OR to_regclass('public.recovery_codes') IS NOT NULL
+		OR to_regclass('public.two_factor_challenges') IS NOT NULL`).Scan(&twoFactorLeft); err != nil {
+		t.Fatal(err)
+	}
+	if twoFactorLeft {
+		t.Error("two-factor columns or tables still exist after rolling back their migration")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO email_messages (kind, recipient, subject, status, created_at)
+		VALUES ('security', 'a@example.com', 's', 'pending', now())`); err == nil {
+		t.Error("email_messages accepts a security notice after rolling back the two-factor migration")
+	}
+	latest--
 	// The milestone lead cleanup is a one-off data fix: its rollback changes
 	// nothing.
 	if v, err := store.Rollback(ctx, pool, db.Migrations()); err != nil || v != latest {
@@ -219,9 +238,9 @@ func TestCIKindBackfill(t *testing.T) {
 	if err := store.Migrate(ctx, pool, db.Migrations()); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
-	// The milestone lead, project visibility and notifications migrations
-	// first, then the one under test.
-	for range 4 {
+	// The two-factor, milestone lead, project visibility and notifications
+	// migrations first, then the one under test.
+	for range 5 {
 		if _, err := store.Rollback(ctx, pool, db.Migrations()); err != nil {
 			t.Fatalf("Rollback: %v", err)
 		}
