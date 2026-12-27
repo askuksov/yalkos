@@ -22,6 +22,16 @@ var (
 	ErrEmailOff           = errors.New("email is not configured")
 	// ErrSessionRequired: credential management needs a signed-in browser session, not an API key.
 	ErrSessionRequired = errors.New("signed-in session required")
+
+	// Two-factor authentication.
+	ErrTwoFactorUnavailable = errors.New("server has no secret key")
+	ErrTwoFactorEnabled     = errors.New("two-factor authentication is already on")
+	ErrTwoFactorOff         = errors.New("two-factor authentication is not on and no setup is pending")
+	ErrTwoFactorEnforced    = errors.New("two-factor authentication is required in this workspace and cannot be turned off")
+	ErrOwnerNeedsTwoFactor  = errors.New("turn on two-factor authentication for your own account first")
+	// Startup checks of the secret key, see CheckTwoFactorKey.
+	ErrKeyMissing  = errors.New("two-factor authentication is in use but SECRET_KEY_FILE is not set")
+	ErrKeyMismatch = errors.New("SECRET_KEY_FILE does not match the key 2FA secrets were encrypted with")
 )
 
 // InputError reports an invalid input field (shared with other domains).

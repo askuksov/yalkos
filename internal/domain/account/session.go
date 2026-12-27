@@ -216,22 +216,29 @@ func (s *Service) Login(ctx context.Context, email, password, ip string) (User, 
 	return toUser(u), token, nil
 }
 
-// recheckPassword locks the user and fails with ErrInvalidCredentials when
-// the password or the disabled flag changed after u was read: a password
-// reset that committed while the password was being checked wins, so neither
-// a session nor a password from the old one outlives it.
+// recheckPassword is lockUnchanged for callers that need no user row.
 func (s *Service) recheckPassword(ctx context.Context, tx *q.Queries, u q.User) error {
+	_, err := s.lockUnchanged(ctx, tx, u)
+	return err
+}
+
+// lockUnchanged locks the user and returns the current row. It fails with
+// ErrInvalidCredentials when the password or the disabled flag changed after u
+// was read: a password reset that committed while the password was being
+// checked wins, so neither a session nor a password from the old one outlives
+// it.
+func (s *Service) lockUnchanged(ctx context.Context, tx *q.Queries, u q.User) (q.User, error) {
 	cur, err := tx.LockUser(ctx, u.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrInvalidCredentials
+		return q.User{}, ErrInvalidCredentials
 	}
 	if err != nil {
-		return err
+		return q.User{}, err
 	}
 	if cur.PasswordHash != u.PasswordHash || cur.Disabled {
-		return ErrInvalidCredentials
+		return q.User{}, ErrInvalidCredentials
 	}
-	return nil
+	return cur, nil
 }
 
 // Logout deletes the session.
@@ -247,14 +254,16 @@ func (s *Service) UserBySession(ctx context.Context, sessionToken string) (User,
 	if sessionToken == "" {
 		return User{}, ErrUnauthenticated
 	}
-	u, err := s.q.GetSessionUser(ctx, q.GetSessionUserParams{TokenHash: auth.HashSecret(sessionToken), Now: s.now()})
+	row, err := s.q.GetSessionUser(ctx, q.GetSessionUserParams{TokenHash: auth.HashSecret(sessionToken), Now: s.now()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrUnauthenticated
 	}
 	if err != nil {
 		return User{}, fmt.Errorf("find session: %w", err)
 	}
-	return toUser(u), nil
+	u := toUser(row.User)
+	u.TwoFactorGated = row.TwoFactorGated
+	return u, nil
 }
 
 // ChangePassword verifies the current password, stores the new one and ends

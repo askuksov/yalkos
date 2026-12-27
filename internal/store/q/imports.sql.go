@@ -368,7 +368,7 @@ func (q *Queries) ImportCreateState(ctx context.Context, arg ImportCreateStatePa
 const importCreateUser = `-- name: ImportCreateUser :one
 INSERT INTO users (workspace_id, email, name, password_hash, role, disabled)
 VALUES ($1, $2, $3, $4, 'member', true)
-RETURNING id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at
+RETURNING id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at, totp_secret, totp_enabled_at, totp_last_step, totp_pending_secret
 `
 
 type ImportCreateUserParams struct {
@@ -398,6 +398,10 @@ func (q *Queries) ImportCreateUser(ctx context.Context, arg ImportCreateUserPara
 		&i.Disabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TotpSecret,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.TotpPendingSecret,
 	)
 	return i, err
 }

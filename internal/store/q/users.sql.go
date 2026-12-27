@@ -14,7 +14,7 @@ import (
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (workspace_id, email, name, password_hash, role)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at
+RETURNING id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at, totp_secret, totp_enabled_at, totp_last_step, totp_pending_secret
 `
 
 type CreateUserParams struct {
@@ -44,12 +44,16 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Disabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TotpSecret,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.TotpPendingSecret,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at FROM users WHERE lower(email) = lower($1)
+SELECT id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at, totp_secret, totp_enabled_at, totp_last_step, totp_pending_secret FROM users WHERE lower(email) = lower($1)
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -65,12 +69,16 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.Disabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TotpSecret,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.TotpPendingSecret,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at FROM users WHERE id = $1
+SELECT id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at, totp_secret, totp_enabled_at, totp_last_step, totp_pending_secret FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -86,12 +94,16 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Disabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TotpSecret,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.TotpPendingSecret,
 	)
 	return i, err
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at FROM users ORDER BY created_at, id
+SELECT id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at, totp_secret, totp_enabled_at, totp_last_step, totp_pending_secret FROM users ORDER BY created_at, id
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -113,6 +125,10 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.Disabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TotpSecret,
+			&i.TotpEnabledAt,
+			&i.TotpLastStep,
+			&i.TotpPendingSecret,
 		); err != nil {
 			return nil, err
 		}
@@ -125,7 +141,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 }
 
 const listUsersByIDs = `-- name: ListUsersByIDs :many
-SELECT id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at FROM users WHERE id = ANY($1::uuid[])
+SELECT id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at, totp_secret, totp_enabled_at, totp_last_step, totp_pending_secret FROM users WHERE id = ANY($1::uuid[])
 `
 
 func (q *Queries) ListUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]User, error) {
@@ -147,6 +163,10 @@ func (q *Queries) ListUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]User, 
 			&i.Disabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TotpSecret,
+			&i.TotpEnabledAt,
+			&i.TotpLastStep,
+			&i.TotpPendingSecret,
 		); err != nil {
 			return nil, err
 		}
@@ -159,7 +179,7 @@ func (q *Queries) ListUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]User, 
 }
 
 const lockUser = `-- name: LockUser :one
-SELECT id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at FROM users WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at, totp_secret, totp_enabled_at, totp_last_step, totp_pending_secret FROM users WHERE id = $1 FOR NO KEY UPDATE
 `
 
 // Serializes the password reset changes of one user: callers lock the user
@@ -177,12 +197,16 @@ func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.Disabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TotpSecret,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.TotpPendingSecret,
 	)
 	return i, err
 }
 
 const setUserDisabled = `-- name: SetUserDisabled :one
-UPDATE users SET disabled = $2, updated_at = now() WHERE id = $1 RETURNING id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at
+UPDATE users SET disabled = $2, updated_at = now() WHERE id = $1 RETURNING id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at, totp_secret, totp_enabled_at, totp_last_step, totp_pending_secret
 `
 
 type SetUserDisabledParams struct {
@@ -203,6 +227,10 @@ func (q *Queries) SetUserDisabled(ctx context.Context, arg SetUserDisabledParams
 		&i.Disabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TotpSecret,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.TotpPendingSecret,
 	)
 	return i, err
 }
@@ -222,7 +250,7 @@ func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPassword
 }
 
 const updateUserRole = `-- name: UpdateUserRole :one
-UPDATE users SET role = $2, updated_at = now() WHERE id = $1 RETURNING id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at
+UPDATE users SET role = $2, updated_at = now() WHERE id = $1 RETURNING id, workspace_id, email, name, password_hash, role, disabled, created_at, updated_at, totp_secret, totp_enabled_at, totp_last_step, totp_pending_secret
 `
 
 type UpdateUserRoleParams struct {
@@ -243,6 +271,10 @@ func (q *Queries) UpdateUserRole(ctx context.Context, arg UpdateUserRoleParams) 
 		&i.Disabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TotpSecret,
+		&i.TotpEnabledAt,
+		&i.TotpLastStep,
+		&i.TotpPendingSecret,
 	)
 	return i, err
 }
