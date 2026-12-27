@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -206,6 +207,75 @@ func (s *Service) DisableTwoFactor(ctx context.Context, userID uuid.UUID, passwo
 			return fmt.Errorf("delete challenges: %w", err)
 		}
 		return s.queueSecurityEmail(ctx, pgtx, tx, u, "two_factor_off", "")
+	})
+}
+
+// ResetTwoFactor turns two-factor authentication off for the user with email,
+// without a password, a code or the secret key: the server operator's way to
+// let someone back in. It ends their sessions. An unknown address returns
+// ErrNoSuchUser.
+func (s *Service) ResetTwoFactor(ctx context.Context, email string) error {
+	u, err := s.q.GetUserByEmail(ctx, strings.TrimSpace(email))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNoSuchUser
+	}
+	if err != nil {
+		return fmt.Errorf("find user: %w", err)
+	}
+	return s.resetTwoFactor(ctx, u.ID)
+}
+
+// ResetAllTwoFactor does what ResetTwoFactor does for every user of
+// TwoFactorUsers, one transaction each. It returns the addresses of those
+// reset, also when it fails part of the way.
+func (s *Service) ResetAllTwoFactor(ctx context.Context) ([]string, error) {
+	users, err := s.q.ListTwoFactorUsers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list two-factor users: %w", err)
+	}
+	var done []string
+	for _, u := range users {
+		if err := s.resetTwoFactor(ctx, u.ID); err != nil {
+			return done, fmt.Errorf("reset %s: %w", u.Email, err)
+		}
+		done = append(done, u.Email)
+	}
+	return done, nil
+}
+
+// TwoFactorUsers returns the addresses of everyone with two-factor
+// authentication on or being set up.
+func (s *Service) TwoFactorUsers(ctx context.Context) ([]string, error) {
+	users, err := s.q.ListTwoFactorUsers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list two-factor users: %w", err)
+	}
+	emails := make([]string, len(users))
+	for i, u := range users {
+		emails[i] = u.Email
+	}
+	return emails, nil
+}
+
+func (s *Service) resetTwoFactor(ctx context.Context, userID uuid.UUID) error {
+	return kit.InTxWith(ctx, s.pool, s.q, func(pgtx pgx.Tx, tx *q.Queries) error {
+		u, err := tx.LockUser(ctx, userID)
+		if err != nil {
+			return fmt.Errorf("lock user: %w", err)
+		}
+		if err := tx.ClearTOTP(ctx, userID); err != nil {
+			return fmt.Errorf("clear secret: %w", err)
+		}
+		if err := tx.DeleteRecoveryCodes(ctx, userID); err != nil {
+			return fmt.Errorf("delete recovery codes: %w", err)
+		}
+		if err := tx.DeleteUserChallenges(ctx, userID); err != nil {
+			return fmt.Errorf("delete challenges: %w", err)
+		}
+		if err := tx.DeleteUserSessions(ctx, userID); err != nil {
+			return fmt.Errorf("delete sessions: %w", err)
+		}
+		return s.queueSecurityEmail(ctx, pgtx, tx, u, "two_factor_reset", "")
 	})
 }
 

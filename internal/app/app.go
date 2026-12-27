@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/askuksov/yalkos/db"
+	"github.com/askuksov/yalkos/internal/auth"
 	"github.com/askuksov/yalkos/internal/authn"
 	"github.com/askuksov/yalkos/internal/blob"
 	"github.com/askuksov/yalkos/internal/config"
@@ -41,7 +42,6 @@ import (
 	"github.com/askuksov/yalkos/internal/graphql/native"
 	"github.com/askuksov/yalkos/internal/httpapi"
 	"github.com/askuksov/yalkos/internal/live"
-	"github.com/askuksov/yalkos/internal/mail"
 	"github.com/askuksov/yalkos/internal/mcpserver"
 	"github.com/askuksov/yalkos/internal/notify/channel"
 	"github.com/askuksov/yalkos/internal/notify/telegram"
@@ -94,6 +94,17 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	// Password reset requests finish their background work (bounded) before
 	// the pool closes.
 	defer accounts.WaitBackground()
+	// A server that could not check the codes it asks for does not start.
+	if cfg.SecretKeyFile != "" {
+		key, err := auth.ReadSecretKey(cfg.SecretKeyFile)
+		if err != nil {
+			return err
+		}
+		accounts.SetSecretKey(key)
+	}
+	if err := accounts.CheckTwoFactorKey(ctx); err != nil {
+		return keyError(err)
+	}
 	if err := accounts.RefreshSetupCode(ctx); err != nil {
 		return err
 	}
@@ -245,15 +256,7 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 	go gits.RunCleanup(ctx, 5*time.Minute, logger)
 	// Email: messages are stored with their job in the transaction that causes
 	// them and sent from their own queue, worked only when SMTP is set up.
-	// The sender stays a nil interface when it is not, so the service sees
-	// email as off.
-	var smtpSender mail.Sender
-	if cfg.SMTP.Enabled() {
-		smtpSender = mail.NewSMTPSender(cfg.SMTP, baseURL.Hostname())
-	}
-	mailer := email.New(pool, email.Options{
-		Sender: smtpSender, SMTP: cfg.SMTP, BaseURL: baseURL.String(), Now: time.Now, Logger: logger,
-	})
+	mailer := newMailer(pool, cfg, baseURL, logger)
 	workers.email.Service = mailer
 	if mailer.Enabled() {
 		mailer.SetQueue(queue)
@@ -356,6 +359,16 @@ func Run(ctx context.Context, cfg config.Config, ui fs.FS, logger *slog.Logger, 
 		}
 		return nil
 	}
+}
+
+// keyError adds the ways out to a failed check of the secret key; other errors
+// are returned unchanged.
+func keyError(err error) error {
+	if errors.Is(err, account.ErrKeyMissing) || errors.Is(err, account.ErrKeyMismatch) {
+		return fmt.Errorf("%w; put the right key back (SECRET_KEY_FILE), "+
+			"or create a new key and run `yalkos user reset-2fa --all`", err)
+	}
+	return err
 }
 
 // startTelegramBot builds the bot's client and asks Telegram who it is. With
