@@ -153,7 +153,9 @@ func (s *Service) newSession(ctx context.Context, tx *q.Queries, userID uuid.UUI
 	return token, nil
 }
 
-// Login checks email + password and opens a new session.
+// Login checks email + password and opens a new session. For a user with
+// two-factor authentication on it opens none and returns a *ChallengeRequired
+// error.
 func (s *Service) Login(ctx context.Context, email, password, ip string) (User, string, error) {
 	email = strings.TrimSpace(email)
 	if email == "" {
@@ -197,10 +199,14 @@ func (s *Service) Login(ctx context.Context, email, password, ip string) (User, 
 	if s.afterPasswordCheck != nil {
 		s.afterPasswordCheck()
 	}
-	var token string
+	var token, challenge string
 	err = s.inTx(ctx, func(tx *q.Queries) error {
-		var err error
-		if err = s.recheckPassword(ctx, tx, u); err != nil {
+		cur, err := s.lockUnchanged(ctx, tx, u)
+		if err != nil {
+			return err
+		}
+		if cur.TotpEnabledAt != nil {
+			challenge, err = s.newChallenge(ctx, tx, u.ID)
 			return err
 		}
 		token, err = s.newSession(ctx, tx, u.ID)
@@ -212,6 +218,9 @@ func (s *Service) Login(ctx context.Context, email, password, ip string) (User, 
 	}
 	if err != nil {
 		return User{}, "", err
+	}
+	if challenge != "" {
+		return User{}, "", &ChallengeRequired{Token: challenge}
 	}
 	return toUser(u), token, nil
 }
@@ -267,7 +276,7 @@ func (s *Service) UserBySession(ctx context.Context, sessionToken string) (User,
 }
 
 // ChangePassword verifies the current password, stores the new one and ends
-// every other session and password reset link of the user.
+// every other session, sign-in in progress and password reset link of the user.
 func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, current, next, keepSessionToken string) error {
 	key := userID.String()
 	if !s.passwordFails.Reserve(key) {
@@ -305,12 +314,16 @@ func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, current,
 		if err := tx.DeleteUserPasswordResets(ctx, userID); err != nil {
 			return err
 		}
+		if err := tx.DeleteUserChallenges(ctx, userID); err != nil {
+			return err
+		}
 		return tx.DeleteUserSessionsExcept(ctx, q.DeleteUserSessionsExceptParams{UserID: userID, Keep: auth.HashSecret(keepSessionToken)})
 	})
 }
 
 // ResetPassword sets a new password without the current one (CLI recovery)
-// and ends all of the user's sessions and password reset links.
+// and ends all of the user's sessions, sign-ins in progress and password reset
+// links.
 func (s *Service) ResetPassword(ctx context.Context, email, password string) error {
 	u, err := s.q.GetUserByEmail(ctx, strings.TrimSpace(email))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -328,6 +341,9 @@ func (s *Service) ResetPassword(ctx context.Context, email, password string) err
 			return err
 		}
 		if err := tx.DeleteUserPasswordResets(ctx, u.ID); err != nil {
+			return err
+		}
+		if err := tx.DeleteUserChallenges(ctx, u.ID); err != nil {
 			return err
 		}
 		return tx.DeleteUserSessions(ctx, u.ID)

@@ -137,7 +137,9 @@ func (s *Service) PasswordResetValid(ctx context.Context, token string) (bool, e
 // ResetPasswordWithToken sets a new password with a reset link, marks the
 // link used, deletes the user's other links and sessions and signs the user
 // in. API keys stay. Unknown, used and expired links and links of disabled
-// users all return ErrResetInvalid.
+// users all return ErrResetInvalid. For a user with two-factor authentication
+// on, the password changes and sessions end all the same, but none is opened:
+// the error is a *ChallengeRequired.
 func (s *Service) ResetPasswordWithToken(ctx context.Context, token, password string) (User, string, error) {
 	tokenHash := auth.HashSecret(token)
 	// Cheap check first, so a random token costs no password hash.
@@ -154,7 +156,7 @@ func (s *Service) ResetPasswordWithToken(ctx context.Context, token, password st
 	}
 
 	var user User
-	var session string
+	var session, challenge string
 	err = s.inTx(ctx, func(tx *q.Queries) error {
 		// The user first, then the reset: the order every change of the
 		// user's resets takes, so concurrent ones cannot deadlock.
@@ -181,12 +183,19 @@ func (s *Service) ResetPasswordWithToken(ctx context.Context, token, password st
 		if err := tx.DeleteUserSessions(ctx, u.ID); err != nil {
 			return err
 		}
+		if err := tx.DeleteUserChallenges(ctx, u.ID); err != nil {
+			return err
+		}
 		// Marked used rather than deleted: the email worker then drops its
 		// email if it is still waiting.
 		if err := tx.MarkPasswordResetUsed(ctx, q.MarkPasswordResetUsedParams{ID: r.ID, Now: s.now()}); err != nil {
 			return err
 		}
 		if err := tx.DeleteOtherPasswordResets(ctx, q.DeleteOtherPasswordResetsParams{UserID: u.ID, Keep: r.ID}); err != nil {
+			return err
+		}
+		if u.TotpEnabledAt != nil {
+			challenge, err = s.newChallenge(ctx, tx, u.ID)
 			return err
 		}
 		user = toUser(u)
@@ -198,6 +207,9 @@ func (s *Service) ResetPasswordWithToken(ctx context.Context, token, password st
 	}
 	if err != nil {
 		return User{}, "", fmt.Errorf("reset password: %w", err)
+	}
+	if challenge != "" {
+		return User{}, "", &ChallengeRequired{Token: challenge}
 	}
 	return user, session, nil
 }
