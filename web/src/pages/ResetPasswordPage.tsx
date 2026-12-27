@@ -1,11 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { errorMessage, request } from '../api/client'
 import { PasswordResetQuery, ResetPasswordMutation } from '../api/operations'
-import { startSession } from '../auth/session'
+import { TwoFactorStep } from '../auth/TwoFactorStep'
+import { useSignedIn } from '../auth/useSignedIn'
 import { Button } from '../ui/Button'
 import { Layout } from './Layout'
 
@@ -13,6 +14,11 @@ import { Layout } from './Layout'
 export function ResetPasswordPage() {
   const { t } = useTranslation('auth')
   const { token = '' } = useParams()
+  const navigate = useNavigate()
+  const signedIn = useSignedIn()
+  // Set once the password is changed and a code is still to be entered. The
+  // link is used by then, so its state no longer decides what the page shows.
+  const [challenge, setChallenge] = useState<string | null>(null)
   const valid = useQuery({
     queryKey: ['passwordReset', token],
     queryFn: () => request(PasswordResetQuery, { token }),
@@ -20,7 +26,13 @@ export function ResetPasswordPage() {
   })
   return (
     <Layout title={t('reset.title')}>
-      {valid.isPending ? null : valid.data && !valid.data.passwordReset ? (
+      {challenge ? (
+        <TwoFactorStep
+          challenge={challenge}
+          onSignedIn={signedIn}
+          onStartAgain={() => navigate('/login', { replace: true })}
+        />
+      ) : valid.isPending ? null : valid.data && !valid.data.passwordReset ? (
         <>
           <p role="alert">{t('reset.invalid')}</p>
           <p>
@@ -30,17 +42,16 @@ export function ResetPasswordPage() {
       ) : (
         <>
           {valid.error && <p role="alert">{errorMessage(valid.error)}</p>}
-          <ResetForm token={token} />
+          <ResetForm token={token} onChallenge={setChallenge} />
         </>
       )}
     </Layout>
   )
 }
 
-function ResetForm({ token }: { token: string }) {
+function ResetForm({ token, onChallenge }: { token: string; onChallenge: (challenge: string) => void }) {
   const { t } = useTranslation('auth')
-  const navigate = useNavigate()
-  const qc = useQueryClient()
+  const signedIn = useSignedIn()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [mismatch, setMismatch] = useState(false)
@@ -51,14 +62,12 @@ function ResetForm({ token }: { token: string }) {
   }
   const reset = useMutation({
     mutationFn: () => request(ResetPasswordMutation, { token, password }),
-    onSuccess: async () => {
-      startSession()
-      // Reset (not just invalidate): RequireAuth is unmounted here, so stale
-      // setupStatus/viewer entries would redirect back on the first render.
-      // The link itself is left alone: read again, the used link would
-      // replace the form with the invalid-link message before leaving.
-      await qc.resetQueries({ predicate: (q) => q.queryKey[0] !== 'passwordReset' })
-      navigate('/', { replace: true })
+    onSuccess: async ({ resetPassword: result }) => {
+      if (result.twoFactorChallenge) {
+        onChallenge(result.twoFactorChallenge)
+        return
+      }
+      await signedIn()
     },
   })
   const submit = (e: FormEvent) => {
