@@ -19,6 +19,7 @@ import (
 
 	"github.com/askuksov/yalkos/internal/authn"
 	"github.com/askuksov/yalkos/internal/domain/account"
+	"github.com/askuksov/yalkos/internal/domain/attachment"
 	"github.com/askuksov/yalkos/internal/live"
 	"github.com/askuksov/yalkos/internal/store"
 )
@@ -428,5 +429,66 @@ func TestRouterMarksChannels(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: origin = %+v, want %+v", c.name, got, c.want)
 		}
+	}
+}
+
+// gatedAuth knows one user who has to set up two-factor authentication, by the
+// session "gated" and by the API key "yal_api_gated".
+type gatedAuth struct{}
+
+var gatedUser = account.User{ID: uuid.New(), Name: "Gated", TwoFactorGated: true}
+
+func (gatedAuth) UserByAPIKey(_ context.Context, key string) (account.User, error) {
+	if key == "yal_api_gated" {
+		return gatedUser, nil
+	}
+	return account.User{}, account.ErrUnauthenticated
+}
+
+func (gatedAuth) UserBySession(_ context.Context, token string) (account.User, error) {
+	if token == "gated" {
+		return gatedUser, nil
+	}
+	return account.User{}, account.ErrUnauthenticated
+}
+
+func TestGatedSessionRejectedOutsideNativeGraphQL(t *testing.T) {
+	base, _ := url.Parse("http://yalkos.test")
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	h := newTestRouter(t, func(d *Deps) {
+		d.MCP = text("mcp")
+		d.Events = text("events")
+		// The requests below fail validation before the service needs storage.
+		d.Attachments = &attachment.Service{}
+		d.BaseURL = base
+		d.Auth = authn.Middleware(gatedAuth{}, base, logger)
+	})
+	send := func(method, path string, key bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, nil)
+		if key {
+			req.Header.Set("Authorization", "Bearer yal_api_gated")
+		} else {
+			req.AddCookie(&http.Cookie{Name: authn.CookieName, Value: "gated"})
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, c := range []struct{ method, path string }{
+		{"POST", "/graphql"},
+		{"POST", "/api/attachments"},
+		{"GET", "/api/attachments/x/y"},
+		{"GET", "/api/events"},
+		{"POST", "/mcp"},
+	} {
+		if rec := send(c.method, c.path, false); rec.Code != http.StatusForbidden {
+			t.Errorf("%s %s with a gated session → %d %q, want 403", c.method, c.path, rec.Code, rec.Body.String())
+		}
+		if rec := send(c.method, c.path, true); rec.Code == http.StatusForbidden {
+			t.Errorf("%s %s with an API key → 403 %q", c.method, c.path, rec.Body.String())
+		}
+	}
+	if rec := send("POST", "/api/graphql", false); rec.Code != http.StatusOK || rec.Body.String() != "native" {
+		t.Errorf("POST /api/graphql with a gated session → %d %q, want the handler", rec.Code, rec.Body.String())
 	}
 }

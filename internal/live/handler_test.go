@@ -33,11 +33,13 @@ const (
 
 // sessions authenticates sessionToken as user and apiKey as the same user.
 // After revokeAfter session lookups (0 = never) the session is gone; after
-// hangAfter lookups (0 = never) a lookup waits until it is canceled.
+// hangAfter lookups (0 = never) a lookup waits until it is canceled; after
+// gateAfter lookups (0 = never) the user has to set up two-factor authentication.
 type sessions struct {
 	user        account.User
 	revokeAfter int64
 	hangAfter   int64
+	gateAfter   int64
 	calls       atomic.Int64
 }
 
@@ -57,7 +59,9 @@ func (s *sessions) UserBySession(ctx context.Context, token string) (account.Use
 	if token != sessionToken || (s.revokeAfter > 0 && n > s.revokeAfter) {
 		return account.User{}, account.ErrUnauthenticated
 	}
-	return s.user, nil
+	u := s.user
+	u.TwoFactorGated = s.gateAfter > 0 && n > s.gateAfter
+	return u, nil
 }
 
 // eventsApp is a running hub behind the events handler.
@@ -417,6 +421,17 @@ func TestEventsEndsWhenSessionRevoked(t *testing.T) {
 	f, err := s.read()
 	if !errors.Is(err, io.EOF) {
 		t.Fatalf("after revoking: frame %+v, err %v; want the stream to end", f, err)
+	}
+}
+
+func TestLiveEndsWhenGated(t *testing.T) {
+	// The first lookup authenticates the request, the second is the
+	// heartbeat's check.
+	a := newEventsApp(t, &sessions{gateAfter: 1}, opts{heartbeat: 50 * time.Millisecond})
+	s := a.open(t, "/api/events", nil)
+	s.hello(t, a.hub.Epoch(), 0)
+	if f, err := s.read(); !errors.Is(err, io.EOF) {
+		t.Fatalf("after gating: frame %+v, err %v; want the stream to end", f, err)
 	}
 }
 

@@ -15,7 +15,7 @@ import (
 )
 
 // Heartbeat is how often an idle stream gets a ping, which also checks that
-// its session is still valid.
+// its session may still receive events.
 const Heartbeat = 25 * time.Second
 
 const (
@@ -40,7 +40,8 @@ type SessionChecker interface {
 // epoch and latest number; each event carries "<epoch>:<seq>" as its id, and
 // the client resumes after an id through Last-Event-ID or ?after=. A reset
 // asks the client to reload everything. Every heartbeat sends a ping and ends
-// the stream when the session is no longer valid or its check takes over 5 s;
+// the stream when the session is no longer valid, its user has to set up
+// two-factor authentication, or the check takes over 5 s;
 // a write that takes over 10 s ends it too.
 func Handler(h *Hub, sessions SessionChecker, heartbeat time.Duration, logger *slog.Logger) http.Handler {
 	return handler(h, sessions, heartbeat, writeTimeout, checkTimeout, logger)
@@ -109,10 +110,10 @@ func handler(h *Hub, sessions SessionChecker, heartbeat, writeTimeout, checkTime
 				}
 			case <-tick.C:
 				ctx, cancel := context.WithTimeout(r.Context(), checkTimeout)
-				_, err := sessions.UserBySession(ctx, actor.SessionToken)
+				u, err := sessions.UserBySession(ctx, actor.SessionToken)
 				timedOut := ctx.Err() != nil
 				cancel()
-				if errors.Is(err, account.ErrUnauthenticated) || timedOut {
+				if errors.Is(err, account.ErrUnauthenticated) || timedOut || u.TwoFactorGated {
 					return
 				}
 				if err != nil {
