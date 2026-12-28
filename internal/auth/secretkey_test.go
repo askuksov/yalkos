@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -112,5 +113,29 @@ func TestMACStable(t *testing.T) {
 	}
 	if sum := sha256.Sum256(data); bytes.Equal(mac, sum[:]) {
 		t.Error("MAC is a plain SHA-256")
+	}
+}
+
+// Values made with a fixed key: they fail when the key derivation or the sealed
+// format changes, which would make stored secrets and codes unreadable.
+func TestSecretKeyKnownAnswers(t *testing.T) {
+	raw := make([]byte, 32)
+	for i := range raw {
+		raw[i] = byte(i)
+	}
+	k, err := ParseSecretKey([]byte(base64.StdEncoding.EncodeToString(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := hex.DecodeString("011b3adaba3661df24575b9db8b2d46083087393caab52af572a134ef0f24fcde994de55815543e3267cccfb9a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := k.Open(sealed, []byte("user-1")); err != nil || string(got) != "JBSWY3DPEHPK3PXP" {
+		t.Errorf("Open = %q, %v", got, err)
+	}
+	const mac = "0e31f90caad5b7278856632d2f88fabd46d2751cbeb90e5cac5b6c27e17ceef0"
+	if got := hex.EncodeToString(k.MAC([]byte("ABCDEFGHJK"))); got != mac {
+		t.Errorf("MAC = %s, want %s", got, mac)
 	}
 }

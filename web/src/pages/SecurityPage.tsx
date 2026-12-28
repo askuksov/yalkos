@@ -18,6 +18,8 @@ import { Button } from '../ui/Button'
 type Status = TwoFactorStatusResult['twoFactorStatus']
 type Action = 'setup' | 'replace' | 'regenerate' | 'disable'
 
+const setupDocsURL = 'https://github.com/askuksov/yalkos/blob/main/docs/install.md#secret-key'
+
 /** Settings → Security: two-factor authentication of the signed-in user. */
 export function SecurityPage() {
   const { t } = useTranslation(['settings', 'common'])
@@ -61,7 +63,18 @@ export function SecurityPage() {
 
 function Overview({ status: s, onAction }: { status: Status; onAction: (action: Action) => void }) {
   const { t } = useTranslation('settings')
-  if (!s.available) return <p>{t('security.unavailable')}</p>
+  if (!s.available) {
+    return (
+      <section className={st.section}>
+        <p>{t('security.unavailable')}</p>
+        <p>
+          <a href={setupDocsURL} target="_blank" rel="noreferrer">
+            {t('security.setupDocs')}
+          </a>
+        </p>
+      </section>
+    )
+  }
   if (!s.enabled) {
     return (
       <section className={st.section}>
@@ -115,7 +128,9 @@ function Regenerate({ onClose }: { onClose: () => void }) {
         <Button type="submit" variant="primary" disabled={regenerate.isPending}>
           {t('security.regenerateSubmit')}
         </Button>
-        <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
+        <Button onClick={onClose} disabled={regenerate.isPending}>
+          {t('common:actions.cancel')}
+        </Button>
       </div>
     </form>
   )
@@ -144,7 +159,9 @@ function TurnOff({ onClose }: { onClose: () => void }) {
         <Button type="submit" variant="danger" disabled={disable.isPending}>
           {t('security.turnOffSubmit')}
         </Button>
-        <Button onClick={onClose}>{t('common:actions.cancel')}</Button>
+        <Button onClick={onClose} disabled={disable.isPending}>
+          {t('common:actions.cancel')}
+        </Button>
       </div>
     </form>
   )

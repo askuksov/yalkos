@@ -213,7 +213,8 @@ func (s *Service) DisableTwoFactor(ctx context.Context, userID uuid.UUID, passwo
 // ResetTwoFactor turns two-factor authentication off for the user with email,
 // without a password, a code or the secret key: the server operator's way to
 // let someone back in. It ends their sessions. An unknown address returns
-// ErrNoSuchUser.
+// ErrNoSuchUser; a user with nothing to reset returns ErrTwoFactorOff and is
+// left as they are.
 func (s *Service) ResetTwoFactor(ctx context.Context, email string) error {
 	u, err := s.q.GetUserByEmail(ctx, strings.TrimSpace(email))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -235,7 +236,12 @@ func (s *Service) ResetAllTwoFactor(ctx context.Context) ([]string, error) {
 	}
 	var done []string
 	for _, u := range users {
-		if err := s.resetTwoFactor(ctx, u.ID); err != nil {
+		err := s.resetTwoFactor(ctx, u.ID)
+		// Turned off since the list was read: there is nothing to report.
+		if errors.Is(err, ErrTwoFactorOff) {
+			continue
+		}
+		if err != nil {
 			return done, fmt.Errorf("reset %s: %w", u.Email, err)
 		}
 		done = append(done, u.Email)
@@ -262,6 +268,9 @@ func (s *Service) resetTwoFactor(ctx context.Context, userID uuid.UUID) error {
 		u, err := tx.LockUser(ctx, userID)
 		if err != nil {
 			return fmt.Errorf("lock user: %w", err)
+		}
+		if u.TotpEnabledAt == nil && u.TotpPendingSecret == nil {
+			return ErrTwoFactorOff
 		}
 		if err := tx.ClearTOTP(ctx, userID); err != nil {
 			return fmt.Errorf("clear secret: %w", err)

@@ -73,6 +73,24 @@ func TestResetOneTwoFactor(t *testing.T) {
 	}
 }
 
+func TestResetWithoutTwoFactor(t *testing.T) {
+	e, owner, _ := twoFactorEnv(t)
+	m := e.withMailer()
+	before := e.twoFactorLeft(t, owner.ID)
+	if before == 0 {
+		t.Fatal("no session to keep")
+	}
+	if err := e.svc.ResetTwoFactor(context.Background(), ownerEmail); !errors.Is(err, account.ErrTwoFactorOff) {
+		t.Errorf("err = %v, want ErrTwoFactorOff", err)
+	}
+	if n := e.twoFactorLeft(t, owner.ID); n != before {
+		t.Errorf("%d sessions, want %d", n, before)
+	}
+	if len(m.queued) != 0 {
+		t.Errorf("queued = %+v", m.queued)
+	}
+}
+
 func TestResetAllTwoFactor(t *testing.T) {
 	e, owner, session := twoFactorEnv(t)
 	ctx := context.Background()

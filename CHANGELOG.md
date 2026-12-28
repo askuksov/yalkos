@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - In a private project only people who can see it can lead its milestones; a lead who loses access is removed from the milestone, and the confirmations say how many milestones lose their lead. `yalkos import plane` leaves such leads out and lists them in the report.
+- The Yalkos API's `login` and `resetPassword` return `SignInResult`: either the signed-in user or, with two-factor authentication on, a `twoFactorChallenge` to send with `verifyTwoFactor`.
 
 ### Fixed
 

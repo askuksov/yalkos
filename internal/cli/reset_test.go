@@ -115,12 +115,13 @@ func TestResetAllTwoFactorConfirm(t *testing.T) {
 	const list = "will reset two-factor authentication for:\nowner@example.com\nmax@example.com\n"
 	const done = "two-factor authentication reset for owner@example.com\n" +
 		"two-factor authentication reset for max@example.com\n"
+	const prompt = `type "yes" to continue: `
 	_, env, pool := resetEnv(t)
 
 	for _, answer := range []string{"no\n", "y\n", ""} {
 		env.Stdin = strings.NewReader(answer)
 		code, out, errOut := run([]string{"user", "reset-2fa", "--all"}, env)
-		if code != 1 || out != list || errOut != "aborted\n" {
+		if code != 1 || out != list || errOut != prompt+"aborted\n" {
 			t.Errorf("answer %q: exit %d, stdout %q, stderr %q", answer, code, out, errOut)
 		}
 	}
@@ -130,7 +131,7 @@ func TestResetAllTwoFactorConfirm(t *testing.T) {
 
 	env.Stdin = strings.NewReader("yes\n")
 	code, out, errOut := run([]string{"user", "reset-2fa", "--all"}, env)
-	if code != 0 || out != list+done {
+	if code != 0 || out != list+done || errOut != prompt {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	if n := countRows(t, pool, enabledUsers); n != 0 {
@@ -146,11 +147,37 @@ func TestResetAllTwoFactorConfirm(t *testing.T) {
 func TestResetAllTwoFactorYes(t *testing.T) {
 	_, env, pool := resetEnv(t)
 	code, out, errOut := run([]string{"user", "reset-2fa", "--all", "--yes"}, env)
-	if code != 0 || !strings.Contains(out, "two-factor authentication reset for max@example.com\n") {
+	if code != 0 || errOut != "" || !strings.Contains(out, "two-factor authentication reset for max@example.com\n") {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	if n := countRows(t, pool, enabledUsers); n != 0 {
 		t.Errorf("%d users with two-factor authentication, want 0", n)
+	}
+}
+
+// A user without two-factor authentication keeps their sessions and gets no
+// email.
+func TestResetTwoFactorWithoutTwoFactor(t *testing.T) {
+	vars, env, pool := resetEnv(t)
+	if code, _, errOut := run([]string{"user", "reset-2fa", "--email", "max@example.com"}, env); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	const session = `INSERT INTO sessions (token_hash, user_id, expires_at)
+		SELECT '\\x01'::bytea, id, now() + interval '1 day' FROM users WHERE email = 'max@example.com'`
+	if _, err := pool.Exec(context.Background(), session); err != nil {
+		t.Fatal(err)
+	}
+	vars["SMTP_HOST"], vars["SMTP_FROM"] = "smtp.invalid", "yalkos@example.com"
+	code, out, errOut := run([]string{"user", "reset-2fa", "--email", "max@example.com"}, env)
+	if code != 0 || out != "max@example.com has no two-factor authentication\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM sessions s JOIN users u ON u.id = s.user_id
+		WHERE u.email = 'max@example.com'`); n != 1 {
+		t.Errorf("%d sessions, want 1", n)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM email_messages`); n != 0 {
+		t.Errorf("%d emails, want 0", n)
 	}
 }
 
