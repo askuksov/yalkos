@@ -47,7 +47,7 @@ Under **Settings → Security**, press **Turn off**, enter your password and a c
 
 The Owner can switch on **Require two-factor authentication for everyone** on the **Members** page. The switch is available once the server has a secret key and the Owner's own two-factor authentication is on. Before it takes effect, a confirmation says how many members do not have it yet.
 
-Those members stay signed in, but all they can do is set it up or sign out. New members set it up right after joining. Nobody can turn it off while it is required. Owners and Admins see on the **Members** page who has it on.
+Those members stay signed in, but all they can do is set it up or sign out. New members set it up right after joining. Nobody can turn their own two-factor authentication off while it is required. The Owner can switch the requirement off again with the same switch. Owners and Admins see on the **Members** page who has it on.
 
 ## Security emails
 
@@ -70,7 +70,7 @@ openssl rand -base64 32 > secret.key
 chmod 600 secret.key
 ```
 
-With Docker Compose the file also has to be readable by the app's user and mounted into the container; follow [Installing → Secret key](install.md#secret-key).
+With Docker Compose the file also has to be mounted into the container and, on Linux with Docker Engine, owned by the app's user; follow [Installing → Secret key](install.md#secret-key).
 
 Back the key up, separately from the database dumps. A dump together with the key defeats the protection; without the key, every user's two-factor authentication must be reset.
 
@@ -82,13 +82,13 @@ For a user who has lost both the authenticator and the recovery codes, run in th
 docker compose run --rm app user reset-2fa --email you@example.com
 ```
 
-The command turns that user's two-factor authentication off and ends their sessions. If the workspace requires it, they set it up again after signing in.
+The command turns that user's two-factor authentication off and ends their sessions. If the workspace requires it, they set it up again after signing in. For a user who has it neither on nor being set up, the command says so and changes nothing.
 
 ```sh
 docker compose run --rm app user reset-2fa --all
 ```
 
-`--all` does the same for everyone who has it on or was setting it up. It lists them and asks you to type `yes`; add `--yes` to skip the question.
+`--all` does the same for everyone who has it on or was setting it up. It lists them and asks you to type `yes` (`type "yes" to continue:`); add `--yes` to skip the question.
 
 The command works directly on the database, needs no secret key and does not need a running server. Without Docker it is `bin/yalkos user reset-2fa --email <email> | --all [--yes]`.
 
@@ -105,6 +105,22 @@ SECRET_KEY_FILE does not match the key 2FA secrets were encrypted with; put the 
 ```
 
 "In use" means that someone has two-factor authentication on or the workspace requires it.
+
+A key file that cannot be read or does not hold a key stops the start too:
+
+```
+SECRET_KEY_FILE: open /run/secrets/secret_key: permission denied
+```
+
+The app's user cannot read the file: fix its owner and mode as described in [Installing → Secret key](install.md#secret-key).
+
+```
+SECRET_KEY_FILE: the key must be 32 bytes, base64
+```
+
+The file holds something else than one key of 32 bytes in base64.
+
+When the workspace requires two-factor authentication, the server needs a key to start, and `reset-2fa --all` does not turn the requirement off: put the key back, or create a new one and then run `reset-2fa --all`.
 
 Put the right key back if you have it. If it is lost, create a new one as described in [Installing → Secret key](install.md#secret-key) (remove the old `secret.key` first), reset everyone and start the app:
 

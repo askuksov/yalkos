@@ -239,6 +239,8 @@ function TwoFactorRequirement({ membersWithout }: { membersWithout?: number }) {
   // Only turning on needs the server key and the Owner's own two-factor authentication.
   const blocked = s.required ? null : !s.available ? 'key' : !s.enabled ? 'own' : null
   const close = () => {
+    // The dialog stays until the answer is in, so that it is not lost.
+    if (save.isPending) return
     setConfirming(false)
     save.reset()
   }
@@ -274,7 +276,9 @@ function TwoFactorRequirement({ membersWithout }: { membersWithout?: number }) {
         <p>{membersWithout === undefined ? t('common:status.loading') : t('members.requireBody', { count: membersWithout })}</p>
         {save.error && <p role="alert">{errorMessage(save.error)}</p>}
         <div className={st.actions}>
-          <Button onClick={close}>{t('common:actions.cancel')}</Button>
+          <Button onClick={close} disabled={save.isPending}>
+            {t('common:actions.cancel')}
+          </Button>
           <Button variant="primary" disabled={membersWithout === undefined || save.isPending} onClick={() => save.mutate(true)}>
             {t('members.requireConfirm')}
           </Button>

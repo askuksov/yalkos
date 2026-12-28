@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -290,6 +290,30 @@ describe('MembersPage two-factor authentication', () => {
     expect(callsOf('SetTwoFactorRequired')).toEqual([{ required: true }])
     expect(callsOf('Members').length).toBeGreaterThan(reads)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the dialog open while the requirement is being saved', async () => {
+    const user = userEvent.setup()
+    serve({
+      Projects: () => ({ projects: { nodes: [] } }),
+      SetupStatus: () => ({ setupStatus: { needed: false, emailEnabled: false } }),
+      Viewer: () => ({ viewer: owner }),
+      Members: () => ({ members: team }),
+      Invites: () => ({ invites: [] }),
+      TwoFactorStatus: () => ({ twoFactorStatus: twoFactor() }),
+      SetTwoFactorRequired: () => new Promise<never>(() => {}),
+    })
+    renderAt('/settings/members')
+    await cellsOf('Ann')
+    await user.click(await screen.findByRole('switch', { name: switchName }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Require' }))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled())
+    // Esc, the close button and a backdrop click.
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+    fireEvent.mouseDown(dialog)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
   it('says when every active member already has it', async () => {

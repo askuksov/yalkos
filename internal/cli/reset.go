@@ -62,6 +62,9 @@ func resetTwoFactor(args []string, env Env) int {
 		case errors.Is(err, account.ErrNoSuchUser):
 			_, _ = fmt.Fprintf(env.Stderr, "no user with email %s\n", *email)
 			return 1
+		case errors.Is(err, account.ErrTwoFactorOff):
+			_, _ = fmt.Fprintf(env.Stdout, "%s has no two-factor authentication\n", *email)
+			return 0
 		case err != nil:
 			_, _ = fmt.Fprintln(env.Stderr, err)
 			return 1
@@ -100,6 +103,7 @@ func resetTwoFactor(args []string, env Env) int {
 
 // confirmed reads one line from stdin and accepts only "yes".
 func confirmed(env Env) bool {
+	_, _ = fmt.Fprint(env.Stderr, `type "yes" to continue: `)
 	if env.Stdin == nil {
 		return false
 	}

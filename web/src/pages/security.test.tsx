@@ -111,6 +111,28 @@ describe('security settings', () => {
     expect(callsOf('ReplaceAuthenticator')).toEqual([{ password: 'owner-password', code: '654321' }])
   })
 
+  it('disables Cancel while the new authenticator is being confirmed', async () => {
+    const never = () => new Promise<never>(() => {})
+    serve(handlers(() => status(), { StartTwoFactorSetup: () => ({ startTwoFactorSetup: setupData }), ConfirmTwoFactorSetup: never }))
+    renderAt('/settings/security')
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }))
+    await userEvent.type(screen.getByLabelText('Password'), 'owner-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await userEvent.type(await screen.findByLabelText('Code from the app'), '123456')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled())
+  })
+
+  it('disables Cancel while codes are being regenerated', async () => {
+    serve(handlers(() => on(), { RegenerateRecoveryCodes: () => new Promise<never>(() => {}) }))
+    renderAt('/settings/security')
+    await userEvent.click(await screen.findByRole('button', { name: 'Regenerate recovery codes' }))
+    await userEvent.type(screen.getByLabelText('Code from the app'), '123456')
+    await userEvent.click(screen.getByRole('button', { name: 'Regenerate' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled())
+  })
+
   it('names a wrong password and a wrong code', async () => {
     let wrong = 'password'
     serve(handlers(() => on(), { DisableTwoFactor: () => invalid(wrong)() }))
@@ -156,6 +178,10 @@ describe('security settings', () => {
     serve(handlers(() => status({ available: false })))
     renderAt('/settings/security')
     expect(await screen.findByText(/This server has no secret key/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'How to set up the secret key' })).toHaveAttribute(
+      'href',
+      'https://github.com/askuksov/yalkos/blob/main/docs/install.md#secret-key',
+    )
     expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument()
   })
 

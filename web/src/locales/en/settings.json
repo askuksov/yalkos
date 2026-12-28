@@ -86,6 +86,7 @@
     "title": "Two-factor authentication",
     "hint": "Besides your password, sign-in asks for a code from an authenticator app.",
     "unavailable": "This server has no secret key, so two-factor authentication is not available. Ask the administrator to set it up.",
+    "setupDocs": "How to set up the secret key",
     "off": "Two-factor authentication is off.",
     "on": "Two-factor authentication is on.",
     "codesLeft_one": "{{count}} recovery code left.",

@@ -63,7 +63,12 @@ export function SetupFlow({ mode, onDone, onCancel }: Props) {
     e.preventDefault()
     action()
   }
-  const cancel = onCancel && <Button onClick={onCancel}>{t('common:actions.cancel')}</Button>
+  // Leaving while a request runs would lose its answer.
+  const cancel = onCancel && (
+    <Button onClick={onCancel} disabled={start.isPending || confirm.isPending}>
+      {t('common:actions.cancel')}
+    </Button>
+  )
 
   if (!setup) {
     return (

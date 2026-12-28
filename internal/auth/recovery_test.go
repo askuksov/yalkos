@@ -6,7 +6,7 @@ import (
 )
 
 func TestNewRecoveryCodes(t *testing.T) {
-	format := regexp.MustCompile(`^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$`)
+	format := regexp.MustCompile(`^[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}$`)
 	codes := NewRecoveryCodes()
 	if len(codes) != 10 {
 		t.Fatalf("got %d codes, want 10", len(codes))

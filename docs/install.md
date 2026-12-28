@@ -255,7 +255,7 @@ An older image does not run on a database that a newer version has migrated: `/r
 
 ## Backup and restore
 
-A complete backup is two files: the database dump and an archive of the uploaded files (the `/data` volume). Take both together. If you use [two-factor authentication](two-factor.md), also keep a copy of the [secret key](#secret-key), stored apart from these two. Run in the directory with `docker-compose.yml` and `.env`:
+A complete backup is two files: the database dump and an archive of the uploaded files (the `/data` volume). Take both together. If you use [two-factor authentication](two-factor.md), also keep a copy of the [secret key](#secret-key) (`secret.key`), stored apart from these two: someone who has both a dump and the key can read the authenticator secrets. On Linux, reading the key needs `sudo` once it belongs to uid 65532. Keep a copy of `docker-compose.override.yml`, which mounts it, as well. Run in the directory with `docker-compose.yml` and `.env`:
 
 ```sh
 docker compose exec -T db pg_dump -U yalkos yalkos > yalkos.sql.tmp &&
@@ -272,6 +272,8 @@ The first command writes the dump, the second archives the files into `yalkos-da
 ### Restore
 
 Restoring starts from a directory with `docker-compose.yml` and `.env`, both data volumes empty or about to be replaced, and the two backup files `yalkos.sql` and `yalkos-data.tgz` in the same directory. On a new server, create the directory with `mkdir yalkos && cd yalkos` and copy those four files into it; the `.env` of the old server is the easiest choice, but a new `.env` with a new password works too, because the dump holds no database passwords. Use the compose file of the Yalkos version that made the backup, or a newer one.
+
+If you use two-factor authentication, also put `secret.key` and `docker-compose.override.yml` back into the directory before starting; on Linux with Docker Engine, give the key to the app's user again (`sudo chown 65532:65532 secret.key`, with `chmod 600`). A new `.env` needs the `YALKOS_SECRET_KEY_FILE` line from [Secret key](#secret-key). Without the key the app refuses to start.
 
 The app must not run until both parts are back: a started app would initialize an empty schema, and stored files that no database row references are removed after 24 hours.
 
@@ -360,10 +362,15 @@ An invalid value stops the app at start with a message naming the variable; read
 ```sh
 openssl rand -base64 32 > secret.key
 chmod 600 secret.key
+```
+
+On Linux with Docker Engine, also give the file to the app's user:
+
+```sh
 sudo chown 65532:65532 secret.key
 ```
 
-The last line lets the app, which runs as uid 65532, read the file: Compose mounts it with the owner and mode it has on the server.
+The app runs as uid 65532, and Docker Engine mounts the file with the owner and mode it has on the server. On macOS (Docker Desktop, OrbStack) `chmod 600` is enough: skip the `chown`.
 
 Mount the file with a compose `secrets:` entry. Put it into `docker-compose.override.yml` next to `docker-compose.yml`, which Compose reads by itself and an upgrade does not replace (if you already have such a file, add the entries to it):
 
@@ -455,7 +462,6 @@ To connect, a person opens **Settings → Notifications** and presses **Connect 
   ```
 
   It also works while the server does not start. More in [Two-factor authentication](two-factor.md#reset-from-the-server).
-
 
 - **Import from Plane**: `yalkos import plane` is described in [the README](../README.md#import-from-plane).
 
