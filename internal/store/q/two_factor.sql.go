@@ -99,9 +99,14 @@ func (q *Queries) DeleteChallenge(ctx context.Context, tokenHash []byte) error {
 }
 
 const deleteExpiredChallenges = `-- name: DeleteExpiredChallenges :exec
-DELETE FROM two_factor_challenges WHERE expires_at <= $1::timestamptz
+DELETE FROM two_factor_challenges WHERE token_hash IN (
+    SELECT token_hash FROM two_factor_challenges
+    WHERE expires_at <= $1::timestamptz
+    FOR UPDATE SKIP LOCKED
+)
 `
 
+// Rows another transaction holds are left for a later run instead of waited on.
 func (q *Queries) DeleteExpiredChallenges(ctx context.Context, now time.Time) error {
 	_, err := q.db.Exec(ctx, deleteExpiredChallenges, now)
 	return err

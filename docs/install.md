@@ -370,7 +370,7 @@ On Linux with Docker Engine, also give the file to the app's user:
 sudo chown 65532:65532 secret.key
 ```
 
-The app runs as uid 65532, and Docker Engine mounts the file with the owner and mode it has on the server. On macOS (Docker Desktop, OrbStack) `chmod 600` is enough: skip the `chown`.
+The app runs as uid 65532, and Docker Engine mounts the file with the owner and mode it has on the server. On macOS (Docker Desktop, OrbStack) `chmod 600` is enough: skip the `chown`. A file owned by uid 65532 is not readable by the app there (checked on OrbStack: a `600` file owned by the host user is readable, a `600` file owned by 65532 is not).
 
 Mount the file with a compose `secrets:` entry. Put it into `docker-compose.override.yml` next to `docker-compose.yml`, which Compose reads by itself and an upgrade does not replace (if you already have such a file, add the entries to it):
 
