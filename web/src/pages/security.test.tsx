@@ -147,6 +147,53 @@ describe('security settings', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Wrong code.'))
   })
 
+  it('drops the error once a field changes', async () => {
+    serve(handlers(() => on(), { DisableTwoFactor: invalid('code'), RegenerateRecoveryCodes: invalid('code') }))
+    renderAt('/settings/security')
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+    const password = screen.getByLabelText('Password')
+    const code = screen.getByLabelText('Authentication or recovery code')
+    await userEvent.type(password, 'owner-password')
+    await userEvent.type(code, '000000')
+    for (const field of [code, password]) {
+      await userEvent.click(screen.getByRole('button', { name: 'Turn off two-factor authentication' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Wrong code.')
+      await userEvent.type(field, '1')
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    }
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Regenerate recovery codes' }))
+    await userEvent.type(screen.getByLabelText('Code from the app'), '000000')
+    await userEvent.click(screen.getByRole('button', { name: 'Regenerate' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong code.')
+    await userEvent.type(screen.getByLabelText('Code from the app'), '1')
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
+  it('drops the setup errors once a field changes', async () => {
+    let wrongPassword = true
+    serve(
+      handlers(() => status(), {
+        StartTwoFactorSetup: () => (wrongPassword ? invalid('password')() : { startTwoFactorSetup: setupData }),
+        ConfirmTwoFactorSetup: invalid('code'),
+      }),
+    )
+    renderAt('/settings/security')
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }))
+    await userEvent.type(screen.getByLabelText('Password'), 'nope')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong password.')
+    await userEvent.type(screen.getByLabelText('Password'), '1')
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    wrongPassword = false
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await userEvent.type(await screen.findByLabelText('Code from the app'), '000000')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong code.')
+    await userEvent.type(screen.getByLabelText('Code from the app'), '1')
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
   it('turns it off', async () => {
     let current = on()
     serve(

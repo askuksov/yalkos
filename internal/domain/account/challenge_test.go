@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/askuksov/yalkos/internal/auth"
 	"github.com/askuksov/yalkos/internal/domain/account"
 )
 
@@ -253,4 +254,42 @@ func TestResetPasswordWithTokenTwoFactor(t *testing.T) {
 		t.Errorf("session: %+v, %v", s, err)
 	}
 	e.challenge(t, ownerEmail, "reset-password-1")
+}
+
+// Cleaning up expired challenges must not wait for a row another transaction
+// holds.
+func TestChallengeCleanupSkipsLockedRows(t *testing.T) {
+	e, owner, session := twoFactorEnv(t)
+	ctx := context.Background()
+	e.enable(t, owner.ID, ownerPass, session)
+	locked := e.challenge(t, ownerEmail, ownerPass)
+	e.challenge(t, ownerEmail, ownerPass)
+	e.clock.add(5*time.Minute + time.Second)
+
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM two_factor_challenges WHERE token_hash = $1 FOR UPDATE`,
+		auth.HashSecret(locked)); err != nil {
+		t.Fatal(err)
+	}
+
+	short, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, _, err = e.svc.Login(short, ownerEmail, ownerPass, ip)
+	var cr *account.ChallengeRequired
+	if !errors.As(err, &cr) {
+		t.Fatalf("Login = %v, want a challenge without waiting", err)
+	}
+	// The locked row stays, the other expired one is gone, the new one is there.
+	var kept bool
+	if err := e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM two_factor_challenges WHERE token_hash = $1)`,
+		auth.HashSecret(locked)).Scan(&kept); err != nil || !kept {
+		t.Errorf("locked row kept = %v, %v; want true", kept, err)
+	}
+	if n := e.count(t, "two_factor_challenges"); n != 2 {
+		t.Errorf("challenges = %d, want 2", n)
+	}
 }

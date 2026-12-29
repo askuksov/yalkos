@@ -7,6 +7,7 @@ import { ConfirmTwoFactorSetupMutation, ReplaceAuthenticatorMutation, StartTwoFa
 import st from '../../app/settings.module.css'
 import { useCopy } from '../../lib/clipboard'
 import { Button } from '../../ui/Button'
+import { clearingError } from './clearingError'
 import { useTwoFactorError } from './errorText'
 import { CodeField, PasswordField } from './Fields'
 import { QrCode } from './QrCode'
@@ -73,8 +74,8 @@ export function SetupFlow({ mode, onDone, onCancel }: Props) {
   if (!setup) {
     return (
       <form onSubmit={submit(() => start.mutate())}>
-        <PasswordField value={password} onChange={setPassword} autoFocus />
-        {mode === 'replace' && <CodeField value={current} onChange={setCurrent} recovery />}
+        <PasswordField value={password} onChange={clearingError(start, setPassword)} autoFocus />
+        {mode === 'replace' && <CodeField value={current} onChange={clearingError(start, setCurrent)} recovery />}
         {start.error && <p role="alert">{errorText(start.error)}</p>}
         <div className={st.inlineRow}>
           <Button type="submit" variant="primary" disabled={start.isPending}>
@@ -90,7 +91,7 @@ export function SetupFlow({ mode, onDone, onCancel }: Props) {
       <p>{t('security.scan')}</p>
       <QrCode value={setup.otpauthUri} />
       <ManualKey secret={setup.secret} />
-      <CodeField value={code} onChange={setCode} autoFocus />
+      <CodeField value={code} onChange={clearingError(confirm, setCode)} autoFocus />
       {confirm.error && <p role="alert">{errorText(confirm.error)}</p>}
       <div className={st.inlineRow}>
         <Button type="submit" variant="primary" disabled={confirm.isPending}>

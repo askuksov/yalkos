@@ -8,6 +8,7 @@ import { DisableTwoFactorMutation, RegenerateRecoveryCodesMutation, TwoFactorSta
 import { PageHeader } from '../app/PageHeader'
 import st from '../app/settings.module.css'
 import { FEW_RECOVERY_CODES } from '../auth/recoveryCodes'
+import { clearingError } from '../features/two-factor/clearingError'
 import { useTwoFactorError } from '../features/two-factor/errorText'
 import { CodeField, PasswordField } from '../features/two-factor/Fields'
 import { RecoveryCodes } from '../features/two-factor/RecoveryCodes'
@@ -122,7 +123,7 @@ function Regenerate({ onClose }: { onClose: () => void }) {
   }
   return (
     <form onSubmit={submit}>
-      <CodeField value={code} onChange={setCode} autoFocus />
+      <CodeField value={code} onChange={clearingError(regenerate, setCode)} autoFocus />
       {regenerate.error && <p role="alert">{errorText(regenerate.error)}</p>}
       <div className={st.inlineRow}>
         <Button type="submit" variant="primary" disabled={regenerate.isPending}>
@@ -152,8 +153,8 @@ function TurnOff({ onClose }: { onClose: () => void }) {
   }
   return (
     <form onSubmit={submit}>
-      <PasswordField value={password} onChange={setPassword} autoFocus />
-      <CodeField value={code} onChange={setCode} recovery />
+      <PasswordField value={password} onChange={clearingError(disable, setPassword)} autoFocus />
+      <CodeField value={code} onChange={clearingError(disable, setCode)} recovery />
       {disable.error && <p role="alert">{errorText(disable.error)}</p>}
       <div className={st.inlineRow}>
         <Button type="submit" variant="danger" disabled={disable.isPending}>

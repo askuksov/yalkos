@@ -122,9 +122,10 @@ The file holds something else than one key of 32 bytes in base64.
 
 When the workspace requires two-factor authentication, the server needs a key to start, and `reset-2fa --all` does not turn the requirement off: put the key back, or create a new one and then run `reset-2fa --all`.
 
-Put the right key back if you have it. If it is lost, create a new one as described in [Installing → Secret key](install.md#secret-key) (remove the old `secret.key` first), reset everyone and start the app:
+Put the right key back if you have it. If it is lost, create a new one as described in [Installing → Secret key](install.md#secret-key) (remove the old `secret.key` first), reset everyone and start the app. Stop the app first, so nobody turns two-factor authentication on with the old key while you reset, and recreate it so it reads the new key.
 
 ```sh
+docker compose stop app
 docker compose run --rm app user reset-2fa --all
-docker compose up -d --wait
+docker compose up -d --force-recreate --wait app
 ```

@@ -52,7 +52,12 @@ DELETE FROM two_factor_challenges WHERE token_hash = $1;
 DELETE FROM two_factor_challenges WHERE user_id = $1;
 
 -- name: DeleteExpiredChallenges :exec
-DELETE FROM two_factor_challenges WHERE expires_at <= sqlc.arg(now)::timestamptz;
+-- Rows another transaction holds are left for a later run instead of waited on.
+DELETE FROM two_factor_challenges WHERE token_hash IN (
+    SELECT token_hash FROM two_factor_challenges
+    WHERE expires_at <= sqlc.arg(now)::timestamptz
+    FOR UPDATE SKIP LOCKED
+);
 
 -- name: AnyTwoFactorEnabled :one
 SELECT EXISTS (SELECT 1 FROM users WHERE totp_enabled_at IS NOT NULL);
