@@ -7,11 +7,11 @@ import { ConfirmTwoFactorSetupMutation, ReplaceAuthenticatorMutation, StartTwoFa
 import st from '../../app/settings.module.css'
 import { useCopy } from '../../lib/clipboard'
 import { Button } from '../../ui/Button'
-import { clearingError } from './clearingError'
 import { useTwoFactorError } from './errorText'
 import { CodeField, PasswordField } from './Fields'
 import { QrCode } from './QrCode'
 import { RecoveryCodes } from './RecoveryCodes'
+import { useEditHidesError } from './useEditHidesError'
 
 type Setup = { secret: string; otpauthUri: string }
 
@@ -57,6 +57,8 @@ export function SetupFlow({ mode, onDone, onCancel }: Props) {
       setSetup(null)
     },
   })
+  const startError = useEditHidesError(start.error)
+  const confirmError = useEditHidesError(confirm.error)
 
   if (codes) return <RecoveryCodes codes={codes} onDone={onDone} />
 
@@ -74,9 +76,9 @@ export function SetupFlow({ mode, onDone, onCancel }: Props) {
   if (!setup) {
     return (
       <form onSubmit={submit(() => start.mutate())}>
-        <PasswordField value={password} onChange={clearingError(start, setPassword)} autoFocus />
-        {mode === 'replace' && <CodeField value={current} onChange={clearingError(start, setCurrent)} recovery />}
-        {start.error && <p role="alert">{errorText(start.error)}</p>}
+        <PasswordField value={password} onChange={startError.onEdit(setPassword)} autoFocus />
+        {mode === 'replace' && <CodeField value={current} onChange={startError.onEdit(setCurrent)} recovery />}
+        {startError.error && <p role="alert">{errorText(startError.error)}</p>}
         <div className={st.inlineRow}>
           <Button type="submit" variant="primary" disabled={start.isPending}>
             {t('security.continue')}
@@ -91,8 +93,8 @@ export function SetupFlow({ mode, onDone, onCancel }: Props) {
       <p>{t('security.scan')}</p>
       <QrCode value={setup.otpauthUri} />
       <ManualKey secret={setup.secret} />
-      <CodeField value={code} onChange={clearingError(confirm, setCode)} autoFocus />
-      {confirm.error && <p role="alert">{errorText(confirm.error)}</p>}
+      <CodeField value={code} onChange={confirmError.onEdit(setCode)} autoFocus />
+      {confirmError.error && <p role="alert">{errorText(confirmError.error)}</p>}
       <div className={st.inlineRow}>
         <Button type="submit" variant="primary" disabled={confirm.isPending}>
           {t('security.confirm')}

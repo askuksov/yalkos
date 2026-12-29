@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -38,6 +38,32 @@ function handlers(st: () => Record<string, unknown>, extra: Record<string, Handl
 
 const invalid = (field: string) => () => {
   throw new GraphQLRequestError('INVALID_INPUT', 'incorrect', { field, reason: 'mismatch' })
+}
+
+/** Fails the first request; the retry answers when the test says so. */
+function failsThenWaits(field: string) {
+  let resolve!: (value: unknown) => void
+  let reject!: (reason: unknown) => void
+  const answer = new Promise<unknown>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  let calls = 0
+  const handler: Handler = () => (calls++ === 0 ? invalid(field)() : answer)
+  return { handler, resolve, reject }
+}
+
+/**
+ * Submits again and edits a field at once, before the form has rendered the
+ * running request, then goes on editing while it waits.
+ */
+async function retryAndEdit(submit: string, ...labels: string[]) {
+  fireEvent.click(screen.getByRole('button', { name: submit }))
+  fireEvent.change(screen.getByLabelText(labels[0]), { target: { value: '1' } })
+  for (const label of labels) await userEvent.type(screen.getByLabelText(label), '2')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: submit })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
 }
 
 describe('security settings', () => {
@@ -131,6 +157,77 @@ describe('security settings', () => {
     await userEvent.type(screen.getByLabelText('Code from the app'), '123456')
     await userEvent.click(screen.getByRole('button', { name: 'Regenerate' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled())
+  })
+
+  it('keeps a retried setup start pending while its fields are edited', async () => {
+    const start = failsThenWaits('password')
+    serve(handlers(() => status(), { StartTwoFactorSetup: start.handler }))
+    renderAt('/settings/security')
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }))
+    await userEvent.type(screen.getByLabelText('Password'), 'nope')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await screen.findByRole('alert')
+    await retryAndEdit('Continue', 'Password')
+    start.resolve({ startTwoFactorSetup: setupData })
+    expect(await screen.findByRole('img', { name: 'QR code for your authenticator app' })).toBeInTheDocument()
+    expect(screen.getByText('JBSW Y3DP EHPK 3PXP')).toBeInTheDocument()
+  })
+
+  it('keeps a retried confirmation pending while the code is edited', async () => {
+    const confirm = failsThenWaits('code')
+    serve(handlers(() => status(), { StartTwoFactorSetup: () => ({ startTwoFactorSetup: setupData }), ConfirmTwoFactorSetup: confirm.handler }))
+    renderAt('/settings/security')
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }))
+    await userEvent.type(screen.getByLabelText('Password'), 'owner-password')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await userEvent.type(await screen.findByLabelText('Code from the app'), '000000')
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await screen.findByRole('alert')
+    await retryAndEdit('Confirm', 'Code from the app')
+    confirm.resolve({ confirmTwoFactorSetup: codes })
+    expect(await screen.findByText(codes[0])).toBeInTheDocument()
+  })
+
+  it('keeps a retried regeneration pending while the code is edited', async () => {
+    const regenerate = failsThenWaits('code')
+    serve(handlers(() => on(), { RegenerateRecoveryCodes: regenerate.handler }))
+    renderAt('/settings/security')
+    await userEvent.click(await screen.findByRole('button', { name: 'Regenerate recovery codes' }))
+    await userEvent.type(screen.getByLabelText('Code from the app'), '000000')
+    await userEvent.click(screen.getByRole('button', { name: 'Regenerate' }))
+    await screen.findByRole('alert')
+    await retryAndEdit('Regenerate', 'Code from the app')
+    regenerate.resolve({ regenerateRecoveryCodes: codes })
+    expect(await screen.findByText(codes[0])).toBeInTheDocument()
+  })
+
+  it('keeps a retried turn off pending while its fields are edited', async () => {
+    let current = on()
+    const disable = failsThenWaits('code')
+    serve(handlers(() => current, { DisableTwoFactor: disable.handler }))
+    renderAt('/settings/security')
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+    await userEvent.type(screen.getByLabelText('Password'), 'owner-password')
+    await userEvent.type(screen.getByLabelText('Authentication or recovery code'), '000000')
+    await userEvent.click(screen.getByRole('button', { name: 'Turn off two-factor authentication' }))
+    await screen.findByRole('alert')
+    await retryAndEdit('Turn off two-factor authentication', 'Password', 'Authentication or recovery code')
+    current = status()
+    disable.resolve({ disableTwoFactor: true })
+    expect(await screen.findByRole('button', { name: 'Turn on' })).toBeInTheDocument()
+  })
+
+  it('shows the error of a retry whose fields were edited while it ran', async () => {
+    const regenerate = failsThenWaits('code')
+    serve(handlers(() => on(), { RegenerateRecoveryCodes: regenerate.handler }))
+    renderAt('/settings/security')
+    await userEvent.click(await screen.findByRole('button', { name: 'Regenerate recovery codes' }))
+    await userEvent.type(screen.getByLabelText('Code from the app'), '000000')
+    await userEvent.click(screen.getByRole('button', { name: 'Regenerate' }))
+    await screen.findByRole('alert')
+    await retryAndEdit('Regenerate', 'Code from the app')
+    regenerate.reject(new GraphQLRequestError('INVALID_INPUT', 'incorrect', { field: 'code', reason: 'mismatch' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong code.')
   })
 
   it('names a wrong password and a wrong code', async () => {

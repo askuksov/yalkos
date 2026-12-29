@@ -8,11 +8,11 @@ import { DisableTwoFactorMutation, RegenerateRecoveryCodesMutation, TwoFactorSta
 import { PageHeader } from '../app/PageHeader'
 import st from '../app/settings.module.css'
 import { FEW_RECOVERY_CODES } from '../auth/recoveryCodes'
-import { clearingError } from '../features/two-factor/clearingError'
 import { useTwoFactorError } from '../features/two-factor/errorText'
 import { CodeField, PasswordField } from '../features/two-factor/Fields'
 import { RecoveryCodes } from '../features/two-factor/RecoveryCodes'
 import { SetupFlow } from '../features/two-factor/SetupFlow'
+import { useEditHidesError } from '../features/two-factor/useEditHidesError'
 import type { TwoFactorStatusQuery as TwoFactorStatusResult } from '../gql/graphql'
 import { Button } from '../ui/Button'
 
@@ -116,6 +116,7 @@ function Regenerate({ onClose }: { onClose: () => void }) {
     mutationFn: () => request(RegenerateRecoveryCodesMutation, { code }),
     onSuccess: (data) => setCodes(data.regenerateRecoveryCodes),
   })
+  const shown = useEditHidesError(regenerate.error)
   if (codes) return <RecoveryCodes codes={codes} onDone={onClose} />
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -123,8 +124,8 @@ function Regenerate({ onClose }: { onClose: () => void }) {
   }
   return (
     <form onSubmit={submit}>
-      <CodeField value={code} onChange={clearingError(regenerate, setCode)} autoFocus />
-      {regenerate.error && <p role="alert">{errorText(regenerate.error)}</p>}
+      <CodeField value={code} onChange={shown.onEdit(setCode)} autoFocus />
+      {shown.error && <p role="alert">{errorText(shown.error)}</p>}
       <div className={st.inlineRow}>
         <Button type="submit" variant="primary" disabled={regenerate.isPending}>
           {t('security.regenerateSubmit')}
@@ -147,15 +148,16 @@ function TurnOff({ onClose }: { onClose: () => void }) {
     mutationFn: () => request(DisableTwoFactorMutation, { password, code }),
     onSuccess: onClose,
   })
+  const shown = useEditHidesError(disable.error)
   const submit = (e: FormEvent) => {
     e.preventDefault()
     disable.mutate()
   }
   return (
     <form onSubmit={submit}>
-      <PasswordField value={password} onChange={clearingError(disable, setPassword)} autoFocus />
-      <CodeField value={code} onChange={clearingError(disable, setCode)} recovery />
-      {disable.error && <p role="alert">{errorText(disable.error)}</p>}
+      <PasswordField value={password} onChange={shown.onEdit(setPassword)} autoFocus />
+      <CodeField value={code} onChange={shown.onEdit(setCode)} recovery />
+      {shown.error && <p role="alert">{errorText(shown.error)}</p>}
       <div className={st.inlineRow}>
         <Button type="submit" variant="danger" disabled={disable.isPending}>
           {t('security.turnOffSubmit')}
