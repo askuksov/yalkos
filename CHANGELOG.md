@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.10] - 2027-01-01
+
 ### Added
 
 - Two-factor authentication with an authenticator app: every user can turn it on under **Settings → Security**, with recovery codes and security emails, and the Owner can require it for everyone. See [docs/two-factor.md](docs/two-factor.md).
@@ -19,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A webhook delivery whose attempt took longer than its retry wait is retried right away instead of on a slower fallback schedule.
 - Webhooks for all projects no longer receive the previous completion and cancellation times or the removed assignee of an issue moved out of a private project.
 
 ## [0.1.9] - 2026-12-26
