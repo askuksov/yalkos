@@ -66,7 +66,7 @@ export function TwoFactorStep({ challenge, onSignedIn, onStartAgain }: Props) {
       </Button>
       {!recovery && (
         <p>
-          <Button variant="ghost" size="sm" onClick={useRecovery}>
+          <Button variant="ghost" size="sm" onClick={useRecovery} disabled={verify.isPending}>
             {t('twoFactor.useRecovery')}
           </Button>
         </p>
