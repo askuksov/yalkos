@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A long row of labels on a board card no longer wraps the due date; the labels are shortened instead.
 - The button that clears the due date of an issue no longer runs past the edge of the page.
 - The shell command on the API keys page has a title like the other snippets.
+- Pressing Esc repeatedly no longer closes a dialog while it is saving.
 
 ## [0.1.10] - 2027-01-01
 

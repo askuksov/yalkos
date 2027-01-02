@@ -20,6 +20,7 @@ type Props = {
 /**
  * Modal dialog on the native <dialog>: Esc and a backdrop click call onClose,
  * focus returns to the element that had it before opening (or to fallbackFocus).
+ * onClose is a request: the dialog stays open for as long as `open` is true.
  * Children mount only while open, so each opening starts fresh.
  */
 export function Dialog({ open, onClose, title, children, wide, bare, fallbackFocus }: Props) {
@@ -28,9 +29,11 @@ export function Dialog({ open, onClose, title, children, wide, bare, fallbackFoc
   const opener = useRef<HTMLElement | null>(null)
   const titleId = useId()
   const onCloseRef = useRef(onClose)
+  const openRef = useRef(open)
   const fallbackFocusRef = useRef(fallbackFocus)
   useLayoutEffect(() => {
     onCloseRef.current = onClose
+    openRef.current = open
     fallbackFocusRef.current = fallbackFocus
   })
 
@@ -69,6 +72,14 @@ export function Dialog({ open, onClose, title, children, wide, bare, fallbackFoc
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault()
+        onCloseRef.current()
+      }}
+      onClose={(e) => {
+        // The browser closes the dialog on a repeated Esc even though cancel was prevented.
+        // Show it again and let the owner decide: it keeps it open while an action runs.
+        const d = e.currentTarget
+        if (!openRef.current || d.open) return
+        d.showModal()
         onCloseRef.current()
       }}
       onKeyDown={(e) => {

@@ -40,6 +40,23 @@ describe('ui', () => {
     expect(opener).toHaveFocus()
   })
 
+  it('Dialog stays open when the browser closes it and onClose refuses', async () => {
+    const onClose = vi.fn()
+    render(
+      <Dialog open onClose={onClose} title="Busy">
+        <input aria-label="inside" />
+      </Dialog>,
+    )
+    const dialog = screen.getByRole('dialog') as HTMLDialogElement
+    act(() => {
+      dialog.close()
+      dialog.dispatchEvent(new Event('close'))
+    })
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(dialog).toHaveAttribute('open')
+    expect(screen.getByLabelText('inside')).toBeInTheDocument()
+  })
+
   it('popover is positioned fixed', async () => {
     const anchor = document.createElement('button')
     document.body.append(anchor)
