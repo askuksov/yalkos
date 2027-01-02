@@ -154,9 +154,15 @@ export function IssueProperties({ issue, readOnly, open, setOpen, onMove }: Prop
             onCommit={(dueDate) => update.mutate({ id: issue.id, input: { dueDate }, optimistic: { dueDate } })}
           />
           {issue.dueDate && !readOnly && (
-            <Button size="sm" variant="ghost" onClick={() => update.mutate({ id: issue.id, input: { dueDate: null }, optimistic: { dueDate: null } })}>
-              {t('props.clearDue')}
-            </Button>
+            <button
+              type="button"
+              className={s.iconButton}
+              aria-label={t('props.clearDue')}
+              title={t('props.clearDue')}
+              onClick={() => update.mutate({ id: issue.id, input: { dueDate: null }, optimistic: { dueDate: null } })}
+            >
+              <X size={12} aria-hidden />
+            </button>
           )}
         </dd>
         <dt>{t('props.parent')}</dt>

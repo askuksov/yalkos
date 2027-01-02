@@ -33,7 +33,7 @@
     "priority": "Priority",
     "assignee": "Assignee",
     "dueDate": "Due date",
-    "clearDue": "Clear",
+    "clearDue": "Clear due date",
     "parent": "Parent",
     "noParent": "None",
     "setParent": "Set parent",
