@@ -31,7 +31,7 @@ export function Chip({ label, strong }: { label: IssueLabel; strong?: boolean })
   return (
     <span className={[s.chip, strong ? s.typeChip : ''].join(' ')} data-testid="label-chip">
       <span className={s.dot} style={{ background: label.color }} aria-hidden />
-      {label.name}
+      <span className={s.chipName}>{label.name}</span>
     </span>
   )
 }

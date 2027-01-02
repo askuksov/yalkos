@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+### Fixed
+
+- A long row of labels on a board card no longer wraps the due date; the labels are shortened instead.
+
 ## [0.1.10] - 2027-01-01
 
 ### Added
