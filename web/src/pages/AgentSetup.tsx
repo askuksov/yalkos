@@ -47,7 +47,7 @@ export function AgentSetup({ apiKey }: { apiKey?: string }) {
       <Snippet label={t('apiKeys.agent.claudeCode')} text={claudeCode} copyLabel={t('apiKeys.agent.copyClaudeCode')} />
       <Snippet label={t('apiKeys.agent.openCode')} text={openCode} copyLabel={t('apiKeys.agent.copyOpenCode')} />
       <p className={st.muted}>{t('apiKeys.agent.openCodeKey')}</p>
-      <Snippet text={openCodeKey} copyLabel={t('apiKeys.agent.copyEnv')} />
+      <Snippet label={t('apiKeys.agent.shell')} text={openCodeKey} copyLabel={t('apiKeys.agent.copyEnv')} />
       <p className={st.muted}>{t('apiKeys.agent.warning')}</p>
     </section>
   )

@@ -75,6 +75,7 @@
       "intro": "Claude Code, OpenCode and other MCP clients can find, create and update issues through <code>{{url}}</code>. They act as you, with an API key from this page.",
       "claudeCode": "Claude Code",
       "openCode": "OpenCode (opencode.json)",
+      "shell": "Shell",
       "openCodeKey": "Start OpenCode with the key in YALKOS_API_KEY:",
       "copyClaudeCode": "Copy Claude Code command",
       "copyOpenCode": "Copy OpenCode configuration",
